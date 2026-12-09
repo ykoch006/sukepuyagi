@@ -8,6 +8,7 @@ export const PRICES: Record<SpecialId, number> = {
   "cat-ears": 60,
   blindfold: 120,
   "high-collar": 150,
+  ushanka: 140,
   "hunting-hat": 180,
   suit: 240,
 };

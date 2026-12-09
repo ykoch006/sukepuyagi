@@ -27,7 +27,7 @@
 - [x] faces: calm, smile, sleepy, bright; six skin tones
 - [x] clothing modules: coat, hoodie, sweater, haori, in a main colour with an accent colour for trims
 - [x] accessories: round or square glasses; beanie, cap or bucket hat; headphones, scarf, bag
-- [x] special tab: pieces bought with aura — blindfold, hunting hat, high collar, suit and tie, cat ears. each takes a slot and replaces the everyday piece there
+- [x] special tab: pieces bought with aura — blindfold, hunting hat (tricorne), ushanka, high collar (full uniform), suit and tie, cat ears. each takes one or more slots and replaces the everyday pieces there; suit and uniform are painted onto the body so nothing clips
 - [x] aura stand-in: 1 a minute while seated, kept in the browser until phase 4 moves it to the server
 - [x] shuffle for a random wearable look
 - [x] your look is kept in the browser between visits

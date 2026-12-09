@@ -91,9 +91,9 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
   specialPane.append(balance);
   const worn = (id: SpecialId) => !!look.specials?.includes(id);
   const wear = (id: SpecialId, on: boolean) => {
-    // one special per slot
-    const slot = SPECIALS[id].slot;
-    const rest = (look.specials ?? []).filter((x) => x !== id && SPECIALS[x].slot !== slot);
+    // one special per slot; a piece that spans two slots clears both
+    const slots: readonly string[] = SPECIALS[id].slots;
+    const rest = (look.specials ?? []).filter((x) => x !== id && !SPECIALS[x].slots.some((sl) => slots.includes(sl)));
     look.specials = on ? [...rest, id] : rest;
   };
   for (const id of Object.keys(SPECIALS) as SpecialId[]) {
