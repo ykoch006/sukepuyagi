@@ -307,6 +307,19 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
         poly([[-0.004, 0.5], [0.004, 0.5], [0.004, 0.0], [-0.004, 0.0]], "#0c0e16");
         for (const y of [0.4, 0.3, 0.2]) poly([[-0.012, y + 0.011], [0.012, y + 0.011], [0.012, y - 0.011], [-0.012, y - 0.011]], gold);
       })
+    : look.outfit === "hoodie" ?
+      bodyTexture(profile, look.coat, ({ poly }) => {
+        const rib = shade(look.coat, 0.74);
+        const seam = shade(look.coat, 0.48);
+        // ribbed hem, all the way round
+        poly([[-0.7, 0], [0.7, 0], [0.7, 0.045], [-0.7, 0.045]], rib);
+        for (let x = -0.6; x <= 0.6; x += 0.028) poly([[x, 0], [x + 0.006, 0], [x + 0.006, 0.045], [x, 0.045]], seam);
+        // kangaroo pocket, with slanted hand openings
+        poly([[-0.062, 0.265], [0.062, 0.265], [0.094, 0.12], [0.094, 0.06], [-0.094, 0.06], [-0.094, 0.12]], shade(look.coat, 0.8));
+        poly([[-0.062, 0.265], [0.062, 0.265], [0.062, 0.258], [-0.062, 0.258]], seam);
+        for (const k of [-1, 1]) poly([[0.062 * k, 0.265], [0.07 * k, 0.265], [0.101 * k, 0.12], [0.094 * k, 0.12]], seam);
+        poly([[-0.094, 0.064], [0.094, 0.064], [0.094, 0.058], [-0.094, 0.058]], seam);
+      })
     : null;
   body.add(mesh(new THREE.LatheGeometry(profile, 32, Math.PI), tailored ? new THREE.MeshLambertMaterial({ map: tailored }) : smooth(look.coat)));
 
@@ -321,6 +334,10 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     const shoulder = new THREE.Group();
     shoulder.position.set(0.12 * side, 0.43, 0);
     shoulder.add(mesh(new THREE.CapsuleGeometry(0.038, 0.13, 4, 8), smooth(look.coat), 0, -0.09, 0));
+    if (look.outfit === "hoodie" && !suit && !uniform) {
+      // ribbed cuff gathered at the wrist
+      shoulder.add(mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.035, 10), coatShade, 0, -0.175, 0));
+    }
     shoulder.rotation.z = 0.25 * side;
     body.add(shoulder);
     arms.push(shoulder);
@@ -339,15 +356,27 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   if (suit || uniform) {
     // tailored: painted on the body, nothing added
   } else if (look.outfit === "hoodie") {
-    // hood bunched behind the neck, a front pocket, drawstrings
-    const hood = mesh(new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), smooth(look.coat, THREE.DoubleSide), 0, 0.5, -0.09);
-    hood.scale.set(1.15, 0.75, 0.85);
-    hood.rotation.x = -0.9;
+    // the hood: a soft roll round the neck, open at the front, falling into a
+    // bunched hood down the back. drawstrings hang from the front ends.
+    // (the pocket, hem rib and seams are painted on the body)
+    const hoodMat = smooth(look.coat);
+    const roll = mesh(new THREE.TorusGeometry(0.14, 0.036, 6, 20, Math.PI * 2 - 0.9).rotateX(Math.PI / 2).rotateY(-(Math.PI / 2 + 0.45)), hoodMat, 0, 0.515, -0.005);
+    roll.scale.set(1, 1, 0.95);
+    body.add(roll);
+    const hood = mesh(new THREE.SphereGeometry(0.16, 14, 10), hoodMat, 0, 0.44, -0.19);
+    hood.scale.set(1.05, 0.85, 0.55);
+    hood.rotation.x = 0.15;
     body.add(hood);
-    const pocket = mesh(new THREE.BoxGeometry(0.17, 0.08, 0.02), coatShade, 0, 0.2, 0.165);
-    pocket.rotation.x = -0.12;
-    body.add(pocket);
-    for (const s of [-1, 1]) stick(V(0.035 * s, 0.52, 0.075), V(0.04 * s, 0.4, 0.135), 0.008, 0.008, accent);
+    // the hood's opening, a darker hollow facing up and back
+    const inside = mesh(new THREE.SphereGeometry(0.11, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), smooth(shade(look.coat, 0.45)), 0, 0.5, -0.22);
+    inside.scale.set(1, 0.35, 0.6);
+    inside.rotation.x = -0.5;
+    body.add(inside);
+    const cord = smooth("#e8e6e0");
+    for (const s of [-1, 1]) {
+      stick(V(0.045 * s, 0.505, 0.128), V(0.05 * s, 0.385, 0.152), 0.007, 0.007, cord);
+      stick(V(0.05 * s, 0.39, 0.152), V(0.051 * s, 0.36, 0.156), 0.012, 0.012, accent);
+    }
   } else if (look.outfit === "sweater") {
     // rolled collar and a ribbed hem
     body.add(mesh(new THREE.TorusGeometry(0.075, 0.03, 6, 14).rotateX(Math.PI / 2), coatShade, 0, 0.545, 0));
