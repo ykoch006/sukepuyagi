@@ -33,13 +33,22 @@ const SAY_MAX = 200;
 // newcomers see the last few room lines, if they're recent
 const HISTORY = 20;
 const HISTORY_AGE = 30 * 60 * 1000;
-// music: the café plays a shared queue of its own generated pieces. the server
-// only keeps the order and when each one started; every browser plays the notes.
-const TRACKS = new Map(JSON.parse(readFileSync(new URL("../shared/tracks.json", import.meta.url), "utf8")).map((t) => [t.id, t]));
+// music: a shared queue of youtube videos. the server searches youtube (so the
+// api key stays here), remembers what it found, and keeps the order and when
+// each song started; every browser plays it in youtube's own player, in step.
+const YOUTUBE_KEY = process.env.YOUTUBE_API_KEY ?? "";
+// the café's own tapes: generated in the browser, so only their ids and lengths live here
+const TAPES = new Map(JSON.parse(readFileSync(new URL("../shared/tracks.json", import.meta.url), "utf8")).map((t) => [t.id, t]));
 const QUEUE_MAX = 12;
 const QUEUE_EACH = 2;
+// nothing longer than this, so one person can't fill an evening
+const SONG_MAX = 12 * 60;
 // a moment between songs, and lead time so everyone starts together
 const SONG_GAP = 2500;
+// searches cost a lot of the daily youtube quota, so they're slow and cached
+const FIND_BURST = 3;
+const FIND_REFILL = 1 / 10;
+const FIND_TTL = 6 * 60 * 60 * 1000;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -91,7 +100,9 @@ let nextId = 1;
 const history = [];
 
 // ── music ──
-/** @typedef {{k: number, track: string, by: string, byId: number, at?: number}} Song */
+/** @typedef {{id: string, title: string, channel: string, len: number}} Video */
+// kind "tape" is one of the café's own pieces, "yt" a youtube video
+/** @typedef {{k: number, kind: "tape" | "yt", id: string, title: string, channel: string, len: number, by: string, byId: number, at?: number}} Song */
 /** @type {Song | null} */
 let playing = null;
 /** @type {Song[]} */
@@ -103,8 +114,49 @@ function playNext() {
   clearTimeout(songTimer);
   const song = queue.shift() ?? null;
   playing = song && { ...song, at: Date.now() + SONG_GAP };
-  if (playing) songTimer = setTimeout(playNext, SONG_GAP + TRACKS.get(playing.track).len * 1000);
+  if (playing) songTimer = setTimeout(playNext, SONG_GAP + playing.len * 1000);
   everyone(musicState());
+}
+
+// videos seen in search results: only these can be queued, and we know their length
+/** @type {Map<string, Video>} */
+const videos = new Map();
+/** @type {Map<string, {at: number, items: Video[]}>} */
+const searches = new Map();
+const remember = (map, key, value, cap) => {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > cap) map.delete(map.keys().next().value);
+};
+// "PT1H2M3S" to seconds
+const seconds = (iso) => {
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso ?? "");
+  return m ? (+(m[1] ?? 0)) * 3600 + (+(m[2] ?? 0)) * 60 + (+(m[3] ?? 0)) : 0;
+};
+const plain = (text, max) => String(text ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
+/** @returns {Promise<Video[]>} */
+async function findVideos(q) {
+  const cached = searches.get(q);
+  if (cached && Date.now() - cached.at < FIND_TTL) return cached.items;
+  const api = "https://www.googleapis.com/youtube/v3";
+  const found = await fetch(`${api}/search?${new URLSearchParams({ part: "snippet", type: "video", videoEmbeddable: "true", safeSearch: "moderate", maxResults: "8", q, key: YOUTUBE_KEY })}`);
+  if (!found.ok) throw new Error(`search ${found.status}: ${(await found.text()).slice(0, 200)}`);
+  const ids = ((await found.json()).items ?? []).map((i) => i.id?.videoId).filter(Boolean);
+  if (!ids.length) return [];
+  // search doesn't say how long anything is, or whether it really plays embedded
+  const detail = await fetch(`${api}/videos?${new URLSearchParams({ part: "snippet,contentDetails,status", id: ids.join(","), key: YOUTUBE_KEY })}`);
+  if (!detail.ok) throw new Error(`videos ${detail.status}`);
+  const items = [];
+  for (const v of (await detail.json()).items ?? []) {
+    const len = seconds(v.contentDetails?.duration);
+    // live streams have no length; very long mixes would hog the room
+    if (!v.status?.embeddable || len < 1 || len > SONG_MAX) continue;
+    const video = { id: v.id, title: plain(v.snippet?.title, 120), channel: plain(v.snippet?.channelTitle, 60), len };
+    remember(videos, v.id, video, 3000);
+    items.push(video);
+  }
+  remember(searches, q, { at: Date.now(), items }, 500);
+  return items;
 }
 
 const send = (ws, msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
@@ -161,7 +213,7 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), alive: true };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), alive: true };
   people.set(id, me);
 
   ws.on("pong", () => (me.alive = true));
@@ -225,11 +277,32 @@ wss.on("connection", (ws, req) => {
         history.push({ id, name: me.name, text, at: now });
         if (history.length > HISTORY) history.shift();
       }
+    } else if (msg.t === "find") {
+      const q = typeof msg.q === "string" ? plain(msg.q, 80).toLowerCase() : "";
+      if (!q) return;
+      if (!YOUTUBE_KEY) return send(ws, { t: "found", q, items: [], error: "search isn't set up here" });
+      me.finds = Math.min(FIND_BURST, me.finds + ((now - me.findAt) / 1000) * FIND_REFILL);
+      me.findAt = now;
+      if (!searches.has(q)) {
+        if (me.finds < 1) return send(ws, { t: "found", q, items: [], error: "searching too fast. try again in a few seconds" });
+        me.finds -= 1;
+      }
+      findVideos(q).then(
+        (items) => send(ws, { t: "found", q, items }),
+        (err) => {
+          console.error("youtube:", err.message);
+          send(ws, { t: "found", q, items: [], error: "youtube didn't answer. try again later" });
+        },
+      );
     } else if (msg.t === "queue") {
-      const track = TRACKS.get(msg.track);
-      if (!track || queue.length >= QUEUE_MAX) return;
+      const tape = msg.kind === "tape" && typeof msg.id === "string" ? TAPES.get(msg.id) : undefined;
+      const video = msg.kind === "yt" && typeof msg.id === "string" ? videos.get(msg.id) : undefined;
+      if ((!tape && !video) || queue.length >= QUEUE_MAX) return;
       if (queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return send(ws, { t: "hush", about: "queue" });
-      queue.push({ k: nextSong++, track: track.id, by: me.name, byId: id });
+      const song = tape
+        ? { kind: "tape", id: tape.id, title: tape.name, channel: "café tapes", len: tape.len }
+        : { kind: "yt", id: video.id, title: video.title, channel: video.channel, len: video.len };
+      queue.push({ k: nextSong++, ...song, by: me.name, byId: id });
       if (playing) everyone(musicState());
       else playNext();
     } else if (msg.t === "drop") {

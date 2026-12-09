@@ -1,6 +1,6 @@
 // ambient sound, all synthesised with web audio so nothing has to load:
-// rain is filtered noise with drips on the glass, the café is a low murmur with
-// the odd cup set down. each channel has its own toggle and volume.
+// rain is filtered noise with drips on the glass, the café is a low murmur.
+// each channel has its own toggle and volume.
 
 export type Channel = "rain" | "cafe" | "music";
 export type ChannelState = { on: boolean; volume: number };
@@ -242,26 +242,5 @@ export class Ambience {
       pan.pan.value = (v - 1) * 0.5;
       src.connect(bp).connect(g).connect(pan).connect(out);
     }
-    // a cup or spoon now and then: two inharmonic partials, quick decay
-    const clink = () => {
-      if (!this.ctx) return;
-      const t = ctx.currentTime;
-      const base = 1900 + Math.random() * 1500;
-      const pan = ctx.createStereoPanner();
-      pan.pan.value = Math.random() * 1.4 - 0.7;
-      pan.connect(out);
-      for (const [mult, amp] of [[1, 0.05], [2.76, 0.025]]) {
-        const o = ctx.createOscillator();
-        o.frequency.value = base * mult;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(amp, t);
-        g.gain.exponentialRampToValueAtTime(0.0005, t + 0.35 + Math.random() * 0.3);
-        o.connect(g).connect(pan);
-        o.start(t);
-        o.stop(t + 0.8);
-      }
-      this.timers.push(window.setTimeout(clink, 2500 + Math.random() * 7000));
-    };
-    this.timers.push(window.setTimeout(clink, 3000));
   }
 }

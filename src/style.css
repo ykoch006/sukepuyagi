@@ -411,26 +411,62 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   .shutterText::after { animation: none; content: "…"; }
 }
 
-/* music: what's playing, what's next, and the café's songs to pick from */
-.mixer { width: 236px; }
+/* music: what's playing, what's next, youtube search and the café's tapes */
+.mixer { width: 260px; max-height: calc(100vh - 56px); overflow-y: auto; }
 .music {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid rgba(230, 220, 200, 0.12);
 }
 .musicNow { display: grid; gap: 3px; }
-.musicNow .song { color: var(--ink); }
-.musicNow .by, .musicQueue .by { color: var(--mute); }
+.musicNow .song { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music .by { color: var(--mute); }
 .musicNow .bar { height: 1px; background: rgba(230, 220, 200, 0.15); }
 .musicNow .bar i { display: block; height: 1px; background: var(--on); }
 .musicNow .idle { color: var(--mute); }
 .musicQueue { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .musicQueue li, .musicNow .line { display: flex; justify-content: space-between; gap: 8px; }
-.music .drop { color: var(--mute); }
+.musicQueue li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.musicQueue .full { color: var(--mute); }
+.music .drop { color: var(--mute); flex: none; }
 .music .drop:hover { color: var(--ink); }
-.musicAdd { margin-top: 8px; color: var(--mute); }
-.musicAdd[aria-expanded="true"] { color: var(--on); }
-.musicPick { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 1px; max-height: 40vh; overflow-y: auto; }
-.musicPick button { width: 100%; display: flex; justify-content: space-between; text-align: left; }
-.musicPick .len { color: var(--mute); }
-.musicPick button:disabled { color: var(--mute); cursor: default; text-decoration: none; }
+.musicFind { margin-top: 8px; }
+.musicFind input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid rgba(230, 220, 200, 0.18);
+  background: rgba(0, 0, 0, 0.3);
+  font-size: 12px;
+}
+.musicFind input::placeholder { color: var(--mute); }
+.musicNote { margin: 6px 0 0; color: var(--mute); }
+.musicResults, .musicPick { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.music .pick { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; }
+.music .pick .what { display: grid; min-width: 0; }
+.music .pick .title, .music .pick .by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music .pick .len { color: var(--mute); flex: none; }
+.music .pick:disabled { color: var(--mute); cursor: default; text-decoration: none; }
+.musicTapes { margin-top: 8px; color: var(--mute); }
+.musicTapes::before { content: "▸ "; }
+.musicTapes[aria-expanded="true"] { color: var(--on); }
+.musicTapes[aria-expanded="true"]::before { content: "▾ "; }
+
+/* the youtube screen: youtube wants its player visible while it plays */
+.screen {
+  position: absolute;
+  right: 16px;
+  bottom: 40px;
+  width: 220px;
+  background: var(--shade);
+  border: 1px solid rgba(230, 220, 200, 0.14);
+  font-size: 12px;
+}
+.screenMount { width: 220px; height: 200px; background: #000; }
+.screenMount iframe { display: block; border: 0; }
+.screenBar { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; }
+.screenTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
+.screenHide { padding: 0; border: 0; background: none; color: var(--mute); cursor: pointer; flex: none; }
+.screenHide:hover { color: var(--ink); text-decoration: underline; }
+@media (max-width: 640px) {
+  .screen { bottom: auto; top: 40px; left: 16px; right: auto; }
+}

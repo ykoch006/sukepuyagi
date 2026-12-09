@@ -39,7 +39,12 @@
         <div class="music">
           <div class="musicNow"></div>
           <ol class="musicQueue"></ol>
-          <button type="button" class="musicAdd" aria-expanded="false">queue a song</button>
+          <form class="musicFind">
+            <input type="search" placeholder="search youtube" maxlength="80" aria-label="search youtube" />
+          </form>
+          <p class="musicNote" hidden></p>
+          <ul class="musicResults"></ul>
+          <button type="button" class="musicTapes" aria-expanded="false">café tapes</button>
           <ul class="musicPick" hidden></ul>
         </div>
       </div>
@@ -48,6 +53,11 @@
         <p class="shutterText">opening the café</p>
         <p class="shutterNote" hidden>it was asleep. this can take up to a minute.</p>
         <button type="button" class="shutterSkip" hidden>go in anyway</button>
+      </div>
+
+      <div class="screen" hidden>
+        <div class="screenMount"></div>
+        <div class="screenBar"><span class="screenTitle"></span><button type="button" class="screenHide">hide</button></div>
       </div>
 
       <div class="bubbles" aria-hidden="true"></div>

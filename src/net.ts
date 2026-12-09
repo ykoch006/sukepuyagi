@@ -7,14 +7,18 @@ import type { Appearance } from "./cafe/character";
 export type Peer = { id: number; look: Appearance; name: string; seat: number | null };
 export type Scope = "room" | "table";
 export type Line = { id: number; name: string; text: string; scope: Scope; at: number };
-// a song in the café's queue; `at` (server time) is set once it's playing
-export type Song = { k: number; track: string; by: string; byId: number; at?: number };
+// a song in the café's queue: one of the café's own tapes, or a youtube video.
+// `at` (server time) is set once it's playing
+export type Song = { k: number; kind: "tape" | "yt"; id: string; title: string; channel: string; len: number; by: string; byId: number; at?: number };
+// a youtube search result
+export type Video = { id: string; title: string; channel: string; len: number };
 // what's playing and what's next. `skew` is server time minus this clock
 export type MusicState = { now: Song | null; queue: Song[]; skew: number };
 export type NetEvents = {
   // connected (again): everyone already here. anyone you knew before is replaced
   welcome: (id: number, peers: Peer[], history: Line[], music: MusicState) => void;
   music: (music: MusicState) => void;
+  found: (q: string, items: Video[], error?: string) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -84,6 +88,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "said") on.said({ id: m.id, name: m.name, text: m.text, scope: m.scope, at: m.at });
       else if (m.t === "hush") on.hush(m.about === "queue" ? "queue" : "say");
       else if (m.t === "music") on.music(toMusic(m));
+      else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
       else if (m.t === "look") on.look(m.id, m.look);
       else if (m.t === "seat") on.seat(m.id, m.seat);
@@ -135,8 +140,11 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     look(look: Appearance) {
       send({ t: "look", look });
     },
-    queue(track: string) {
-      send({ t: "queue", track });
+    queue(kind: Song["kind"], id: string) {
+      send({ t: "queue", kind, id });
+    },
+    find(q: string) {
+      send({ t: "find", q });
     },
     drop(k: number) {
       send({ t: "drop", k });

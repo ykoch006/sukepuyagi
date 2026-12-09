@@ -3,8 +3,9 @@ import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
 import { Aura } from "./cafe/aura";
-import { createNet, serverUrl, type MusicState } from "./net";
-import { MusicPlayer, TRACKS, trackById } from "./cafe/music";
+import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
+import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
+import { YouTubeScreen } from "./music/youtube";
 import { createChat } from "./chat";
 import { loadName, saveName } from "./names";
 
@@ -182,6 +183,7 @@ const net = createNet(url, () => lookNow, () => nameNow, {
   said: (line) => chat.add(line, line.id === net.id),
   hush: (about) => chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little"),
   music: (m) => setMusic(m, true),
+  found: (q, items, error) => showFound(q, items, error),
   deny: () => {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
@@ -212,47 +214,67 @@ const chat = createChat({
 afterStatus = chat.refresh;
 
 // ── music ──
-// the room's queue lives on the server; on your own it runs here instead.
-// each song is generated in the browser, so all that travels is which one and when.
+// a shared queue of youtube videos and the café's own tapes (generated in the
+// browser). the server keeps the order and start times and does the youtube
+// searching; on your own the queue runs here, with tapes only.
 const QUEUE_EACH = 2;
 const QUEUE_MAX = 12;
 let music: MusicState = { now: null, queue: [], skew: 0 };
-let player: MusicPlayer | null = null;
+let tapes: MusicPlayer | null = null;
+const screenEl = $<HTMLElement>(".screen");
+const screen = new YouTubeScreen($<HTMLElement>(".screenMount"));
+screen.onError = () => chat.note("that video won't play here");
 const solo = { next: 1, timer: 0 };
 const myId = () => net.id ?? 0;
 const mine = () => music.queue.filter((s) => s.byId === myId()).length;
-const nameOf = (track: string) => trackById(track)?.name ?? track;
 const setMusic = (m: MusicState, live: boolean) => {
   clearTimeout(solo.timer);
   // say who put something on, so the queue feels like people
   if (live) {
     const known = new Set([music.now?.k, ...music.queue.map((s) => s.k)]);
-    for (const s of m.queue) if (!known.has(s.k) && s.byId !== myId()) chat.note(`${s.by} queued ${nameOf(s.track)}`);
+    for (const s of m.queue) if (!known.has(s.k) && s.byId !== myId()) chat.note(`${s.by} queued ${s.title}`);
   }
   music = m;
   applyMusic();
 };
+const listening = () => sound.mix.music.on;
 const applyMusic = () => {
+  const now = music.now;
+  // server time to this clock
+  const at = (now?.at ?? 0) - music.skew;
   const ctx = sound.context;
   const out = sound.musicOut;
-  if (!player && ctx && out) player = new MusicPlayer(ctx, out);
-  // server time to this clock
-  player?.play(music.now?.track ?? null, (music.now?.at ?? 0) - music.skew);
+  if (!tapes && ctx && out) tapes = new MusicPlayer(ctx, out);
+  tapes?.play(now?.kind === "tape" ? now.id : null, at);
+  // youtube's player has to be on screen while it plays, so the screen and
+  // the sound come and go together
+  const yt = now?.kind === "yt" && listening() && !!ctx;
+  screenEl.hidden = !yt;
+  screen.play(yt ? now.id : null, at);
+  screen.setVolume(sound.mix.master ? sound.mix.music.volume ** 2 : 0);
+  $<HTMLElement>(".screenTitle").textContent = yt ? now.title : "";
   paintMusic();
 };
 sound.onStart = applyMusic;
+$<HTMLButtonElement>(".screenHide").addEventListener("click", () => {
+  sound.set("music", { on: false });
+  paintMixer();
+  applyMusic();
+});
 const soloNext = () => {
   clearTimeout(solo.timer);
   const song = music.queue.shift() ?? null;
   music = { ...music, now: song && { ...song, at: Date.now() + 1500 }, skew: 0 };
-  if (music.now) solo.timer = window.setTimeout(soloNext, 1500 + (trackById(music.now.track)?.len ?? 0) * 1000);
+  if (music.now) solo.timer = window.setTimeout(soloNext, 1500 + music.now.len * 1000);
   applyMusic();
 };
-const queueSong = (track: string) => {
+const queueSong = (kind: Song["kind"], id: string) => {
   sound.start();
   if (mine() >= QUEUE_EACH || music.queue.length >= QUEUE_MAX) return;
-  if (net.online) return net.queue(track);
-  music.queue.push({ k: solo.next++, track, by: nameNow, byId: 0 });
+  if (net.online) return net.queue(kind, id);
+  const tape = kind === "tape" ? trackById(id) : undefined;
+  if (!tape) return;
+  music.queue.push({ k: solo.next++, kind, id, title: tape.name, channel: "café tapes", len: tape.len, by: nameNow, byId: 0 });
   if (music.now) applyMusic();
   else soloNext();
 };
@@ -267,7 +289,10 @@ const dropSong = (k: number) => {
 
 const musicNow = $<HTMLElement>(".musicNow");
 const musicQueue = $<HTMLElement>(".musicQueue");
-const musicAdd = $<HTMLButtonElement>(".musicAdd");
+const musicFind = $<HTMLFormElement>(".musicFind");
+const musicNote = $<HTMLElement>(".musicNote");
+const musicResults = $<HTMLElement>(".musicResults");
+const musicTapes = $<HTMLButtonElement>(".musicTapes");
 const musicPick = $<HTMLElement>(".musicPick");
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const el = (tag: string, cls: string, text = "") => {
@@ -282,53 +307,97 @@ const dropButton = (k: number, label: string) => {
   b.addEventListener("click", () => dropSong(k));
   return b;
 };
-const byWho = (s: { by: string; byId: number }) => (s.byId === myId() ? "you" : s.by);
-for (const t of TRACKS) {
+const pickButton = (title: string, sub: string, len: number, onPick: () => void) => {
   const li = document.createElement("li");
-  const b = el("button", "") as HTMLButtonElement;
+  const b = el("button", "pick") as HTMLButtonElement;
   b.type = "button";
-  b.dataset.track = t.id;
-  b.append(el("span", "", t.name), el("span", "len", mmss(t.len)));
-  b.addEventListener("click", () => queueSong(t.id));
+  const what = el("span", "what");
+  what.append(el("span", "title", title));
+  if (sub) what.append(el("span", "by", sub));
+  b.append(what, el("span", "len", mmss(len)));
+  b.addEventListener("click", onPick);
   li.append(b);
-  musicPick.append(li);
-}
-musicAdd.addEventListener("click", () => {
+  return li;
+};
+const byWho = (s: { by: string; byId: number }) => (s.byId === myId() ? "you" : s.by);
+
+// the café's tapes, in their own folder
+for (const t of TRACKS) musicPick.append(pickButton(t.name, "", t.len, () => queueSong("tape", t.id)));
+musicTapes.addEventListener("click", () => {
   musicPick.hidden = !musicPick.hidden;
-  musicAdd.setAttribute("aria-expanded", String(!musicPick.hidden));
+  musicTapes.setAttribute("aria-expanded", String(!musicPick.hidden));
 });
+
+// youtube search goes through the server, which holds the api key
+let asked = "";
+if (!url) musicFind.hidden = true;
+musicFind.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = musicFind.querySelector("input")!.value.trim().toLowerCase();
+  if (!q) return;
+  if (!net.online) {
+    musicNote.hidden = false;
+    musicNote.textContent = "search needs the café to be open";
+    return;
+  }
+  asked = q;
+  musicNote.hidden = false;
+  musicNote.textContent = "searching…";
+  musicResults.replaceChildren();
+  net.find(q);
+});
+function showFound(q: string, items: Video[], error?: string) {
+  if (q !== asked) return;
+  musicNote.hidden = !error && items.length > 0;
+  musicNote.textContent = error ?? (items.length ? "" : "nothing found that can play here");
+  musicResults.replaceChildren(
+    ...items.map((v) =>
+      pickButton(v.title, v.channel, v.len, () => {
+        queueSong("yt", v.id);
+        musicResults.replaceChildren();
+        musicNote.hidden = true;
+        musicFind.querySelector("input")!.value = "";
+      }),
+    ),
+  );
+  paintMusic();
+}
+
 const paintBar = () => {
   const bar = musicNow.querySelector<HTMLElement>(".bar i");
-  const len = music.now ? trackById(music.now.track)?.len ?? 1 : 1;
-  if (bar) bar.style.width = `${Math.min(100, Math.max(0, ((player?.elapsed ?? 0) / len) * 100))}%`;
+  if (!bar || !music.now) return;
+  const elapsed = (Date.now() - ((music.now.at ?? 0) - music.skew)) / 1000;
+  bar.style.width = `${Math.min(100, Math.max(0, (elapsed / music.now.len) * 100))}%`;
 };
 function paintMusic() {
   musicNow.replaceChildren();
   if (music.now) {
     const line = el("div", "line");
-    line.append(el("span", "song", nameOf(music.now.track)));
+    line.append(el("span", "song", music.now.title));
     if (music.now.byId === myId()) line.append(dropButton(music.now.k, "skip"));
     const bar = el("div", "bar");
     bar.append(el("i", ""));
-    musicNow.append(line, el("span", "by", `queued by ${byWho(music.now)}`), bar);
+    musicNow.append(line, el("span", "by", `${music.now.channel} · queued by ${byWho(music.now)}`), bar);
     paintBar();
   } else musicNow.append(el("span", "idle", "nothing playing"));
   musicQueue.replaceChildren(
     ...music.queue.map((s) => {
       const li = el("li", "");
       const what = el("span", "");
-      what.append(nameOf(s.track), el("span", "by", ` · ${byWho(s)}`));
+      what.append(s.title, el("span", "by", ` · ${byWho(s)}`));
       li.append(what);
       if (s.byId === myId()) li.append(dropButton(s.k, "remove"));
       return li;
     }),
   );
   const full = mine() >= QUEUE_EACH || music.queue.length >= QUEUE_MAX;
-  for (const b of musicPick.querySelectorAll<HTMLButtonElement>("button")) b.disabled = full;
-  musicAdd.textContent = full ? (mine() >= QUEUE_EACH ? "two of yours are waiting" : "the queue is full") : "queue a song";
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".music .pick")) b.disabled = full;
+  const why = el("li", "full", mine() >= QUEUE_EACH ? "two of yours are waiting" : "the queue is full");
+  musicQueue.querySelector(".full")?.remove();
+  if (full) musicQueue.append(why);
 }
 paintMusic();
-if (import.meta.env.DEV) Object.assign(window, { sound, music: () => music, player: () => player });
+if (import.meta.env.DEV) Object.assign(window, { sound, music: () => music, screen });
 window.setInterval(() => {
   if (mixer.dataset.open === "true") paintBar();
 }, 1000);
@@ -400,6 +469,7 @@ const paintMixer = () => {
 masterBtn.addEventListener("click", () => {
   sound.setMaster(!sound.mix.master);
   paintMixer();
+  applyMusic();
 });
 for (const row of mixer.querySelectorAll<HTMLElement>(".row")) {
   const c = row.dataset.channel as Channel;
@@ -407,10 +477,12 @@ for (const row of mixer.querySelectorAll<HTMLElement>(".row")) {
     e.preventDefault();
     sound.set(c, { on: !sound.mix[c].on });
     paintMixer();
+    if (c === "music") applyMusic();
   });
   row.querySelector("input")!.addEventListener("input", (e) => {
     sound.set(c, { volume: Number((e.target as HTMLInputElement).value), on: true });
     paintMixer();
+    if (c === "music") applyMusic();
   });
 }
 paintMixer();
