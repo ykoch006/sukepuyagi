@@ -1,0 +1,141 @@
+/* same quiet hud as /drive: plain lowercase words over the canvas, no boxes
+   unless something needs a surface */
+:root {
+  --ink: #e6dcc8;
+  --mute: #9c917e;
+  --on: #7fd3a0;
+  --shade: rgba(6, 7, 10, 0.85);
+  --font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: #07090f; }
+body {
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
+
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: none;
+}
+
+.home, .tools, .hint, .prompt, .where {
+  position: absolute;
+  margin: 0;
+  text-shadow: 0 1px 2px rgba(8, 10, 18, 0.9);
+}
+.home { left: 16px; top: 14px; letter-spacing: 0.02em; }
+.tools {
+  right: 16px;
+  top: 14px;
+  display: flex;
+  gap: 16px;
+}
+.tools button, .mixer button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.tools button:hover, .mixer button:hover { text-decoration: underline; }
+
+.mixer {
+  position: absolute;
+  right: 16px;
+  top: 40px;
+  width: 200px;
+  padding: 8px 10px 10px;
+  background: var(--shade);
+  border: 1px solid rgba(230, 220, 200, 0.14);
+  font-size: 12px;
+  transition: opacity 200ms ease;
+}
+.mixer[data-open="false"] { opacity: 0; visibility: hidden; pointer-events: none; }
+.mixerHead {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--on);
+  letter-spacing: 0.04em;
+}
+.row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+}
+.row button { text-align: left; }
+.row[data-on="false"] button { color: var(--mute); text-decoration: line-through; }
+.row[data-on="false"] input { opacity: 0.35; }
+.mixer[data-master="false"] .mixerHead button { color: var(--mute); }
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: rgba(230, 220, 200, 0.35); }
+input[type="range"]::-moz-range-track { height: 1px; background: rgba(230, 220, 200, 0.35); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 7px;
+  height: 7px;
+  margin-top: -3px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ink);
+}
+input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; border-radius: 0; background: var(--ink); }
+
+.hint {
+  left: 16px;
+  bottom: 14px;
+  max-width: 60ch;
+  transition: opacity 800ms ease;
+}
+.hint[data-hidden="true"] { opacity: 0; }
+.prompt {
+  left: 50%;
+  bottom: 16%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.where {
+  right: 16px;
+  bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .hint { right: 16px; bottom: 34px; }
+  .tools { gap: 12px; }
+}

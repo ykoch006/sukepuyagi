@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07090f" />
+    <title>sukepuyagi</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="stage">
+      <canvas class="canvas" aria-label="the café"></canvas>
+
+      <span class="home">sukepuyagi</span>
+      <div class="tools">
+        <button type="button" data-action="sound" aria-expanded="false">sound</button>
+        <button type="button" data-action="view">room view</button>
+      </div>
+
+      <div class="mixer" data-open="false" aria-label="sound">
+        <div class="mixerHead">
+          <span>sound</span>
+          <button type="button" data-action="master">on</button>
+        </div>
+        <div class="row" data-channel="rain">
+          <button type="button" data-action="toggle">rain</button>
+          <input type="range" min="0" max="1" step="0.01" aria-label="rain volume" />
+        </div>
+        <div class="row" data-channel="cafe">
+          <button type="button" data-action="toggle">café</button>
+          <input type="range" min="0" max="1" step="0.01" aria-label="café volume" />
+        </div>
+      </div>
+
+      <p class="hint">click a free seat to sit. drag to look around, scroll to zoom.</p>
+      <p class="prompt" hidden></p>
+      <span class="where"></span>
+      <p class="failed" hidden>this browser can't show the café (webgl is off).</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

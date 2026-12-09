@@ -1,0 +1,298 @@
+import * as THREE from "three";
+import { createLook } from "./look";
+import { buildRoom, ROOM, type Seat } from "./room";
+import { createNav } from "./nav";
+import { buildRain } from "./rain";
+import { createCameraRig } from "./camera";
+import { Patron } from "./patron";
+import type { Appearance } from "./character";
+
+export type ViewMode = "room" | "seat";
+export type Status = {
+  phase: "arriving" | "walking" | "seated";
+  seat: string | null;
+  view: ViewMode;
+};
+
+const RENDER_HEIGHT = 360;
+const FPS_FOCUSED = 30;
+// still drawn while you work in another window, just rarely
+const FPS_BACKGROUND = 8;
+const CLICK_SLOP = 6;
+
+const YOU: Appearance = { skin: "#ecd2be", hair: "#0c0c11", coat: "#1c2130", bag: "#2a2c33" };
+// placeholder regulars until other people can be here; they show what a taken seat looks like
+const REGULARS: { look: Appearance; seat: number }[] = [
+  { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: 1 },
+  { look: { skin: "#f0d8c4", hair: "#c9c2b8", coat: "#2f4a3a", bag: "#6b5a40" }, seat: 21 },
+  { look: { skin: "#a8765a", hair: "#151515", coat: "#3a4660" }, seat: 26 },
+];
+const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
+
+export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => void, onHover: (text: string | null) => void) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
+  renderer.setPixelRatio(1);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
+  const look = createLook(renderer, scene);
+  const rig = createCameraRig(camera);
+
+  const room = buildRoom();
+  scene.add(room.group);
+  const nav = createNav({ x0: ROOM.x0, x1: ROOM.x1, z0: ROOM.z0, z1: ROOM.z1 + 2 }, room.obstacles);
+
+  const rain = buildRain({ x0: -18, x1: 18, z0: ROOM.z1 + 0.4, z1: ROOM.z1 + 16, y0: -0.2, y1: 9 });
+  scene.add(rain.object);
+
+  const taken = new Map<number, Patron>();
+  const patrons: Patron[] = [];
+  const laptops = new Map<Patron, THREE.Group>();
+
+  const you = new Patron(YOU, 3.1);
+  you.place(room.entrance.x, room.entrance.y, Math.PI);
+  scene.add(you.figure.root);
+  patrons.push(you);
+
+  for (const r of REGULARS) {
+    const seat = room.seats[r.seat];
+    const p = new Patron(r.look, r.seat * 13.7);
+    p.place(seat.stand.x, seat.stand.y, seat.yaw);
+    p.goTo(seat, []);
+    scene.add(p.figure.root);
+    patrons.push(p);
+    taken.set(seat.id, p);
+    setLaptop(p, seat, false);
+  }
+
+  const barista = new Patron(BARISTA, 77);
+  barista.place(room.barista.x, room.barista.z, 0);
+  barista.figure.root.scale.setScalar(1.08);
+  scene.add(barista.figure.root);
+  patrons.push(barista);
+
+  function setLaptop(p: Patron, seat: Seat | null, glow: boolean) {
+    const old = laptops.get(p);
+    if (old) scene.remove(old);
+    laptops.delete(p);
+    if (!seat) return;
+    const g = new THREE.Group();
+    const shell = new THREE.MeshLambertMaterial({ color: "#3b3e45", flatShading: true });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.015, 0.22), shell);
+    base.position.y = 0.008;
+    g.add(base);
+    // screen hinged at the far edge, facing back toward the sitter
+    const hinge = new THREE.Group();
+    hinge.position.set(0, 0.015, 0.11);
+    hinge.rotation.x = -0.32;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.21, 0.01), shell);
+    lid.position.set(0, 0.105, 0);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.29, 0.18), new THREE.MeshBasicMaterial({ color: glow ? "#cfe0ff" : "#8ea3c4" }));
+    screen.position.set(0, 0.105, -0.006);
+    screen.rotation.y = Math.PI;
+    hinge.add(lid, screen);
+    g.add(hinge);
+    if (glow) {
+      const l = new THREE.PointLight("#b8ccff", 0.8, 1.4, 2);
+      l.position.set(0, 0.2, -0.15);
+      g.add(l);
+    }
+    g.position.copy(seat.desk);
+    g.rotation.y = seat.yaw;
+    g.traverse((o) => (o.castShadow = true));
+    scene.add(g);
+    laptops.set(p, g);
+  }
+
+  // marker over the seat under the pointer
+  const marker = new THREE.Mesh(
+    new THREE.ConeGeometry(0.07, 0.14, 4).rotateX(Math.PI),
+    new THREE.MeshBasicMaterial({ color: "#ffe7c2", fog: false }),
+  );
+  marker.visible = false;
+  scene.add(marker);
+  let hovered: Seat | null = null;
+
+  // ── state ──
+  let view: ViewMode = "room";
+  let lastStatus = "";
+  const status = () => {
+    const phase: Status["phase"] = you.state === "seated" ? "seated" : you.seat ? "walking" : "arriving";
+    const s: Status = { phase, seat: you.seat?.label ?? null, view };
+    const key = JSON.stringify(s);
+    if (key === lastStatus) return;
+    lastStatus = key;
+    onStatus(s);
+  };
+
+  const sitAt = (seat: Seat) => {
+    if (taken.has(seat.id) && taken.get(seat.id) !== you) return;
+    if (you.seat === seat) return;
+    if (you.seat) taken.delete(you.seat.id);
+    taken.set(seat.id, you);
+    setLaptop(you, null, false);
+    you.goTo(seat, nav.find(you.standPoint, seat.stand));
+    if (view === "seat") frameSeat(seat);
+  };
+
+  const frameSeat = (seat: Seat) =>
+    rig.frame({
+      focus: new THREE.Vector3(seat.x, seat.height + 0.55, seat.z),
+      yaw: seat.yaw + Math.PI + 0.55,
+      pitch: 0.42,
+      dist: 2.4,
+    });
+  const frameRoom = () => rig.frame({ focus: new THREE.Vector3(0, 0.9, 0.2), yaw: Math.PI * 0.3, pitch: 0.5, dist: 8.5 });
+
+  const setView = (v: ViewMode) => {
+    view = v;
+    if (v === "seat" && you.seat) frameSeat(you.seat);
+    else frameRoom();
+    status();
+  };
+
+  // ── input: drag to look, click a seat to sit, scroll to zoom ──
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const picks = room.seats.map((s) => s.pick);
+  let down: { x: number; y: number; id: number } | null = null;
+  let moved = 0;
+  let pointer: { x: number; y: number } | null = null;
+
+  const seatAt = (x: number, y: number) => {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(picks, false)[0];
+    return hit ? (hit.object.userData.seat as Seat) : null;
+  };
+
+  const pd = (e: PointerEvent) => {
+    down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    moved = 0;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+  const pm = (e: PointerEvent) => {
+    pointer = { x: e.clientX, y: e.clientY };
+    if (!down || down.id !== e.pointerId) return;
+    moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (moved > CLICK_SLOP) rig.orbit(e.movementX, e.movementY);
+  };
+  const pu = (e: PointerEvent) => {
+    if (down && moved <= CLICK_SLOP) {
+      const s = seatAt(e.clientX, e.clientY);
+      if (s) sitAt(s);
+    }
+    down = null;
+  };
+  const leave = () => (pointer = null);
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    rig.zoom(e.deltaY);
+  };
+  canvas.addEventListener("pointerdown", pd);
+  canvas.addEventListener("pointermove", pm);
+  canvas.addEventListener("pointerup", pu);
+  canvas.addEventListener("pointerleave", leave);
+  canvas.addEventListener("wheel", wheel, { passive: false });
+
+  const updateHover = (time: number) => {
+    const s = pointer && !down ? seatAt(pointer.x, pointer.y) : null;
+    if (s !== hovered) {
+      hovered = s;
+      const who = s ? taken.get(s.id) : undefined;
+      canvas.style.cursor = s ? (who && who !== you ? "not-allowed" : "pointer") : "";
+      onHover(s ? (who === you ? `${s.label} · yours` : who ? `${s.label} · taken` : s.label) : null);
+    }
+    const free = hovered && !taken.has(hovered.id);
+    marker.visible = !!free;
+    if (hovered && free) marker.position.set(hovered.x, hovered.height + 1.35 + Math.sin(time * 3) * 0.04, hovered.z);
+    marker.rotation.y = time * 1.5;
+  };
+
+  // ── sizing: render small, scale up crisp ──
+  const resize = () => {
+    const w = canvas.clientWidth || 1;
+    const h = canvas.clientHeight || 1;
+    const k = Math.min(1, RENDER_HEIGHT / h);
+    const lw = Math.max(1, Math.round(w * k));
+    const lh = Math.max(1, Math.round(h * k));
+    renderer.setSize(lw, lh, false);
+    look.resize(lw, lh);
+    camera.aspect = w / h;
+    camera.fov = Math.min(75, 55 / Math.sqrt(Math.min(1, camera.aspect)));
+    camera.updateProjectionMatrix();
+  };
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas);
+  resize();
+
+  // ── loop ──
+  let raf = 0;
+  let last = performance.now();
+  let pending = 0;
+  let clock = 0;
+  let wasSeated = false;
+  const frame = (now: number) => {
+    raf = requestAnimationFrame(frame);
+    pending += (now - last) / 1000;
+    last = now;
+    const fps = document.hasFocus() ? FPS_FOCUSED : FPS_BACKGROUND;
+    if (pending < 1 / fps - 0.002) return;
+    // throttled tabs hand us long gaps: catch up in small steps so walks keep real time
+    const dt = Math.min(2, pending);
+    pending = 0;
+    for (let left = dt; left > 1e-4; left -= 0.1) {
+      const step = Math.min(0.1, left);
+      clock += step;
+      for (const p of patrons) p.update(step, clock);
+    }
+    // the barista turns now and then, as if moving between the machine and the counter
+    barista.yaw = Math.sin(clock * 0.15) * 0.9;
+
+    const seated = you.state === "seated";
+    if (seated && !wasSeated && you.seat) {
+      setLaptop(you, you.seat, true);
+      if (view === "room") setView("seat");
+    }
+    wasSeated = seated;
+
+    rain.update(Math.min(dt, 0.1));
+    rig.update(Math.min(dt, 0.25));
+    room.update(clock, camera.position);
+    updateHover(clock);
+    status();
+    look.render(camera, clock);
+  };
+  raf = requestAnimationFrame(frame);
+  status();
+
+  return {
+    setView,
+    sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
+    debug: { you, room, nav },
+    get view() {
+      return view;
+    },
+    dispose: () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      canvas.removeEventListener("pointerdown", pd);
+      canvas.removeEventListener("pointermove", pm);
+      canvas.removeEventListener("pointerup", pu);
+      canvas.removeEventListener("pointerleave", leave);
+      canvas.removeEventListener("wheel", wheel);
+      look.dispose();
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose();
+      });
+      renderer.dispose();
+    },
+  };
+}
