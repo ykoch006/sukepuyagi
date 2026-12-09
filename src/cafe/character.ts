@@ -48,7 +48,13 @@ export type Appearance = {
   headphones?: boolean;
   scarf?: boolean;
   specials?: SpecialId[];
+  // your laptop, as others see it across the room: lid colour and a sticker
+  laptop?: string;
+  sticker?: Sticker;
 };
+
+export const STICKERS = ["none", "star", "heart", "moon", "flower", "cat"] as const;
+export type Sticker = (typeof STICKERS)[number];
 
 export const DEFAULT_LOOK: Appearance = {
   skin: "#ecd2be",

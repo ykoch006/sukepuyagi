@@ -5,7 +5,7 @@ import { createNav } from "./nav";
 import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
 import { Patron } from "./patron";
-import type { Appearance } from "./character";
+import type { Appearance, Sticker } from "./character";
 import { loadLook } from "./wardrobe";
 
 export type ViewMode = "room" | "seat";
@@ -30,6 +30,71 @@ const REGULARS: { look: Appearance; seat: [string, number] }[] = [
 ];
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
+// laptop stickers: tiny pixel drawings with a white die-cut edge, made once each
+const stickers = new Map<Sticker, THREE.CanvasTexture>();
+function stickerTexture(kind: Sticker) {
+  const have = stickers.get(kind);
+  if (have) return have;
+  const c = document.createElement("canvas");
+  c.width = c.height = 32;
+  const g = c.getContext("2d")!;
+  const shape = () => {
+    g.beginPath();
+    if (kind === "star") {
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 ? 6 : 14;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        g.lineTo(16 + Math.cos(a) * r, 17 + Math.sin(a) * r);
+      }
+    } else if (kind === "heart") {
+      g.moveTo(16, 27);
+      g.bezierCurveTo(2, 18, 4, 5, 16, 11);
+      g.bezierCurveTo(28, 5, 30, 18, 16, 27);
+    } else if (kind === "moon") {
+      g.arc(16, 16, 12, 0.6, Math.PI * 2 - 0.6, false);
+      g.arc(21, 13, 9, Math.PI * 2 - 0.9, 0.9, true);
+    } else if (kind === "flower") {
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        g.moveTo(16 + Math.cos(a) * 7 + 6, 16 + Math.sin(a) * 7);
+        g.arc(16 + Math.cos(a) * 7, 16 + Math.sin(a) * 7, 6, 0, Math.PI * 2);
+      }
+    } else {
+      // cat: a round head with two ears
+      g.arc(16, 18, 10, 0, Math.PI * 2);
+      g.moveTo(7, 14);
+      g.lineTo(8, 3);
+      g.lineTo(15, 9);
+      g.moveTo(25, 14);
+      g.lineTo(24, 3);
+      g.lineTo(17, 9);
+    }
+    g.closePath();
+  };
+  const colour: Record<Sticker, string> = { none: "#000", star: "#f2c14e", heart: "#e8607a", moon: "#e9dcae", flower: "#f29cb8", cat: "#2b2b30" };
+  g.lineJoin = "round";
+  shape();
+  g.strokeStyle = "#f4f0e6";
+  g.lineWidth = 5;
+  g.stroke();
+  g.fillStyle = "#f4f0e6";
+  g.fill();
+  shape();
+  g.fillStyle = colour[kind];
+  g.fill();
+  if (kind === "flower") {
+    g.beginPath();
+    g.arc(16, 16, 4, 0, Math.PI * 2);
+    g.fillStyle = "#f7d774";
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.colorSpace = THREE.SRGBColorSpace;
+  stickers.set(kind, t);
+  return t;
+}
+
 export function createCafe(
   canvas: HTMLCanvasElement,
   onStatus: (s: Status) => void,
@@ -37,6 +102,8 @@ export function createCafe(
   onCarPass: (seconds: number, dir: number) => void = () => {},
   // while editing your look: where you are on screen, in css pixels, for the box round you
   onBox: (box: { left: number; top: number; width: number; height: number } | null) => void = () => {},
+  // you clicked your own laptop
+  onLaptop: () => void = () => {},
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
   renderer.setPixelRatio(1);
@@ -84,13 +151,23 @@ export function createCafe(
   scene.add(barista.figure.root);
   patrons.push(barista);
 
+  // your screen glows in your wallpaper's colour
+  let screenTint = "#cfe0ff";
   function setLaptop(p: Patron, seat: Seat | null, glow: boolean) {
     const old = laptops.get(p);
-    if (old) scene.remove(old);
+    if (old) {
+      scene.remove(old);
+      old.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+    }
     laptops.delete(p);
     if (!seat) return;
     const g = new THREE.Group();
-    const shell = new THREE.MeshLambertMaterial({ color: "#3b3e45", flatShading: true });
+    const shell = new THREE.MeshLambertMaterial({ color: p.look.laptop ?? "#3b3e45", flatShading: true });
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.015, 0.22), shell);
     base.position.y = 0.008;
     g.add(base);
@@ -100,13 +177,20 @@ export function createCafe(
     hinge.rotation.x = -0.32;
     const lid = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.21, 0.01), shell);
     lid.position.set(0, 0.105, 0);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.29, 0.18), new THREE.MeshBasicMaterial({ color: glow ? "#cfe0ff" : "#8ea3c4" }));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.29, 0.18), new THREE.MeshBasicMaterial({ color: glow ? screenTint : "#8ea3c4" }));
     screen.position.set(0, 0.105, -0.006);
     screen.rotation.y = Math.PI;
     hinge.add(lid, screen);
+    // a sticker on the back of the lid, for the room to see
+    const sticker = p.look.sticker && p.look.sticker !== "none" ? stickerTexture(p.look.sticker) : null;
+    if (sticker) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.075), new THREE.MeshLambertMaterial({ map: sticker, transparent: true, alphaTest: 0.5 }));
+      s.position.set(0.06, 0.125, 0.0056);
+      hinge.add(s);
+    }
     g.add(hinge);
     if (glow) {
-      const l = new THREE.PointLight("#b8ccff", 0.8, 1.4, 2);
+      const l = new THREE.PointLight(screenTint, 0.8, 1.4, 2);
       l.position.set(0, 0.2, -0.15);
       g.add(l);
     }
@@ -313,6 +397,15 @@ export function createCafe(
     return hit ? (hit.object.userData.seat as Seat) : null;
   };
 
+  const onYourLaptop = (x: number, y: number) => {
+    const lap = laptops.get(you);
+    if (!lap || you.state !== "seated") return false;
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObject(lap, true).length > 0;
+  };
+
   const pd = (e: PointerEvent) => {
     pressed.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pressed.size === 2) {
@@ -348,8 +441,11 @@ export function createCafe(
     pressed.delete(e.pointerId);
     if (pressed.size < 2) pinch = null;
     if (down && down.id === e.pointerId && moved <= CLICK_SLOP) {
-      const s = seatAt(e.clientX, e.clientY);
-      if (s) sitAt(s);
+      if (onYourLaptop(e.clientX, e.clientY)) onLaptop();
+      else {
+        const s = seatAt(e.clientX, e.clientY);
+        if (s) sitAt(s);
+      }
     }
     if (down?.id === e.pointerId) down = null;
   };
@@ -461,6 +557,21 @@ export function createCafe(
     editLook,
     setLook: (look: Appearance) => {
       you.setLook(look);
+      if (laptops.has(you)) setLaptop(you, you.seat, true);
+    },
+    setScreenTint: (color: string) => {
+      screenTint = color;
+      if (laptops.has(you)) setLaptop(you, you.seat, true);
+    },
+    // lean in to your laptop while it's open
+    focusLaptop: (on: boolean) => {
+      const seat = you.seat;
+      if (!seat || editing) return;
+      if (on) rig.frame({ focus: new THREE.Vector3(seat.desk.x, seat.desk.y + 0.12, seat.desk.z), yaw: seat.yaw + Math.PI + 0.2, pitch: 0.55, dist: 1.6 });
+      else setView(view);
+    },
+    get seated() {
+      return you.state === "seated";
     },
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
     // ── the network's view of the room ──
@@ -482,7 +593,12 @@ export function createCafe(
     },
     addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
     removePeer: (id: number) => removePeer(id),
-    peerLook: (id: number, look: Appearance) => peers.get(id)?.setLook(look),
+    peerLook: (id: number, look: Appearance) => {
+      const p = peers.get(id);
+      if (!p) return;
+      p.setLook(look);
+      if (laptops.has(p)) setLaptop(p, p.seat, false);
+    },
     peerSeat,
     clearPeers: () => {
       for (const id of [...peers.keys()]) removePeer(id, false);

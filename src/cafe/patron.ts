@@ -35,7 +35,10 @@ export class Patron {
   // called on reaching the end of a walk that has no seat at the end
   private arrive: (() => void) | null = null;
 
+  look: Appearance;
+
   constructor(look: Appearance, seed = Math.random() * 1000) {
+    this.look = look;
     this.figure = buildFigure(look);
     this.seed = seed;
     this.rng = Math.floor(seed * 7919) % 233280;
@@ -43,6 +46,7 @@ export class Patron {
 
   // swap in a newly built figure, keeping where and how they are
   setLook(look: Appearance) {
+    this.look = look;
     const old = this.figure;
     const next = buildFigure(look);
     next.root.scale.copy(old.root.scale);

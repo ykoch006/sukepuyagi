@@ -2,10 +2,14 @@ import { createCafe, type Status } from "./cafe/cafe";
 import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
+import type { Appearance } from "./cafe/character";
 import { Aura } from "./cafe/aura";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
 import { YouTubeScreen } from "./music/youtube";
+import { loadKit, wallpaperTint } from "./laptop/kit";
+import { Pomodoro } from "./laptop/timer";
+import { createLaptop } from "./laptop/laptop";
 import { createChat } from "./chat";
 import { loadName, saveName } from "./names";
 
@@ -40,6 +44,13 @@ const showWhere = () => {
 };
 setInterval(showWhere, 15000);
 
+// your laptop's look travels with yours, so the room sees its lid and sticker
+const kit = loadKit();
+const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker });
+const laptopBtn = $<HTMLButtonElement>('[data-action="laptop"]');
+// set once the laptop exists
+let openLaptop = (_on: boolean) => {};
+
 // set once the chat exists; the café reports its first status while it's being built
 let afterStatus = () => {};
 let cafe: ReturnType<typeof createCafe> | null = null;
@@ -55,6 +66,8 @@ try {
       afterStatus();
       viewBtn.textContent = s.view === "seat" ? "room view" : "seat view";
       viewBtn.hidden = s.phase !== "seated";
+      laptopBtn.hidden = s.phase !== "seated";
+      if (s.phase !== "seated") openLaptop(false);
       showWhere();
     },
     (text) => {
@@ -69,7 +82,10 @@ try {
       box.style.width = `${Math.round(r.width)}px`;
       box.style.height = `${Math.round(r.height)}px`;
     },
+    () => openLaptop(true),
   );
+  cafe.setLook(withKit(loadLook()));
+  cafe.setScreenTint(wallpaperTint(kit.wallpaper));
 } catch {
   $<HTMLElement>(".failed").hidden = false;
 }
@@ -137,7 +153,7 @@ const shutterAt = window.setTimeout(() => {
 $<HTMLButtonElement>(".shutterSkip").addEventListener("click", openShutter);
 // solo build: no one to talk to, so no chat button
 if (!url) $<HTMLButtonElement>('[data-action="chat"]').hidden = true;
-const net = createNet(url, () => lookNow, () => nameNow, {
+const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   welcome: (_id, peers, history, m) => {
     openShutter();
     setMusic(m, false);
@@ -224,11 +240,20 @@ let tapes: MusicPlayer | null = null;
 const screenEl = $<HTMLElement>(".screen");
 const screen = new YouTubeScreen($<HTMLElement>(".screenMount"));
 screen.onError = () => chat.note("that video won't play here");
-const solo = { next: 1, timer: 0 };
+// a queue that runs in this browser: the room's when there's no server, and
+// your private one ("just me"), which only you hear
+type Local = { state: MusicState; next: number; timer: number };
+const solo: Local = { state: { now: null, queue: [], skew: 0 }, next: 1, timer: 0 };
+const priv: Local = { state: { now: null, queue: [], skew: 0 }, next: 1, timer: 0 };
+const PRIVATE_MAX = 50;
+type Mode = "room" | "me";
+let mode: Mode = localStorage.getItem("sukepuyagi.musicMode") === "me" ? "me" : "room";
+const roomMusic = () => (net.online ? music : solo.state);
+const active = () => (mode === "me" ? priv.state : roomMusic());
 const myId = () => net.id ?? 0;
-const mine = () => music.queue.filter((s) => s.byId === myId()).length;
+const isMine = (s: Song) => mode === "me" || s.byId === myId();
+const mine = () => (mode === "me" ? 0 : roomMusic().queue.filter((s) => s.byId === myId()).length);
 const setMusic = (m: MusicState, live: boolean) => {
-  clearTimeout(solo.timer);
   // say who put something on, so the queue feels like people
   if (live) {
     const known = new Set([music.now?.k, ...music.queue.map((s) => s.k)]);
@@ -239,9 +264,10 @@ const setMusic = (m: MusicState, live: boolean) => {
 };
 const listening = () => sound.mix.music.on;
 const applyMusic = () => {
-  const now = music.now;
+  const playing = active();
+  const now = playing.now;
   // server time to this clock
-  const at = (now?.at ?? 0) - music.skew;
+  const at = (now?.at ?? 0) - playing.skew;
   const ctx = sound.context;
   const out = sound.musicOut;
   if (!tapes && ctx && out) tapes = new MusicPlayer(ctx, out);
@@ -253,6 +279,7 @@ const applyMusic = () => {
   screen.play(yt ? now.id : null, at);
   screen.setVolume(sound.mix.master ? sound.mix.music.volume ** 2 : 0);
   $<HTMLElement>(".screenTitle").textContent = yt ? now.title : "";
+  placeScreen();
   paintMusic();
 };
 sound.onStart = applyMusic;
@@ -261,28 +288,41 @@ $<HTMLButtonElement>(".screenHide").addEventListener("click", () => {
   paintMixer();
   applyMusic();
 });
-const soloNext = () => {
-  clearTimeout(solo.timer);
-  const song = music.queue.shift() ?? null;
-  music = { ...music, now: song && { ...song, at: Date.now() + 1500 }, skew: 0 };
-  if (music.now) solo.timer = window.setTimeout(soloNext, 1500 + music.now.len * 1000);
+const localNext = (l: Local) => {
+  clearTimeout(l.timer);
+  const song = l.state.queue.shift() ?? null;
+  l.state = { ...l.state, now: song && { ...song, at: Date.now() + 1500 }, skew: 0 };
+  if (l.state.now) l.timer = window.setTimeout(() => localNext(l), 1500 + l.state.now.len * 1000);
   applyMusic();
 };
-const queueSong = (kind: Song["kind"], id: string) => {
+const queueSong = (kind: Song["kind"], id: string, video?: Video) => {
   sound.start();
-  if (mine() >= QUEUE_EACH || music.queue.length >= QUEUE_MAX) return;
-  if (net.online) return net.queue(kind, id);
   const tape = kind === "tape" ? trackById(id) : undefined;
-  if (!tape) return;
-  music.queue.push({ k: solo.next++, kind, id, title: tape.name, channel: "café tapes", len: tape.len, by: nameNow, byId: 0 });
-  if (music.now) applyMusic();
-  else soloNext();
+  const song = tape
+    ? { kind, id, title: tape.name, channel: "café tapes", len: tape.len }
+    : video && { kind, id, title: video.title, channel: video.channel, len: video.len };
+  if (!song) return;
+  if (mode === "me") {
+    if (priv.state.queue.length >= PRIVATE_MAX) return;
+    priv.state.queue.push({ k: priv.next++, ...song, by: nameNow, byId: myId() });
+    if (priv.state.now) applyMusic();
+    else localNext(priv);
+    return;
+  }
+  if (mine() >= QUEUE_EACH || roomMusic().queue.length >= QUEUE_MAX) return;
+  if (net.online) return net.queue(kind, id);
+  // no server: tapes only, and the queue runs here
+  if (kind !== "tape") return;
+  solo.state.queue.push({ k: solo.next++, ...song, by: nameNow, byId: myId() });
+  if (solo.state.now) applyMusic();
+  else localNext(solo);
 };
 const dropSong = (k: number) => {
-  if (net.online) return net.drop(k);
-  if (music.now?.k === k) soloNext();
+  if (mode === "room" && net.online) return net.drop(k);
+  const l = mode === "me" ? priv : solo;
+  if (l.state.now?.k === k) localNext(l);
   else {
-    music.queue = music.queue.filter((s) => s.k !== k);
+    l.state.queue = l.state.queue.filter((s) => s.k !== k);
     applyMusic();
   }
 };
@@ -353,7 +393,7 @@ function showFound(q: string, items: Video[], error?: string) {
   musicResults.replaceChildren(
     ...items.map((v) =>
       pickButton(v.title, v.channel, v.len, () => {
-        queueSong("yt", v.id);
+        queueSong("yt", v.id, v);
         musicResults.replaceChildren();
         musicNote.hidden = true;
         musicFind.querySelector("input")!.value = "";
@@ -365,39 +405,126 @@ function showFound(q: string, items: Video[], error?: string) {
 
 const paintBar = () => {
   const bar = musicNow.querySelector<HTMLElement>(".bar i");
-  if (!bar || !music.now) return;
-  const elapsed = (Date.now() - ((music.now.at ?? 0) - music.skew)) / 1000;
-  bar.style.width = `${Math.min(100, Math.max(0, (elapsed / music.now.len) * 100))}%`;
+  const m = active();
+  if (!bar || !m.now) return;
+  const elapsed = (Date.now() - ((m.now.at ?? 0) - m.skew)) / 1000;
+  bar.style.width = `${Math.min(100, Math.max(0, (elapsed / m.now.len) * 100))}%`;
 };
+const modeNote = $<HTMLElement>(".musicModeNote");
+for (const b of document.querySelectorAll<HTMLButtonElement>(".musicMode button"))
+  b.addEventListener("click", () => {
+    mode = b.dataset.mode as Mode;
+    localStorage.setItem("sukepuyagi.musicMode", mode);
+    musicResults.replaceChildren();
+    musicNote.hidden = true;
+    applyMusic();
+  });
 function paintMusic() {
+  const m = active();
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".musicMode button")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  const room = roomMusic().now;
+  modeNote.textContent =
+    mode === "me"
+      ? `only you hear this; the café's music is off for you.${room ? ` the café is playing ${room.title}.` : ""}`
+      : net.online
+        ? "everyone in the café hears this."
+        : "you're on your own, so it's just the café tapes for now.";
   musicNow.replaceChildren();
-  if (music.now) {
+  if (m.now) {
     const line = el("div", "line");
-    line.append(el("span", "song", music.now.title));
-    if (music.now.byId === myId()) line.append(dropButton(music.now.k, "skip"));
+    line.append(el("span", "song", m.now.title));
+    if (isMine(m.now)) line.append(dropButton(m.now.k, "skip"));
     const bar = el("div", "bar");
     bar.append(el("i", ""));
-    musicNow.append(line, el("span", "by", `${music.now.channel} · queued by ${byWho(music.now)}`), bar);
+    musicNow.append(line, el("span", "by", mode === "me" ? m.now.channel : `${m.now.channel} · queued by ${byWho(m.now)}`), bar);
     paintBar();
   } else musicNow.append(el("span", "idle", "nothing playing"));
   musicQueue.replaceChildren(
-    ...music.queue.map((s) => {
+    ...m.queue.map((s) => {
       const li = el("li", "");
       const what = el("span", "");
-      what.append(s.title, el("span", "by", ` · ${byWho(s)}`));
+      what.append(s.title);
+      if (mode === "room") what.append(el("span", "by", ` · ${byWho(s)}`));
       li.append(what);
-      if (s.byId === myId()) li.append(dropButton(s.k, "remove"));
+      if (isMine(s)) li.append(dropButton(s.k, "remove"));
       return li;
     }),
   );
-  const full = mine() >= QUEUE_EACH || music.queue.length >= QUEUE_MAX;
+  const full = mode === "me" ? m.queue.length >= PRIVATE_MAX : mine() >= QUEUE_EACH || m.queue.length >= QUEUE_MAX;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".music .pick")) b.disabled = full;
-  const why = el("li", "full", mine() >= QUEUE_EACH ? "two of yours are waiting" : "the queue is full");
+  const why = el("li", "full", mode === "room" && mine() >= QUEUE_EACH ? "two of yours are waiting" : "the queue is full");
   musicQueue.querySelector(".full")?.remove();
   if (full) musicQueue.append(why);
 }
+// ── the laptop ──
+const timer = new Pomodoro();
+// a soft two-note bell when a timer phase ends
+const chime = (up: boolean) => {
+  const ctx = sound.context;
+  if (!ctx || !sound.mix.master) return;
+  const t0 = ctx.currentTime;
+  (up ? [659.3, 987.8] : [987.8, 659.3]).forEach((f, i) => {
+    const t = t0 + i * 0.32;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 2.2);
+    g.connect(ctx.destination);
+    const o = ctx.createOscillator();
+    o.frequency.value = f;
+    o.connect(g);
+    o.start(t);
+    o.stop(t + 2.3);
+  });
+};
+timer.onEnd = (ended, next) => {
+  if (timer.settings.chime) chime(next === "focus");
+  chat.note(ended === "focus" ? "time for a break" : "back to it");
+};
+const laptopEl = $<HTMLElement>(".laptop");
+let laptopReady: ReturnType<typeof createLaptop> | null = null;
+const laptop = createLaptop({
+  root: laptopEl,
+  kit,
+  timer,
+  onKit: (k) => {
+    cafe?.setLook(withKit(lookNow));
+    cafe?.setScreenTint(wallpaperTint(k.wallpaper));
+    net.look(withKit(lookNow));
+  },
+  onOpen: (on) => {
+    laptopBtn.setAttribute("aria-expanded", String(on));
+    if (on) {
+      sound.start();
+      if (wardrobe.dataset.open === "true") setEditing(false);
+      mixer.dataset.open = "false";
+      soundBtn.setAttribute("aria-expanded", "false");
+      chat.open(false);
+    }
+    cafe?.focusLaptop(on);
+  },
+  onLayout: () => placeScreen(),
+});
+laptopReady = laptop;
+openLaptop = (on) => {
+  if (on && !cafe?.seated) return;
+  laptop.open(on);
+};
+laptopBtn.addEventListener("click", () => openLaptop(!laptop.isOpen));
+
+// the video sits on the laptop's screen while it's open, in the café's corner otherwise
+function placeScreen() {
+  const r = laptopReady?.slot() ?? null;
+  screenEl.dataset.docked = String(!!r);
+  screenEl.style.left = r ? `${r.left}px` : "";
+  screenEl.style.top = r ? `${r.top}px` : "";
+  screenEl.style.width = r ? `${r.width}px` : "";
+  screenEl.style.height = r ? `${r.height}px` : "";
+}
+window.addEventListener("resize", placeScreen);
+
 paintMusic();
-if (import.meta.env.DEV) Object.assign(window, { sound, music: () => music, screen });
+if (import.meta.env.DEV) Object.assign(window, { sound, music: () => music, screen, laptop, timer });
 window.setInterval(() => {
   if (mixer.dataset.open === "true") paintBar();
 }, 1000);
@@ -417,8 +544,8 @@ const editor = createEditor(
   },
   (look) => {
     lookNow = look;
-    cafe?.setLook(look);
-    net.look(look);
+    cafe?.setLook(withKit(look));
+    net.look(withKit(look));
   },
   () => setEditing(false),
 );
@@ -433,10 +560,11 @@ const setEditing = (on: boolean) => {
 };
 youBtn.addEventListener("click", () => setEditing(wardrobe.dataset.open !== "true"));
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);
+  if (e.key === "Escape" && laptop.isOpen) openLaptop(false);
+  else if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);
   else if (e.key === "Escape" && chat.isOpen) chat.open(false);
   // enter anywhere (not in a field) opens the chat and puts you in the input
-  else if (e.key === "Enter" && url && !(e.target as HTMLElement).closest?.("input, button, textarea")) {
+  else if (e.key === "Enter" && url && !laptop.isOpen && !(e.target as HTMLElement).closest?.("input, button, textarea")) {
     e.preventDefault();
     chat.open(true);
   }

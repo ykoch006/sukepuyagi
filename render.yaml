@@ -35,3 +35,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      # for youtube search in the music app; set it in the dashboard, never in the repo
+      - key: YOUTUBE_API_KEY
+        sync: false

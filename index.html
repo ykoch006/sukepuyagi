@@ -13,6 +13,7 @@
 
       <span class="home">sukepuyagi</span>
       <div class="tools">
+        <button type="button" data-action="laptop" aria-expanded="false" hidden>laptop</button>
         <button type="button" data-action="chat" aria-expanded="false">chat</button>
         <button type="button" data-action="you" aria-expanded="false">you</button>
         <button type="button" data-action="sound" aria-expanded="false">sound</button>
@@ -36,23 +37,66 @@
           <button type="button" data-action="toggle">music</button>
           <input type="range" min="0" max="1" step="0.01" aria-label="music volume" />
         </div>
-        <div class="music">
-          <div class="musicNow"></div>
-          <ol class="musicQueue"></ol>
-          <form class="musicFind">
-            <input type="search" placeholder="search youtube" maxlength="80" aria-label="search youtube" />
-          </form>
-          <p class="musicNote" hidden></p>
-          <ul class="musicResults"></ul>
-          <button type="button" class="musicTapes" aria-expanded="false">café tapes</button>
-          <ul class="musicPick" hidden></ul>
-        </div>
       </div>
 
       <div class="shutter" hidden role="status">
         <p class="shutterText">opening the café</p>
         <p class="shutterNote" hidden>it was asleep. this can take up to a minute.</p>
         <button type="button" class="shutterSkip" hidden>go in anyway</button>
+      </div>
+
+      <span class="pomoHud" hidden></span>
+
+      <div class="laptop" data-open="false" aria-label="your laptop" aria-hidden="true">
+        <div class="lid">
+          <div class="display">
+            <div class="osBar">
+              <span class="osName">café</span>
+              <span class="osTimer"></span>
+              <span class="osClock"></span>
+              <button type="button" class="lapClose">close</button>
+            </div>
+            <div class="desktop">
+              <section class="app" data-app="music" hidden>
+                <header class="appHead"><span>music</span><button type="button" class="appClose">×</button></header>
+                <div class="appBody musicApp">
+                  <div class="music">
+                    <div class="musicMode" role="group" aria-label="who hears it">
+                      <button type="button" data-mode="room" aria-pressed="true">café</button>
+                      <button type="button" data-mode="me" aria-pressed="false">just me</button>
+                    </div>
+                    <p class="musicModeNote"></p>
+                    <div class="musicNow"></div>
+                    <ol class="musicQueue"></ol>
+                    <form class="musicFind">
+                      <input type="search" placeholder="search youtube" maxlength="80" aria-label="search youtube" />
+                    </form>
+                    <p class="musicNote" hidden></p>
+                    <ul class="musicResults"></ul>
+                    <button type="button" class="musicTapes" aria-expanded="false">café tapes</button>
+                    <ul class="musicPick" hidden></ul>
+                  </div>
+                  <div class="ytSlot"><span>videos play here</span></div>
+                </div>
+              </section>
+              <section class="app" data-app="timer" hidden>
+                <header class="appHead"><span>timer</span><button type="button" class="appClose">×</button></header>
+                <div class="appBody timerApp"></div>
+              </section>
+              <section class="app" data-app="look" hidden>
+                <header class="appHead"><span>look</span><button type="button" class="appClose">×</button></header>
+                <div class="appBody lookApp"></div>
+              </section>
+              <div class="ytCorner"></div>
+            </div>
+            <nav class="dock">
+              <button type="button" data-app="music">music</button>
+              <button type="button" data-app="timer">timer</button>
+              <button type="button" data-app="look">look</button>
+            </nav>
+          </div>
+        </div>
+        <div class="base"></div>
       </div>
 
       <div class="screen" hidden>

@@ -169,8 +169,8 @@ const everyone = (msg) => others(-1, msg);
 // only known fields of the right shape get through; anything else is dropped
 const COLOR = /^#[0-9a-f]{6}$/i;
 const WORD = /^[a-z][a-z-]{0,23}$/;
-const COLORS = ["skin", "hair", "coat", "bag", "accent"];
-const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat"];
+const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
+const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker"];
 const FLAGS = ["headphones", "scarf"];
 function cleanLook(look) {
   if (!look || typeof look !== "object") return null;
