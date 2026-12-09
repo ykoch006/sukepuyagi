@@ -22,6 +22,7 @@ src/
     character.ts     the /drive character, parameterised by appearance
     patron.ts        one person: walking, climbing on, seated idle
     nav.ts           walkability grid + a*
+    batch.ts         merges static meshes to cut draw calls
     camera.ts        orbit camera kept inside the room
     look.ts          low-res render + grain/dither/grade (from /drive)
     rain.ts          rain streaks

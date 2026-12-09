@@ -15,7 +15,8 @@ export type Status = {
 };
 
 const RENDER_HEIGHT = 360;
-const FPS_FOCUSED = 30;
+// focused: draw on every display refresh (60, 120, 144…) for smooth motion
+const FPS_FOCUSED = Infinity;
 // still drawn while you work in another window, just rarely
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
@@ -239,12 +240,14 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   let pending = 0;
   let clock = 0;
   let wasSeated = false;
+  let shadowAge = Infinity;
+  renderer.shadowMap.autoUpdate = false;
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     pending += (now - last) / 1000;
     last = now;
     const fps = document.hasFocus() ? FPS_FOCUSED : FPS_BACKGROUND;
-    if (pending < 1 / fps - 0.002) return;
+    if (fps !== Infinity && pending < 1 / fps - 0.002) return;
     // throttled tabs hand us long gaps: catch up in small steps so walks keep real time
     const dt = Math.min(2, pending);
     pending = 0;
@@ -268,6 +271,12 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
     room.update(clock, camera.position);
     updateHover(clock);
     status();
+    // the room is still; only redraw shadows while someone is moving, plus now and then
+    shadowAge += dt;
+    if (patrons.some((p) => p.state !== "seated" && p.state !== "idle") || shadowAge > 0.5) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowAge = 0;
+    }
     look.render(camera, clock);
   };
   raf = requestAnimationFrame(frame);
@@ -276,7 +285,7 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   return {
     setView,
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
-    debug: { you, room, nav, rig },
+    debug: { you, room, nav, rig, renderer },
     get view() {
       return view;
     },

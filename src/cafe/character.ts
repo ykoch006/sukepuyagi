@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeChildren } from "./batch";
 
 // the /drive character: big smooth head with a painted pixel face, gumdrop coat,
 // stubby arms, layered wolf-cut hair. about 1.1 m tall, faces +z, base at y = 0.
@@ -188,6 +189,8 @@ export function buildFigure(look: Appearance = DEFAULT_LOOK): Figure {
   ]) {
     lock(a, Math.PI * 0.6, len, 0.06, 0.09, 0.12);
   }
+  // forty-odd locks drawn as three meshes
+  mergeChildren(hair);
   body.add(hair);
 
   return { root, body, arms, head, hair };

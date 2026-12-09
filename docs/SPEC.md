@@ -52,6 +52,6 @@ rain, café ambience, distant traffic, white noise, brown noise, user-supplied m
 - Discord sign-in and invitations, plus Discord presence where the platform allows it.
 
 ## Non-functional requirements
-- Light enough to leave running: 30 fps cap when focused, 8 fps when the window loses focus. The browser pauses rendering in hidden tabs. Sound and the seated timer keep going.
+- Smooth when focused: draws on every display refresh (60 fps or more). Static scenery is merged into one mesh per material, and the shadow map only redraws while someone is moving. Light enough to leave running: 8 fps when the window loses focus. The browser pauses rendering in hidden tabs. Sound and the seated timer keep going.
 - Time-based logic catches up in sub-steps after long frames, so throttled tabs don't slow walking down.
 - No asset downloads for the core scene. The page works offline after the first load.

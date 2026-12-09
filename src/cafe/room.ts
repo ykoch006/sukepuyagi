@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeChildren } from "./batch";
 
 // the café: a 13 x 9 m main room with a reading alcove set into the back wall,
 // a bay pushing out of the right wall, and a back garden through a glass door.
@@ -51,9 +52,17 @@ const PLASTER = "#e2d9c6";
 const IRON = "#1e2024";
 const LAMP = "#ffd6a0";
 
+// identical plain materials are shared, so static meshes can be batched per material
+const lamberts = new Map<string, THREE.MeshLambertMaterial>();
 function lambert(color: string, extra: THREE.MeshLambertMaterialParameters = {}) {
-  return new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
+  const plain = Object.values(extra).every((v) => typeof v !== "object");
+  const key = color + JSON.stringify(extra);
+  if (plain && lamberts.has(key)) return lamberts.get(key)!;
+  const m = new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
+  if (plain) lamberts.set(key, m);
+  return m;
 }
+
 
 function pixelTexture(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]) {
   const c = document.createElement("canvas");
@@ -1051,6 +1060,11 @@ export function buildRoom(): Room {
   glint(-5.5, STREET_Z + 2.8, "#9fd9bf", 4.5);
   glint(8, STREET_Z + 2.8, "#9fd9bf", 4.5);
   glint(2.6, STREET_Z + 6.5, "#bcd4ff", 4);
+
+  // fold every static mesh hung directly on the group into one per material:
+  // hundreds of draw calls become a few dozen. animated parts live in their own
+  // sub-groups and seat pick boxes are invisible, so both stay as they are.
+  mergeChildren(group);
 
   return {
     group,
