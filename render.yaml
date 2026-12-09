@@ -1,0 +1,14 @@
+# Render blueprint: one web service runs the café server, which serves the
+# built site and the realtime line (/ws) from the same origin.
+services:
+  - type: web
+    name: sukepuyagi
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm run server
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
