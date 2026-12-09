@@ -44,7 +44,8 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   const g = room.garden;
   const rains = [
     buildRain({ x0: -18, x1: 18, z0: ROOM.z1 + 0.4, z1: ROOM.z1 + 16, y0: -0.2, y1: 9 }),
-    buildRain({ x0: g.x0 + 0.1, x1: g.x1, z0: g.z0, z1: g.z1 - 0.1, y0: 0, y1: 6 }, 700),
+    // the garden is under a sail; only the runoff off its low edge comes down
+    buildRain({ x0: g.x0 + 0.1, x1: g.x1, z0: g.z0 + 0.05, z1: g.z0 + 0.3, y0: 0, y1: 2.7 }, 160),
   ];
   for (const r of rains) scene.add(r.object);
 

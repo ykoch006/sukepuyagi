@@ -834,6 +834,28 @@ export function buildRoom(): Room {
   strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -5.4), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -5.6), 0.35, 12);
   strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -8.0), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -8.4), 0.4, 12);
 
+  // canvas sail over the whole garden, high at the house, sagging toward the
+  // back fence so the rain runs off there
+  const SAIL_HI = 3.1;
+  const SAIL_LO = 2.75;
+  const sailGeo = new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0 + 0.3, GARDEN.z1 - GARDEN.z0 + 0.3, 12, 12).rotateX(-Math.PI / 2);
+  const sp = sailGeo.getAttribute("position");
+  const halfW = (GARDEN.x1 - GARDEN.x0 + 0.3) / 2;
+  const halfD = (GARDEN.z1 - GARDEN.z0 + 0.3) / 2;
+  for (let i = 0; i < sp.count; i++) {
+    const u = sp.getX(i) / halfW;
+    const v = sp.getZ(i) / halfD;
+    // v = 1 at the house end, -1 at the back fence
+    const slope = SAIL_LO + ((v + 1) / 2) * (SAIL_HI - SAIL_LO);
+    const sag = 0.28 * (1 - u * u) * (1 - v * v);
+    sp.setY(i, slope - sag);
+  }
+  sailGeo.computeVertexNormals();
+  const sail = add(sailGeo, new THREE.MeshLambertMaterial({ color: "#d9cdb4", side: THREE.DoubleSide }), (GARDEN.x0 + GARDEN.x1) / 2, 0, (GARDEN.z0 + GARDEN.z1) / 2, false);
+  sail.receiveShadow = true;
+  // tall posts at the far corners holding it up
+  for (const [x, z] of [[GARDEN.x1 - 0.1, GARDEN.z0 + 0.1], [GARDEN.x0 + 0.1, GARDEN.z0 + 0.1]]) slab(x - 0.05, x + 0.05, z - 0.05, z + 0.05, 0, SAIL_LO + 0.05, lambert("#3a2e24"), false);
+
   // dark green metal bistro furniture
   const metal = lambert("#2d3a33");
   const bistro = (x: number, z: number) => {
@@ -1007,7 +1029,7 @@ export function buildRoom(): Room {
       new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
       new THREE.Box3(new THREE.Vector3(ALCOVE.x0 + 0.15, 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(ALCOVE.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
       new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, BAY.z0 + 0.15), new THREE.Vector3(BAY.x1 - 0.15, ROOM.h - 0.3, BAY.z1 - 0.15)),
-      new THREE.Box3(new THREE.Vector3(GARDEN.x0 + 0.15, 0.35, GARDEN.z0 + 0.2), new THREE.Vector3(GARDEN.x1 - 0.2, 5, GARDEN.z1 - 0.1)),
+      new THREE.Box3(new THREE.Vector3(GARDEN.x0 + 0.15, 0.35, GARDEN.z0 + 0.2), new THREE.Vector3(GARDEN.x1 - 0.2, 2.4, GARDEN.z1 - 0.1)),
     ],
     garden: GARDEN,
     entrance: new THREE.Vector2(0, ROOM.z1 + 1.2),
