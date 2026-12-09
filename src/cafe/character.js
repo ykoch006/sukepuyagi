@@ -1,0 +1,694 @@
+import * as THREE from "three";
+import { mergeChildren } from "./batch";
+// the /drive character: big smooth head with a painted pixel face, gumdrop coat,
+// stubby arms, layered wolf-cut hair. about 1.1 m tall, faces +z, base at y = 0.
+// colours are now an appearance so the same build serves every patron.
+export const HAIR_STYLES = ["wolf", "bob", "long", "bun", "buzz"];
+export const FACES = ["calm", "smile", "sleepy", "bright"];
+export const OUTFITS = ["coat", "hoodie", "sweater", "haori"];
+export const GLASSES = ["none", "round", "square"];
+export const HATS = ["none", "beanie", "cap", "bucket"];
+// special pieces, bought with aura. each takes a slot and replaces what's
+// normally worn there (a hat, glasses, a scarf, the outfit)
+export const SPECIALS = {
+    blindfold: { name: "blindfold", slots: ["eyes"] },
+    "hunting-hat": { name: "hunting hat", slots: ["head"] },
+    ushanka: { name: "ushanka", slots: ["head"] },
+    // the whole uniform: collar and body, so it never stacks with the suit
+    "high-collar": { name: "high collar", slots: ["neck", "body"] },
+    suit: { name: "suit and tie", slots: ["body"] },
+    "cat-ears": { name: "cat ears", slots: ["ears"] },
+};
+export const DEFAULT_LOOK = {
+    skin: "#ecd2be",
+    hair: "#0c0c11",
+    coat: "#1c2130",
+    bag: "#2a2c33",
+    hairStyle: "wolf",
+    face: "calm",
+    outfit: "coat",
+    accent: "#b8452e",
+    glasses: "none",
+    hat: "none",
+    headphones: false,
+    scarf: false,
+};
+function smooth(color, side = THREE.FrontSide) {
+    return new THREE.MeshLambertMaterial({ color, side });
+}
+function mesh(geo, material, x = 0, y = 0, z = 0) {
+    const m = new THREE.Mesh(geo, material);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    return m;
+}
+function shade(hex, k) {
+    return "#" + new THREE.Color(hex).multiplyScalar(k).getHexString();
+}
+// pixel-art face painted straight onto the head.
+// equirectangular: front of the head (+z) sits at u = 0.25, the equator at v = 0.5
+function faceTexture(look) {
+    const style = look.hairStyle ?? "wolf";
+    const face = look.face ?? "calm";
+    const W = 64;
+    const H = 32;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    const px = (x, y, color, w = 1, h = 1) => {
+        g.fillStyle = color;
+        g.fillRect(x, y, w, h);
+    };
+    px(0, 0, look.hair, W, H);
+    const cx = 16;
+    px(cx - 8, 12, look.skin, 17, 14);
+    px(cx - 7, 26, look.skin, 15, 2);
+    px(cx - 5, 28, look.skin, 11, 2);
+    // bangs. curtain: parted in the middle, sweeping longer toward the temples, choppy ends
+    const curtain = [7, 7, 6, 5, 5, 4, 3, 2, 0, 2, 3, 4, 5, 5, 6, 7, 7];
+    const chop = [0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0];
+    for (let x = cx - 8; x <= cx + 8; x++) {
+        const i = x - (cx - 8);
+        const h = style === "bob" ? 4 + (i % 3 === 1 ? 1 : 0) // blunt fringe
+            : style === "buzz" ? 1
+                : style === "bun" ? Math.max(0, curtain[i] - 3) + chop[i] // swept back, a few strands
+                    : curtain[i] + chop[i];
+        px(x, 12, look.hair, 1, h);
+    }
+    const ink = "#1b1317";
+    const blush = "#e8a49b";
+    const mouth = "#a05a57";
+    if (face === "smile") {
+        // closed happy arcs
+        for (const s of [-1, 1]) {
+            const ex = s < 0 ? cx - 5 : cx + 4;
+            px(ex - 1, 18, ink);
+            px(ex, 17, ink, 2, 1);
+            px(ex + 2, 18, ink);
+        }
+        px(cx - 1, 23, mouth, 3, 1);
+        px(cx - 2, 22, mouth);
+        px(cx + 2, 22, mouth);
+    }
+    else if (face === "sleepy") {
+        px(cx - 6, 19, ink, 4, 1);
+        px(cx + 3, 19, ink, 4, 1);
+        px(cx - 6, 20, ink);
+        px(cx + 6, 20, ink);
+        px(cx, 23, mouth, 2, 1);
+    }
+    else if (face === "bright") {
+        // round eyes with a catchlight
+        for (const ex of [cx - 5, cx + 4]) {
+            px(ex - 1, 17, ink, 3, 3);
+            px(ex - 1, 17, "#f4f0ea");
+        }
+        px(cx, 23, mouth, 1, 1);
+    }
+    else {
+        px(cx - 6, 18, ink, 4, 1);
+        px(cx - 7, 17, ink);
+        px(cx + 3, 18, ink, 4, 1);
+        px(cx + 7, 17, ink);
+        px(cx - 5, 19, ink, 2, 1);
+        px(cx + 4, 19, ink, 2, 1);
+        px(cx, 23, mouth, 1, 1);
+    }
+    px(cx - 7, 21, blush, 2, 1);
+    px(cx + 6, 21, blush, 2, 1);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+function bodyTexture(profile, base, paint) {
+    const W = 96;
+    const H = 48;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, H);
+    const n = profile.length;
+    const at = (y) => {
+        for (let j = 1; j < n - 1; j++) {
+            const a = profile[j];
+            const b = profile[j + 1];
+            if (y >= a.y && y <= b.y) {
+                const t = (y - a.y) / (b.y - a.y || 1);
+                return { v: (j + t) / (n - 1), r: a.x + (b.x - a.x) * t };
+            }
+        }
+        return { v: 1, r: 0.02 };
+    };
+    // s: metres across the front (+ toward +x), y: height on the body
+    const to = (s, y) => {
+        const { v, r } = at(y);
+        return [W * (0.5 + s / (2 * Math.PI * Math.max(r, 0.02))), (1 - v) * H];
+    };
+    paint({
+        poly: (pts, color) => {
+            g.fillStyle = color;
+            g.beginPath();
+            pts.forEach(([s, y], i) => {
+                const [x, yy] = to(s, y);
+                if (i)
+                    g.lineTo(x, yy);
+                else
+                    g.moveTo(x, yy);
+            });
+            g.closePath();
+            g.fill();
+        },
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+// small repeating noise, for fur and felt
+function noiseTexture(base, spread, seed) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 16;
+    const g = c.getContext("2d");
+    const col = new THREE.Color(base);
+    let s = seed;
+    for (let y = 0; y < 16; y++)
+        for (let x = 0; x < 16; x++) {
+            s = (s * 9301 + 49297) % 233280;
+            const k = 1 + (s / 233280 - 0.5) * spread;
+            g.fillStyle = "#" + col.clone().multiplyScalar(k).getHexString();
+            g.fillRect(x, y, 1, 1);
+        }
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+// the head is a sphere of this radius, squashed a little; the face texture is
+// 64 x 32 texels wrapped round it (three's sphere uv: u = phi / 2pi, v = 1 - theta / pi)
+const HEAD_R = 0.29;
+const HEAD_SCALE = new THREE.Vector3(1, 0.94, 0.96);
+// where texel (px, py) of the face lands on the head, in head space, lifted off the skin
+function onHead(px, py, lift = 0) {
+    const phi = (px / 64) * Math.PI * 2;
+    const theta = (py / 32) * Math.PI;
+    const r = HEAD_R + lift;
+    return new THREE.Vector3(-Math.cos(phi) * Math.sin(theta) * r, Math.cos(theta) * r, Math.sin(phi) * Math.sin(theta) * r).multiply(HEAD_SCALE);
+}
+// the painted eyes: left spans texels 10-13, right 19-22, on rows 17-19
+const EYE_L = { x: 12, y: 18.5 };
+const EYE_R = { x: 21, y: 18.5 };
+// where the head sits on the body; poses move it relative to this
+export const HEAD_Y = 0.8;
+export function buildFigure(given = DEFAULT_LOOK) {
+    const look = { ...DEFAULT_LOOK, bag: undefined, ...given };
+    const specials = new Set(look.specials ?? []);
+    const uniform = specials.has("high-collar");
+    const suit = specials.has("suit");
+    const specialHat = specials.has("hunting-hat") || specials.has("ushanka");
+    // the uniform comes in its own dark navy
+    if (uniform)
+        look.coat = "#1a1e2c";
+    const accent = smooth(look.accent);
+    const coatShade = smooth(shade(look.coat, 0.72));
+    const frameMat = smooth("#1c1d22");
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+    // a slim coat: narrow hem, gently fitted waist, sloping shoulders
+    const profile = [
+        [0, 0],
+        [0.17, 0],
+        [0.185, 0.04],
+        [0.17, 0.2],
+        [0.145, 0.34],
+        [0.13, 0.44],
+        [0.085, 0.53],
+        [0, 0.57],
+    ].map(([x, y]) => new THREE.Vector2(x, y));
+    const gold = "#c9a441";
+    const tailored = suit ?
+        bodyTexture(profile, look.coat, ({ poly }) => {
+            const lapel = shade(look.coat, 0.7);
+            // shirt in the V, lapels either side, tie, buttons, a pocket square
+            poly([[-0.058, 0.57], [0.058, 0.57], [0, 0.36]], "#e8e6e0");
+            for (const k of [-1, 1]) {
+                poly([[0.056 * k, 0.57], [0.078 * k, 0.56], [0.1 * k, 0.48], [0.074 * k, 0.468], [0.006 * k, 0.34], [0, 0.358]], lapel);
+                poly([[0.074 * k, 0.468], [0.1 * k, 0.48], [0.092 * k, 0.458]], shade(look.coat, 0.5));
+            }
+            poly([[-0.013, 0.552], [0.013, 0.552], [0.009, 0.522], [-0.009, 0.522]], shade(look.accent, 0.8));
+            poly([[-0.008, 0.522], [0.008, 0.522], [0.016, 0.405], [0, 0.375], [-0.016, 0.405]], look.accent);
+            for (const y of [0.31, 0.25])
+                poly([[-0.007, y + 0.007], [0.007, y + 0.007], [0.007, y - 0.007], [-0.007, y - 0.007]], shade(look.coat, 0.45));
+            poly([[0.0, 0.22], [0.004, 0.22], [0.03, 0.0], [-0.03, 0.0], [-0.004, 0.22]], shade(look.coat, 0.55));
+            poly([[-0.1, 0.45], [-0.07, 0.45], [-0.075, 0.475], [-0.095, 0.47]], "#e8e6e0");
+        })
+        : uniform ?
+            bodyTexture(profile, look.coat, ({ poly }) => {
+                // a closed front: one seam down the middle, gold buttons
+                poly([[-0.004, 0.5], [0.004, 0.5], [0.004, 0.0], [-0.004, 0.0]], "#0c0e16");
+                for (const y of [0.4, 0.3, 0.2])
+                    poly([[-0.012, y + 0.011], [0.012, y + 0.011], [0.012, y - 0.011], [-0.012, y - 0.011]], gold);
+            })
+            : look.outfit === "hoodie" ?
+                bodyTexture(profile, look.coat, ({ poly }) => {
+                    const rib = shade(look.coat, 0.74);
+                    const seam = shade(look.coat, 0.48);
+                    // ribbed hem, all the way round
+                    poly([[-0.7, 0], [0.7, 0], [0.7, 0.045], [-0.7, 0.045]], rib);
+                    for (let x = -0.6; x <= 0.6; x += 0.028)
+                        poly([[x, 0], [x + 0.006, 0], [x + 0.006, 0.045], [x, 0.045]], seam);
+                    // kangaroo pocket, with slanted hand openings
+                    poly([[-0.062, 0.265], [0.062, 0.265], [0.094, 0.12], [0.094, 0.06], [-0.094, 0.06], [-0.094, 0.12]], shade(look.coat, 0.8));
+                    poly([[-0.062, 0.265], [0.062, 0.265], [0.062, 0.258], [-0.062, 0.258]], seam);
+                    for (const k of [-1, 1])
+                        poly([[0.062 * k, 0.265], [0.07 * k, 0.265], [0.101 * k, 0.12], [0.094 * k, 0.12]], seam);
+                    poly([[-0.094, 0.064], [0.094, 0.064], [0.094, 0.058], [-0.094, 0.058]], seam);
+                })
+                : null;
+    body.add(mesh(new THREE.LatheGeometry(profile, 32, Math.PI), tailored ? new THREE.MeshLambertMaterial({ map: tailored }) : smooth(look.coat)));
+    if (look.bag) {
+        const bag = mesh(new THREE.CapsuleGeometry(0.06, 0.05, 4, 8), smooth(look.bag), -0.18, 0.2, 0.03);
+        bag.rotation.z = Math.PI / 2;
+        body.add(bag);
+    }
+    const arms = [];
+    for (const side of [1, -1]) {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(0.12 * side, 0.43, 0);
+        shoulder.add(mesh(new THREE.CapsuleGeometry(0.038, 0.13, 4, 8), smooth(look.coat), 0, -0.09, 0));
+        if (look.outfit === "hoodie" && !suit && !uniform) {
+            // ribbed cuff gathered at the wrist
+            shoulder.add(mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.035, 10), coatShade, 0, -0.175, 0));
+        }
+        shoulder.rotation.z = 0.25 * side;
+        body.add(shoulder);
+        arms.push(shoulder);
+    }
+    // a thin stick between two points on the body, for trims and laces
+    const stick = (a, b, w, d, mat) => {
+        const m = mesh(new THREE.BoxGeometry(w, a.distanceTo(b), d), mat);
+        m.position.copy(a).add(b).multiplyScalar(0.5);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        body.add(m);
+        return m;
+    };
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    if (suit || uniform) {
+        // tailored: painted on the body, nothing added
+    }
+    else if (look.outfit === "hoodie") {
+        // the hood: a soft roll round the neck, open at the front, falling into a
+        // bunched hood down the back. drawstrings hang from the front ends.
+        // (the pocket, hem rib and seams are painted on the body)
+        const hoodMat = smooth(look.coat);
+        const roll = mesh(new THREE.TorusGeometry(0.14, 0.036, 6, 20, Math.PI * 2 - 0.9).rotateX(Math.PI / 2).rotateY(-(Math.PI / 2 + 0.45)), hoodMat, 0, 0.515, -0.005);
+        roll.scale.set(1, 1, 0.95);
+        body.add(roll);
+        const hood = mesh(new THREE.SphereGeometry(0.16, 14, 10), hoodMat, 0, 0.44, -0.19);
+        hood.scale.set(1.05, 0.85, 0.55);
+        hood.rotation.x = 0.15;
+        body.add(hood);
+        // the hood's opening, a darker hollow facing up and back
+        const inside = mesh(new THREE.SphereGeometry(0.11, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), smooth(shade(look.coat, 0.45)), 0, 0.5, -0.22);
+        inside.scale.set(1, 0.35, 0.6);
+        inside.rotation.x = -0.5;
+        body.add(inside);
+        const cord = smooth("#e8e6e0");
+        for (const s of [-1, 1]) {
+            stick(V(0.045 * s, 0.505, 0.128), V(0.05 * s, 0.385, 0.152), 0.007, 0.007, cord);
+            stick(V(0.05 * s, 0.39, 0.152), V(0.051 * s, 0.36, 0.156), 0.012, 0.012, accent);
+        }
+    }
+    else if (look.outfit === "sweater") {
+        // rolled collar and a ribbed hem
+        body.add(mesh(new THREE.TorusGeometry(0.075, 0.03, 6, 14).rotateX(Math.PI / 2), coatShade, 0, 0.545, 0));
+        body.add(mesh(new THREE.CylinderGeometry(0.188, 0.19, 0.05, 20, 1, true), coatShade, 0, 0.025, 0));
+        for (let i = 0; i < 3; i++)
+            body.add(mesh(new THREE.CylinderGeometry(0.17 - i * 0.004, 0.172 - i * 0.004, 0.012, 20, 1, true), accent, 0, 0.12 + i * 0.03, 0));
+    }
+    else if (look.outfit === "haori") {
+        // crossed collar lapels down the front, and a sash at the waist
+        stick(V(-0.07, 0.53, 0.06), V(0.02, 0.3, 0.155), 0.035, 0.012, accent);
+        stick(V(0.07, 0.53, 0.06), V(-0.02, 0.3, 0.155), 0.035, 0.012, accent);
+        body.add(mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.07, 20, 1, true), accent, 0, 0.27, 0));
+    }
+    else {
+        // a plain coat: two buttons
+        for (const y of [0.25, 0.36])
+            body.add(mesh(new THREE.SphereGeometry(0.012, 6, 4), coatShade, 0, y, 0.165 - (y - 0.25) * 0.15));
+    }
+    if (uniform) {
+        // a tall stiff collar shaped round the chin and up over the mouth, closed at
+        // the front with a seam and a gold swirl button. the profile keeps clear of
+        // the head at every height.
+        const collarProfile = [
+            [0.142, 0.4],
+            [0.152, 0.47],
+            [0.19, 0.55],
+            [0.245, 0.62],
+            [0.279, 0.68],
+            [0.286, 0.7],
+        ].map(([x, y]) => new THREE.Vector2(x, y));
+        body.add(mesh(new THREE.LatheGeometry(collarProfile, 28), smooth("#161a26", THREE.DoubleSide)));
+        body.add(mesh(new THREE.TorusGeometry(0.286, 0.009, 4, 28).rotateX(Math.PI / 2), smooth("#0c0e16"), 0, 0.7, 0));
+        stick(V(0, 0.4, 0.143), V(0, 0.55, 0.191), 0.006, 0.006, smooth("#0c0e16"));
+        stick(V(0, 0.55, 0.191), V(0, 0.7, 0.287), 0.006, 0.006, smooth("#0c0e16"));
+        const button = new THREE.Group();
+        button.position.set(0, 0.52, 0.18);
+        button.rotation.x = -0.45;
+        button.add(mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 12).rotateX(Math.PI / 2), smooth(gold)));
+        button.add(mesh(new THREE.TorusGeometry(0.013, 0.004, 4, 10, Math.PI * 1.5), smooth(shade(gold, 0.6)), 0, 0, 0.007));
+        body.add(button);
+    }
+    else if (look.scarf) {
+        body.add(mesh(new THREE.TorusGeometry(0.085, 0.045, 6, 14).rotateX(Math.PI / 2), accent, 0, 0.53, 0.005));
+        const tail = mesh(new THREE.BoxGeometry(0.07, 0.2, 0.03), accent, 0.06, 0.43, 0.115);
+        tail.rotation.set(-0.25, 0, 0.12);
+        body.add(tail);
+    }
+    const head = new THREE.Group();
+    head.position.y = HEAD_Y;
+    const skull = mesh(new THREE.SphereGeometry(HEAD_R, 28, 20), new THREE.MeshLambertMaterial({ map: faceTexture(look) }));
+    skull.scale.copy(HEAD_SCALE);
+    head.add(skull);
+    const headStick = (a, b, w, mat) => {
+        const m = mesh(new THREE.BoxGeometry(w, a.distanceTo(b), w), mat);
+        m.position.copy(a).add(b).multiplyScalar(0.5);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        head.add(m);
+    };
+    if (specials.has("blindfold")) {
+        // a black band wrapped over the eyes, tails knotted at the back
+        const theta = (EYE_L.y / 32) * Math.PI;
+        const ring = HEAD_R * Math.sin(theta) + 0.014;
+        const band = mesh(new THREE.CylinderGeometry(ring, ring + 0.004, 0.095, 28, 1, true), smooth("#141418", THREE.DoubleSide), 0, onHead(EYE_L.x, EYE_L.y).y + 0.004, 0);
+        band.scale.z = HEAD_SCALE.z;
+        head.add(band);
+        for (const s of [-1, 1]) {
+            const tail = mesh(new THREE.BoxGeometry(0.035, 0.16, 0.01), smooth("#141418"), 0.025 * s, onHead(0, EYE_L.y).y - 0.07, -ring * HEAD_SCALE.z - 0.01);
+            tail.rotation.z = 0.2 * s;
+            head.add(tail);
+        }
+    }
+    else if (look.glasses && look.glasses !== "none") {
+        // each lens centred on its painted eye, turned to face out from the head there
+        const round = look.glasses === "round";
+        const lens = 0.05;
+        const centres = [EYE_L, EYE_R].map((e) => onHead(e.x, e.y, 0.03));
+        for (const c of centres) {
+            const rim = mesh(new THREE.TorusGeometry(lens, 0.008, 4, round ? 14 : 4), frameMat);
+            rim.position.copy(c);
+            rim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.clone().normalize());
+            if (!round)
+                rim.rotateZ(Math.PI / 4);
+            head.add(rim);
+        }
+        const [l, r] = centres;
+        const across = r.clone().sub(l).normalize();
+        // bridge between the inner rims, arms from the outer rims back over the ears
+        headStick(l.clone().addScaledVector(across, lens), r.clone().addScaledVector(across, -lens), 0.009, frameMat);
+        headStick(l.clone().addScaledVector(across, -lens), onHead(2, 17.5, 0.015), 0.009, frameMat);
+        headStick(r.clone().addScaledVector(across, lens), onHead(30, 17.5, 0.015), 0.009, frameMat);
+    }
+    body.add(head);
+    // what headwear covers, in hair space: hair rooted above the rim is hidden
+    // under it. 'sides' is how low it reaches round the sides and back.
+    const hatKind = specials.has("hunting-hat") ? "tricorne"
+        : specials.has("ushanka") ? "ushanka"
+            : (look.hat ?? "none") !== "none" ? look.hat
+                : null;
+    const COVER = {
+        beanie: { rim: 0.085, sides: 0.085 },
+        cap: { rim: 0.1, sides: 0.1 },
+        bucket: { rim: 0.15, sides: 0.15 },
+        tricorne: { rim: 0.12, sides: 0.13 },
+        ushanka: { rim: 0.08, sides: -0.2 },
+    };
+    const cover = hatKind ? COVER[hatKind] : null;
+    // wolf cut built from flat tapered locks, overlapping in tiers like shingles
+    const hair = new THREE.Group();
+    hair.position.y = HEAD_Y;
+    hair.add(mesh(new THREE.SphereGeometry(0.3, 24, 16, Math.PI * 1.05, Math.PI * 0.9, 0, Math.PI * 0.66), smooth(look.hair, THREE.DoubleSide)));
+    const shades = [smooth(look.hair), smooth(shade(look.hair, 1.6)), smooth(shade(look.hair, 1.25))];
+    const lockGeo = new Map();
+    // a lock hangs down local -y from its root, flat across local x, tip bending out along +x
+    const lockShape = (len, width, bend) => {
+        const key = `${len}|${width}|${bend}`;
+        let geo = lockGeo.get(key);
+        if (geo)
+            return geo;
+        geo = new THREE.ConeGeometry(width, len, 8, 5).rotateX(Math.PI).translate(0, -len / 2, 0);
+        const p = geo.getAttribute("position");
+        for (let i = 0; i < p.count; i++) {
+            const t = Math.min(1, Math.max(0, -p.getY(i) / len));
+            p.setX(i, p.getX(i) * 0.38 + bend * t * t);
+        }
+        geo.computeVertexNormals();
+        lockGeo.set(key, geo);
+        return geo;
+    };
+    const X = new THREE.Vector3();
+    const Y = new THREE.Vector3();
+    const Z = new THREE.Vector3();
+    const basis = new THREE.Matrix4();
+    let shadeIdx = 0;
+    // a: angle round the head from the front, t: angle down from the crown, lift: how far the lock stands off the scalp
+    const lock = (a, t, len, width, bend, lift = 0.25, twist = 0) => {
+        if (cover) {
+            // under a hat: locks rooted above the rim would push through it. fringe
+            // and crown locks go; the rest come out from just under the rim, shorter.
+            const front = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < Math.PI * 0.32;
+            const limit = (front ? cover.rim : cover.sides) - 0.025;
+            const rootY = 0.275 * Math.cos(t);
+            if (rootY > limit) {
+                // hats that come down over the ears (sides below the head's middle) hide it all
+                if (front || t < Math.PI * 0.2 || cover.sides < 0)
+                    return;
+                len -= (rootY - limit) * 0.7;
+                if (len < 0.09)
+                    return;
+                t = Math.acos(Math.max(-1, limit / 0.275));
+                lift = Math.min(lift, 0.12);
+            }
+        }
+        const n = new THREE.Vector3(Math.sin(a) * Math.sin(t), Math.cos(t), Math.cos(a) * Math.sin(t));
+        const down = new THREE.Vector3(Math.sin(a) * Math.cos(t), -Math.sin(t), Math.cos(a) * Math.cos(t));
+        Y.copy(down).multiplyScalar(-Math.cos(lift)).addScaledVector(n, -Math.sin(lift)).normalize();
+        Z.crossVectors(n, Y).normalize();
+        X.crossVectors(Y, Z).normalize();
+        basis.makeBasis(X, Y, Z);
+        const m = mesh(lockShape(len, width, bend), shades[shadeIdx++ % shades.length]);
+        m.position.copy(n).multiplyScalar(0.275);
+        m.quaternion.setFromRotationMatrix(basis);
+        if (twist)
+            m.rotateY(twist);
+        hair.add(m);
+    };
+    const skipsFace = (a, wide = 0.27) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < Math.PI * wide;
+    const style = look.hairStyle ?? "wolf";
+    const crown = () => {
+        for (let k = 0; k < 8; k++)
+            lock((k / 8) * Math.PI * 2 + 0.2, Math.PI * 0.12, 0.17, 0.11, 0.03, 0.18);
+    };
+    if (style === "wolf" || style === "long") {
+        crown();
+        for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2 + 0.1;
+            if (skipsFace(a))
+                continue;
+            lock(a, Math.PI * 0.3, 0.21, 0.105, 0.04, 0.18, k % 2 ? 0.12 : -0.12);
+        }
+        for (let k = 0; k < 14; k++) {
+            const a = (k / 14) * Math.PI * 2;
+            if (skipsFace(a))
+                continue;
+            lock(a, Math.PI * 0.48, 0.2 + ((k * 5) % 4) * 0.025, 0.095, 0.065, 0.14, (k % 3) * 0.1 - 0.1);
+        }
+        for (const side of [1, -1]) {
+            lock(side * Math.PI * 0.15, Math.PI * 0.17, 0.15, 0.07, 0.03, 0.5, 0.6 * side);
+            lock(side * Math.PI * 0.27, Math.PI * 0.36, style === "long" ? 0.42 : 0.27, 0.065, 0.06, 0.1);
+            lock(side * Math.PI * 0.36, Math.PI * 0.5, style === "long" ? 0.38 : 0.2, 0.06, 0.08, 0.15);
+        }
+        if (style === "wolf") {
+            for (const [a, len] of [
+                [Math.PI * 0.84, 0.27],
+                [Math.PI * 0.94, 0.33],
+                [Math.PI * 1.06, 0.31],
+                [Math.PI * 1.16, 0.26],
+            ]) {
+                lock(a, Math.PI * 0.6, len, 0.06, 0.09, 0.12);
+            }
+        }
+        else {
+            // long: a curtain of hair down the back, past the shoulders
+            for (let k = 0; k < 11; k++) {
+                const a = Math.PI * (0.45 + (k / 10) * 1.1);
+                lock(a, Math.PI * 0.55, 0.44 + (k % 3) * 0.04, 0.085, 0.05, 0.08, (k % 2) * 0.1);
+            }
+        }
+    }
+    else if (style === "bob") {
+        crown();
+        for (let k = 0; k < 14; k++) {
+            const a = (k / 14) * Math.PI * 2 + 0.1;
+            if (skipsFace(a, 0.22))
+                continue;
+            lock(a, Math.PI * 0.33, 0.24, 0.115, 0.015, 0.12);
+        }
+        // the rounded edge, tucking under at the chin
+        for (let k = 0; k < 16; k++) {
+            const a = (k / 16) * Math.PI * 2;
+            if (skipsFace(a, 0.24))
+                continue;
+            lock(a, Math.PI * 0.55, 0.15, 0.1, -0.03, 0.06);
+        }
+    }
+    else if (style === "bun") {
+        // pulled back smooth, a bun at the back of the crown, two loose strands
+        // under a hat the bun drops to the nape, or hides under flaps that reach it
+        if (!cover) {
+            hair.add(mesh(new THREE.SphereGeometry(0.115, 14, 10), shades[0], 0, 0.2, -0.2));
+            hair.add(mesh(new THREE.TorusGeometry(0.06, 0.02, 4, 10), shades[1], 0, 0.15, -0.155));
+        }
+        else if (cover.sides > -0.05) {
+            hair.add(mesh(new THREE.SphereGeometry(0.09, 12, 8), shades[0], 0, -0.04, -0.27));
+        }
+        for (const side of [1, -1])
+            lock(side * Math.PI * 0.24, Math.PI * 0.4, 0.22, 0.04, 0.04, 0.12);
+    }
+    // buzz: just the cap and the painted hairline
+    // hats and headphones ride on the hair, so they follow the head
+    if (specials.has("hunting-hat")) {
+        // the hunter's tricorne: a low crown, the brim turned up into three walls
+        // that meet in points at the front and the two back corners
+        const felt = new THREE.MeshLambertMaterial({ map: noiseTexture("#2b2622", 0.25, 11), side: THREE.DoubleSide });
+        const SEG = 48;
+        const rings = [
+            [0.3, 0.15, false],
+            [0.44, 0.14, true],
+            [0.41, 0.29, true],
+        ];
+        const pos = [];
+        const uv = [];
+        for (const [ri, [r, y, shaped]] of rings.entries())
+            for (let j = 0; j <= SEG; j++) {
+                const a = (j / SEG) * Math.PI * 2;
+                // three corners: front (+z) and the two back quarters
+                const k = shaped ? 1 + 0.3 * Math.max(0, Math.cos(3 * a)) ** 4 : 1;
+                // walls dip a little between the corners
+                const dip = shaped && ri === 2 ? -0.035 * (1 - Math.max(0, Math.cos(3 * a))) : 0;
+                pos.push(Math.sin(a) * r * k, y + dip, Math.cos(a) * r * k);
+                uv.push((j / SEG) * 3, ri / 2);
+            }
+        const idx = [];
+        for (let i = 0; i < rings.length - 1; i++)
+            for (let j = 0; j < SEG; j++) {
+                const a = i * (SEG + 1) + j;
+                const b = a + SEG + 1;
+                idx.push(a, b, a + 1, b, b + 1, a + 1);
+            }
+        const brim = new THREE.BufferGeometry();
+        brim.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        brim.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+        brim.setIndex(idx);
+        brim.computeVertexNormals();
+        const tricorne = new THREE.Group();
+        tricorne.rotation.x = 0.08;
+        tricorne.add(mesh(brim, felt));
+        const crown = mesh(new THREE.SphereGeometry(0.3, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), felt, 0, 0.15, -0.005);
+        crown.scale.y = 0.72;
+        tricorne.add(crown);
+        tricorne.add(mesh(new THREE.CylinderGeometry(0.303, 0.303, 0.035, 20, 1, true), smooth("#4a3d30", THREE.DoubleSide), 0, 0.17, -0.005));
+        hair.add(tricorne);
+    }
+    else if (specials.has("ushanka")) {
+        // a puffy fur hat. every part is a lathed cross-section, so the flaps are
+        // thick and curve round the head: a domed crown, the front flap turned up,
+        // a back flap, and two ear flaps hanging down with ties
+        const fur = new THREE.MeshLambertMaterial({ map: noiseTexture("#a3876c", 0.45, 5), side: THREE.DoubleSide });
+        const furDark = new THREE.MeshLambertMaterial({ map: noiseTexture("#4a3a2e", 0.25, 9), side: THREE.DoubleSide });
+        const part = (pts, from, span, mat, segs = 14) => {
+            const geo = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), segs, from, span);
+            hair.add(mesh(geo, mat, 0, 0, -0.01));
+            return geo;
+        };
+        part([[0, 0.41], [0.12, 0.4], [0.24, 0.37], [0.31, 0.3], [0.33, 0.2], [0.325, 0.1], [0.31, 0.07]].reverse(), 0, Math.PI * 2, furDark, 22);
+        // closed loops: up the outside, round the edge, back down the inside
+        const front = part([[0.32, 0.07], [0.36, 0.08], [0.382, 0.19], [0.385, 0.27], [0.362, 0.3], [0.342, 0.27], [0.325, 0.1]], -1.2, 2.4, fur, 18);
+        // the turned-up flap arches: tallest at the front, dropping to the sides
+        const fp = front.getAttribute("position");
+        for (let i = 0; i < fp.count; i++) {
+            const y = fp.getY(i);
+            if (y < 0.12)
+                continue;
+            const k = Math.cos(Math.atan2(fp.getX(i), fp.getZ(i)));
+            fp.setY(i, y + (y - 0.12) * 0.45 * (k - 0.55));
+        }
+        front.computeVertexNormals();
+        // a small brass badge on the flap
+        const badge = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 10).rotateX(Math.PI / 2), smooth("#c9a441"), 0, 0.2, 0.375);
+        badge.rotation.x = -0.05;
+        hair.add(badge);
+        part([[0.31, 0.11], [0.338, 0.1], [0.345, 0.0], [0.34, -0.07], [0.322, -0.09], [0.31, -0.06], [0.305, 0.1]], Math.PI - 1.2, 2.4, fur);
+        for (const s of [-1, 1]) {
+            part([[0.31, 0.11], [0.345, 0.08], [0.355, -0.06], [0.348, -0.18], [0.325, -0.22], [0.305, -0.18], [0.3, 0.1]], (s * Math.PI) / 2 - 0.5, 1.0, fur, 8);
+            const string = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.1, 4), smooth("#2a2420"), 0.325 * s, -0.27, 0.0);
+            string.rotation.z = 0.08 * s;
+            hair.add(string);
+        }
+    }
+    else if (look.hat === "beanie") {
+        // snug over the crown, rolled cuff above the brows
+        const top = mesh(new THREE.SphereGeometry(0.305, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), accent, 0, 0.1, -0.01);
+        top.scale.set(1, 0.92, 1);
+        hair.add(top);
+        hair.add(mesh(new THREE.CylinderGeometry(0.308, 0.312, 0.07, 18, 1, true), smooth(shade(look.accent, 0.8), THREE.DoubleSide), 0, 0.12, -0.01));
+        hair.add(mesh(new THREE.SphereGeometry(0.05, 8, 6), smooth(shade(look.accent, 1.2)), 0, 0.4, -0.01));
+    }
+    else if (look.hat === "cap") {
+        hair.add(mesh(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), accent, 0, 0.1, -0.01));
+        const brim = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.016, 14, 1, false, -Math.PI / 2, Math.PI), accent, 0, 0.12, 0.22);
+        brim.rotation.x = 0.15;
+        hair.add(brim);
+    }
+    else if (look.hat === "bucket") {
+        hair.add(mesh(new THREE.CylinderGeometry(0.23, 0.29, 0.17, 18), accent, 0, 0.27, -0.01));
+        const brim = mesh(new THREE.CylinderGeometry(0.29, 0.37, 0.05, 18, 1, true), smooth(look.accent, THREE.DoubleSide), 0, 0.17, -0.01);
+        hair.add(brim);
+    }
+    if (specials.has("cat-ears") && !specialHat && (look.hat ?? "none") === "none") {
+        const fur = smooth(look.hair);
+        const inner = smooth("#e3a3a8");
+        for (const s of [-1, 1]) {
+            const ear = mesh(new THREE.ConeGeometry(0.085, 0.17, 4), fur, 0.165 * s, 0.25, -0.02);
+            ear.rotation.set(0, Math.PI / 4, -0.38 * s);
+            hair.add(ear);
+            const pink = mesh(new THREE.ConeGeometry(0.05, 0.11, 4), inner, 0.16 * s, 0.24, 0.015);
+            pink.rotation.set(0, Math.PI / 4, -0.38 * s);
+            hair.add(pink);
+        }
+    }
+    if (look.headphones && !specialHat) {
+        const band = look.hat === "none" ? 0.33 : 0.36;
+        hair.add(mesh(new THREE.TorusGeometry(band, 0.018, 4, 18, Math.PI), frameMat, 0, -0.02, 0));
+        for (const s of [-1, 1]) {
+            hair.add(mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 12).rotateZ(Math.PI / 2), accent, (band + 0.01) * s, -0.04, 0));
+            hair.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 12).rotateZ(Math.PI / 2), frameMat, (band + 0.05) * s, -0.04, 0));
+        }
+    }
+    // forty-odd locks, hat and headphones drawn as a handful of meshes
+    mergeChildren(hair);
+    body.add(hair);
+    return { root, body, arms, head, hair };
+}

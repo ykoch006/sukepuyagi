@@ -109,7 +109,10 @@ const showCount = () => {
   const n = net.online ? (cafe?.peerCount ?? 0) : null;
   home.textContent = n === null ? "sukepuyagi" : n === 0 ? "sukepuyagi · just you" : `sukepuyagi · ${n + 1} here`;
 };
-const net = createNet(serverUrl(), () => lookNow, () => nameNow, {
+const url = serverUrl();
+// solo build: no one to talk to, so no chat button
+if (!url) $<HTMLButtonElement>('[data-action="chat"]').hidden = true;
+const net = createNet(url, () => lookNow, () => nameNow, {
   welcome: (_id, peers, history) => {
     cafe?.setPeers(peers);
     cafe?.setAsk((seat) => net.seat(seat));
@@ -211,7 +214,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);
   else if (e.key === "Escape" && chat.isOpen) chat.open(false);
   // enter anywhere (not in a field) opens the chat and puts you in the input
-  else if (e.key === "Enter" && !(e.target as HTMLElement).closest?.("input, button, textarea")) {
+  else if (e.key === "Enter" && url && !(e.target as HTMLElement).closest?.("input, button, textarea")) {
     e.preventDefault();
     chat.open(true);
   }

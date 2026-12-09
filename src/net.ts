@@ -30,7 +30,7 @@ export type NetEvents = {
 const RETRY_MIN = 1000;
 const RETRY_MAX = 30000;
 
-export function createNet(url: string, getLook: () => Appearance, getName: () => string, on: NetEvents) {
+export function createNet(url: string | null, getLook: () => Appearance, getName: () => string, on: NetEvents) {
   let ws: WebSocket | null = null;
   let me: number | null = null;
   let retry = RETRY_MIN;
@@ -44,7 +44,7 @@ export function createNet(url: string, getLook: () => Appearance, getName: () =>
   };
 
   const connect = () => {
-    if (closed) return;
+    if (closed || !url) return;
     const sock = new WebSocket(url);
     ws = sock;
     sock.onopen = () => {
@@ -86,7 +86,8 @@ export function createNet(url: string, getLook: () => Appearance, getName: () =>
       retry = Math.min(RETRY_MAX, retry * 2);
     };
   };
-  connect();
+  // no server (a static-only build): stay on your own and never dial out
+  if (url) connect();
 
   return {
     get online() {
@@ -117,8 +118,10 @@ export function createNet(url: string, getLook: () => Appearance, getName: () =>
 }
 
 // same origin in production (the server serves the site); vite proxies /ws in dev
-export function serverUrl() {
+export function serverUrl(): string | null {
   const set = import.meta.env.VITE_SERVER_URL as string | undefined;
+  // "none" builds a solo café for static hosting
+  if (set === "none") return null;
   if (set) return set;
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 }
