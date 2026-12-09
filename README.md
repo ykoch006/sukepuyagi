@@ -19,7 +19,7 @@ src/
   cafe/
     cafe.ts          scene assembly, input, seat picking, main loop
     room.ts          the café and street: furniture, seats, lights, noren
-    character.ts     the /drive character, parameterised by appearance
+    character.ts     cat-headed patron on the /drive body, by appearance
     patron.ts        one person: walking, climbing on, seated idle
     nav.ts           walkability grid + a*
     camera.ts        orbit camera kept inside the room
@@ -31,4 +31,4 @@ docs/
   ROADMAP.md         phases and progress
 ```
 
-`character.ts` and `look.ts` started as copies of `my-portfolio/app/drive/_game/girl.ts` and `look.ts`. They're copied rather than imported, so the driving game is never affected.
+`look.ts` and the body in `character.ts` started as copies of `my-portfolio/app/drive/_game/look.ts` and `girl.ts`. They're copied rather than imported, so the driving game is never affected.
