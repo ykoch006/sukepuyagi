@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "server": "node server/server.mjs",
-    "build:site": "tsc && vite build --mode site --base=/sukepuyagi/ --outDir dist-site --emptyOutDir"
+    "build:site": "tsc --noEmit && vite build --mode site --base=/sukepuyagi/ --outDir dist-site --emptyOutDir"
   },
   "dependencies": {
     "three": "0.187.0",
