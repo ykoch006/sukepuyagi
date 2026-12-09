@@ -2,17 +2,17 @@
 // rain is filtered noise with drips on the glass, the café is a low murmur with
 // the odd cup set down. each channel has its own toggle and volume.
 
-export type Channel = "rain" | "cafe";
+export type Channel = "rain" | "cafe" | "music";
 export type ChannelState = { on: boolean; volume: number };
 export type Mix = Record<Channel, ChannelState> & { master: boolean };
 
 const STORE = "sukepuyagi.mix";
-const DEFAULT_MIX: Mix = { master: true, rain: { on: true, volume: 0.7 }, cafe: { on: true, volume: 0.45 } };
+const DEFAULT_MIX: Mix = { master: true, rain: { on: true, volume: 0.7 }, cafe: { on: true, volume: 0.45 }, music: { on: true, volume: 0.6 } };
 
 export function loadMix(): Mix {
   try {
     const raw = localStorage.getItem(STORE);
-    if (raw) return { ...DEFAULT_MIX, ...JSON.parse(raw) };
+    if (raw) return { ...structuredClone(DEFAULT_MIX), ...JSON.parse(raw) };
   } catch {}
   return structuredClone(DEFAULT_MIX);
 }
@@ -62,7 +62,7 @@ export class Ambience {
       }
     }
 
-    for (const c of ["rain", "cafe"] as Channel[]) {
+    for (const c of ["rain", "cafe", "music"] as Channel[]) {
       const g = ctx.createGain();
       g.gain.value = this.level(c);
       g.connect(this.master);
@@ -70,6 +70,19 @@ export class Ambience {
     }
     this.buildRain();
     this.buildCafe();
+    this.onStart?.();
+  }
+
+  // called once the audio is allowed to start (the first click or key)
+  onStart: (() => void) | null = null;
+
+  get context() {
+    return this.ctx;
+  }
+
+  // where the café's speakers plug in
+  get musicOut(): AudioNode | null {
+    return this.ctx ? this.gains.music : null;
   }
 
   set(channel: Channel, state: Partial<ChannelState>) {

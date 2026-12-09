@@ -7,9 +7,14 @@ import type { Appearance } from "./cafe/character";
 export type Peer = { id: number; look: Appearance; name: string; seat: number | null };
 export type Scope = "room" | "table";
 export type Line = { id: number; name: string; text: string; scope: Scope; at: number };
+// a song in the café's queue; `at` (server time) is set once it's playing
+export type Song = { k: number; track: string; by: string; byId: number; at?: number };
+// what's playing and what's next. `skew` is server time minus this clock
+export type MusicState = { now: Song | null; queue: Song[]; skew: number };
 export type NetEvents = {
   // connected (again): everyone already here. anyone you knew before is replaced
-  welcome: (id: number, peers: Peer[], history: Line[]) => void;
+  welcome: (id: number, peers: Peer[], history: Line[], music: MusicState) => void;
+  music: (music: MusicState) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -20,12 +25,18 @@ export type NetEvents = {
   name: (id: number, name: string) => void;
   // someone said something (you included: that's the echo)
   said: (line: Line) => void;
-  // you're talking too fast; that line wasn't sent
-  hush: () => void;
+  // you're talking too fast (or queueing too much); that wasn't sent
+  hush: (about: "say" | "queue") => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
 };
+
+const toMusic = (m: any): MusicState => ({
+  now: m?.now ?? null,
+  queue: Array.isArray(m?.queue) ? m.queue : [],
+  skew: typeof m?.clock === "number" ? m.clock - Date.now() : 0,
+});
 
 const RETRY_MIN = 1000;
 const RETRY_MAX = 30000;
@@ -66,12 +77,13 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       if (m.t === "welcome") {
         me = m.id;
         met = true;
-        on.welcome(m.id, m.peers, (m.history ?? []).map((h: any) => ({ ...h, scope: "room" })));
+        on.welcome(m.id, m.peers, (m.history ?? []).map((h: any) => ({ ...h, scope: "room" })), toMusic(m.music));
         if (wantSeat !== null) send({ t: "seat", seat: wantSeat });
       } else if (m.t === "join") on.join({ id: m.id, look: m.look, name: m.name, seat: m.seat });
       else if (m.t === "name") on.name(m.id, m.name);
       else if (m.t === "said") on.said({ id: m.id, name: m.name, text: m.text, scope: m.scope, at: m.at });
-      else if (m.t === "hush") on.hush();
+      else if (m.t === "hush") on.hush(m.about === "queue" ? "queue" : "say");
+      else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "leave") on.leave(m.id);
       else if (m.t === "look") on.look(m.id, m.look);
       else if (m.t === "seat") on.seat(m.id, m.seat);
@@ -122,6 +134,12 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     look(look: Appearance) {
       send({ t: "look", look });
+    },
+    queue(track: string) {
+      send({ t: "queue", track });
+    },
+    drop(k: number) {
+      send({ t: "drop", k });
     },
     close() {
       closed = true;

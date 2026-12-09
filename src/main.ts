@@ -3,7 +3,8 @@ import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
 import { Aura } from "./cafe/aura";
-import { createNet, serverUrl } from "./net";
+import { createNet, serverUrl, type MusicState } from "./net";
+import { MusicPlayer, TRACKS, trackById } from "./cafe/music";
 import { createChat } from "./chat";
 import { loadName, saveName } from "./names";
 
@@ -136,8 +137,9 @@ $<HTMLButtonElement>(".shutterSkip").addEventListener("click", openShutter);
 // solo build: no one to talk to, so no chat button
 if (!url) $<HTMLButtonElement>('[data-action="chat"]').hidden = true;
 const net = createNet(url, () => lookNow, () => nameNow, {
-  welcome: (_id, peers, history) => {
+  welcome: (_id, peers, history, m) => {
     openShutter();
+    setMusic(m, false);
     cafe?.setPeers(peers);
     cafe?.setAsk((seat) => net.seat(seat));
     // keep the seat you took while on your own, if nobody else has it
@@ -178,12 +180,14 @@ const net = createNet(url, () => lookNow, () => nameNow, {
     } else cafe?.peerSeat(id, seat);
   },
   said: (line) => chat.add(line, line.id === net.id),
-  hush: () => chat.note("slow down a little"),
+  hush: (about) => chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little"),
+  music: (m) => setMusic(m, true),
   deny: () => {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
   },
   offline: () => {
+    setMusic({ now: null, queue: [], skew: 0 }, false);
     cafe?.clearPeers();
     cafe?.setAsk(null);
     names.clear();
@@ -206,6 +210,128 @@ const chat = createChat({
   online: () => net.online,
 });
 afterStatus = chat.refresh;
+
+// ── music ──
+// the room's queue lives on the server; on your own it runs here instead.
+// each song is generated in the browser, so all that travels is which one and when.
+const QUEUE_EACH = 2;
+const QUEUE_MAX = 12;
+let music: MusicState = { now: null, queue: [], skew: 0 };
+let player: MusicPlayer | null = null;
+const solo = { next: 1, timer: 0 };
+const myId = () => net.id ?? 0;
+const mine = () => music.queue.filter((s) => s.byId === myId()).length;
+const nameOf = (track: string) => trackById(track)?.name ?? track;
+const setMusic = (m: MusicState, live: boolean) => {
+  clearTimeout(solo.timer);
+  // say who put something on, so the queue feels like people
+  if (live) {
+    const known = new Set([music.now?.k, ...music.queue.map((s) => s.k)]);
+    for (const s of m.queue) if (!known.has(s.k) && s.byId !== myId()) chat.note(`${s.by} queued ${nameOf(s.track)}`);
+  }
+  music = m;
+  applyMusic();
+};
+const applyMusic = () => {
+  const ctx = sound.context;
+  const out = sound.musicOut;
+  if (!player && ctx && out) player = new MusicPlayer(ctx, out);
+  // server time to this clock
+  player?.play(music.now?.track ?? null, (music.now?.at ?? 0) - music.skew);
+  paintMusic();
+};
+sound.onStart = applyMusic;
+const soloNext = () => {
+  clearTimeout(solo.timer);
+  const song = music.queue.shift() ?? null;
+  music = { ...music, now: song && { ...song, at: Date.now() + 1500 }, skew: 0 };
+  if (music.now) solo.timer = window.setTimeout(soloNext, 1500 + (trackById(music.now.track)?.len ?? 0) * 1000);
+  applyMusic();
+};
+const queueSong = (track: string) => {
+  sound.start();
+  if (mine() >= QUEUE_EACH || music.queue.length >= QUEUE_MAX) return;
+  if (net.online) return net.queue(track);
+  music.queue.push({ k: solo.next++, track, by: nameNow, byId: 0 });
+  if (music.now) applyMusic();
+  else soloNext();
+};
+const dropSong = (k: number) => {
+  if (net.online) return net.drop(k);
+  if (music.now?.k === k) soloNext();
+  else {
+    music.queue = music.queue.filter((s) => s.k !== k);
+    applyMusic();
+  }
+};
+
+const musicNow = $<HTMLElement>(".musicNow");
+const musicQueue = $<HTMLElement>(".musicQueue");
+const musicAdd = $<HTMLButtonElement>(".musicAdd");
+const musicPick = $<HTMLElement>(".musicPick");
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const el = (tag: string, cls: string, text = "") => {
+  const e = document.createElement(tag);
+  e.className = cls;
+  e.textContent = text;
+  return e;
+};
+const dropButton = (k: number, label: string) => {
+  const b = el("button", "drop", label) as HTMLButtonElement;
+  b.type = "button";
+  b.addEventListener("click", () => dropSong(k));
+  return b;
+};
+const byWho = (s: { by: string; byId: number }) => (s.byId === myId() ? "you" : s.by);
+for (const t of TRACKS) {
+  const li = document.createElement("li");
+  const b = el("button", "") as HTMLButtonElement;
+  b.type = "button";
+  b.dataset.track = t.id;
+  b.append(el("span", "", t.name), el("span", "len", mmss(t.len)));
+  b.addEventListener("click", () => queueSong(t.id));
+  li.append(b);
+  musicPick.append(li);
+}
+musicAdd.addEventListener("click", () => {
+  musicPick.hidden = !musicPick.hidden;
+  musicAdd.setAttribute("aria-expanded", String(!musicPick.hidden));
+});
+const paintBar = () => {
+  const bar = musicNow.querySelector<HTMLElement>(".bar i");
+  const len = music.now ? trackById(music.now.track)?.len ?? 1 : 1;
+  if (bar) bar.style.width = `${Math.min(100, Math.max(0, ((player?.elapsed ?? 0) / len) * 100))}%`;
+};
+function paintMusic() {
+  musicNow.replaceChildren();
+  if (music.now) {
+    const line = el("div", "line");
+    line.append(el("span", "song", nameOf(music.now.track)));
+    if (music.now.byId === myId()) line.append(dropButton(music.now.k, "skip"));
+    const bar = el("div", "bar");
+    bar.append(el("i", ""));
+    musicNow.append(line, el("span", "by", `queued by ${byWho(music.now)}`), bar);
+    paintBar();
+  } else musicNow.append(el("span", "idle", "nothing playing"));
+  musicQueue.replaceChildren(
+    ...music.queue.map((s) => {
+      const li = el("li", "");
+      const what = el("span", "");
+      what.append(nameOf(s.track), el("span", "by", ` · ${byWho(s)}`));
+      li.append(what);
+      if (s.byId === myId()) li.append(dropButton(s.k, "remove"));
+      return li;
+    }),
+  );
+  const full = mine() >= QUEUE_EACH || music.queue.length >= QUEUE_MAX;
+  for (const b of musicPick.querySelectorAll<HTMLButtonElement>("button")) b.disabled = full;
+  musicAdd.textContent = full ? (mine() >= QUEUE_EACH ? "two of yours are waiting" : "the queue is full") : "queue a song";
+}
+paintMusic();
+if (import.meta.env.DEV) Object.assign(window, { sound, music: () => music, player: () => player });
+window.setInterval(() => {
+  if (mixer.dataset.open === "true") paintBar();
+}, 1000);
 if (import.meta.env.DEV) Object.assign(window, { net });
 
 const editor = createEditor(

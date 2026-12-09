@@ -33,6 +33,13 @@ const SAY_MAX = 200;
 // newcomers see the last few room lines, if they're recent
 const HISTORY = 20;
 const HISTORY_AGE = 30 * 60 * 1000;
+// music: the café plays a shared queue of its own generated pieces. the server
+// only keeps the order and when each one started; every browser plays the notes.
+const TRACKS = new Map(JSON.parse(readFileSync(new URL("../shared/tracks.json", import.meta.url), "utf8")).map((t) => [t.id, t]));
+const QUEUE_MAX = 12;
+const QUEUE_EACH = 2;
+// a moment between songs, and lead time so everyone starts together
+const SONG_GAP = 2500;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -82,6 +89,23 @@ const people = new Map();
 let nextId = 1;
 /** @type {{id: number, name: string, text: string, at: number}[]} */
 const history = [];
+
+// ── music ──
+/** @typedef {{k: number, track: string, by: string, byId: number, at?: number}} Song */
+/** @type {Song | null} */
+let playing = null;
+/** @type {Song[]} */
+const queue = [];
+let nextSong = 1;
+let songTimer = null;
+const musicState = () => ({ t: "music", now: playing, queue, clock: Date.now() });
+function playNext() {
+  clearTimeout(songTimer);
+  const song = queue.shift() ?? null;
+  playing = song && { ...song, at: Date.now() + SONG_GAP };
+  if (playing) songTimer = setTimeout(playNext, SONG_GAP + TRACKS.get(playing.track).len * 1000);
+  everyone(musicState());
+}
 
 const send = (ws, msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
 const others = (id, msg) => {
@@ -164,7 +188,7 @@ wss.on("connection", (ws, req) => {
       const peers = [];
       for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat });
       const since = Date.now() - HISTORY_AGE;
-      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since) });
+      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
       others(id, { t: "join", id, look, name: me.name, seat: null });
       return;
     }
@@ -201,6 +225,22 @@ wss.on("connection", (ws, req) => {
         history.push({ id, name: me.name, text, at: now });
         if (history.length > HISTORY) history.shift();
       }
+    } else if (msg.t === "queue") {
+      const track = TRACKS.get(msg.track);
+      if (!track || queue.length >= QUEUE_MAX) return;
+      if (queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return send(ws, { t: "hush", about: "queue" });
+      queue.push({ k: nextSong++, track: track.id, by: me.name, byId: id });
+      if (playing) everyone(musicState());
+      else playNext();
+    } else if (msg.t === "drop") {
+      // you can take back your own song, or skip it while it plays
+      if (playing?.k === msg.k && playing.byId === id) playNext();
+      else {
+        const i = queue.findIndex((s) => s.k === msg.k && s.byId === id);
+        if (i < 0) return;
+        queue.splice(i, 1);
+        everyone(musicState());
+      }
     } else if (msg.t === "seat") {
       const seat = msg.seat === null ? null : Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat <= MAX_SEAT ? msg.seat : undefined;
       if (seat === undefined || seat === me.seat) return;
@@ -215,6 +255,12 @@ wss.on("connection", (ws, req) => {
     const was = people.get(id);
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
+    // nobody left to listen: the music stops and the queue clears
+    if (people.size === 0) {
+      clearTimeout(songTimer);
+      playing = null;
+      queue.length = 0;
+    }
   });
 });
 

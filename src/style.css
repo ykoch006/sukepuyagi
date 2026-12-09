@@ -410,3 +410,27 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   .shutter[data-up="true"] { transform: none; opacity: 0; }
   .shutterText::after { animation: none; content: "…"; }
 }
+
+/* music: what's playing, what's next, and the café's songs to pick from */
+.mixer { width: 236px; }
+.music {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(230, 220, 200, 0.12);
+}
+.musicNow { display: grid; gap: 3px; }
+.musicNow .song { color: var(--ink); }
+.musicNow .by, .musicQueue .by { color: var(--mute); }
+.musicNow .bar { height: 1px; background: rgba(230, 220, 200, 0.15); }
+.musicNow .bar i { display: block; height: 1px; background: var(--on); }
+.musicNow .idle { color: var(--mute); }
+.musicQueue { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.musicQueue li, .musicNow .line { display: flex; justify-content: space-between; gap: 8px; }
+.music .drop { color: var(--mute); }
+.music .drop:hover { color: var(--ink); }
+.musicAdd { margin-top: 8px; color: var(--mute); }
+.musicAdd[aria-expanded="true"] { color: var(--on); }
+.musicPick { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 1px; max-height: 40vh; overflow-y: auto; }
+.musicPick button { width: 100%; display: flex; justify-content: space-between; text-align: left; }
+.musicPick .len { color: var(--mute); }
+.musicPick button:disabled { color: var(--mute); cursor: default; text-decoration: none; }
