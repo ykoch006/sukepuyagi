@@ -13,8 +13,8 @@ A permanently night-time virtual Japanese café. People come here to work on the
 ## Features
 
 ### Characters
-- Everyone is a cat-headed patron: a faceted low-poly head that tapers to the chin, pyramid ears and a flat pixel face, on the slim `/drive` gumdrop body with stubby arms and paws. The design is original and not taken from any existing game.
-- Customisable fur colour and markings, ear shape, face and clothing (hairstyles become head pieces and hats).
+- The `/drive` character (painted pixel face, layered locks, gumdrop coat, stubby arms) is the base for everyone.
+- Customisable hairstyle, hair colour, skin tone, face and clothing.
 - Modular clothing and accessories.
 - Outfits inspired by popular anime and TV, made only from original or properly licensed assets.
 - Walking, climbing onto a seat, sitting and working animations.

@@ -20,14 +20,14 @@ const FPS_FOCUSED = 30;
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
 
-const YOU: Appearance = { fur: "#121216", coat: "#1c2130", bag: "#2a2c33" };
+const YOU: Appearance = { skin: "#ecd2be", hair: "#0c0c11", coat: "#1c2130", bag: "#2a2c33" };
 // placeholder regulars until other people can be here; they show what a taken seat looks like
 const REGULARS: { look: Appearance; seat: number }[] = [
-  { look: { fur: "#b9733f", coat: "#5b3a3a" }, seat: 1 },
-  { look: { fur: "#d8d2c6", coat: "#2f4a3a", bag: "#6b5a40" }, seat: 21 },
-  { look: { fur: "#6e6a66", coat: "#3a4660" }, seat: 26 },
+  { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: 1 },
+  { look: { skin: "#f0d8c4", hair: "#c9c2b8", coat: "#2f4a3a", bag: "#6b5a40" }, seat: 21 },
+  { look: { skin: "#a8765a", hair: "#151515", coat: "#3a4660" }, seat: 26 },
 ];
-const BARISTA: Appearance = { fur: "#5a4332", coat: "#e9e2d0" };
+const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
 export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => void, onHover: (text: string | null) => void) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });

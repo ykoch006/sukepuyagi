@@ -1,23 +1,20 @@
 import * as THREE from "three";
 
-// a cat-headed patron on the /drive body: a big faceted head, wide at the top and
-// tapering to a soft chin, pyramid ears, a flat pixel face, slim coat, stubby
-// arms with paws. about 1.1 m tall, faces +z, base at y = 0.
+// the /drive character: big smooth head with a painted pixel face, gumdrop coat,
+// stubby arms, layered wolf-cut hair. about 1.1 m tall, faces +z, base at y = 0.
+// colours are now an appearance so the same build serves every patron.
 
 export type Appearance = {
-  fur: string;
+  skin: string;
+  hair: string;
   coat: string;
   bag?: string;
 };
 
-export const DEFAULT_LOOK: Appearance = { fur: "#121216", coat: "#1c2130", bag: "#2a2c33" };
+export const DEFAULT_LOOK: Appearance = { skin: "#ecd2be", hair: "#0c0c11", coat: "#1c2130", bag: "#2a2c33" };
 
 function smooth(color: string, side: THREE.Side = THREE.FrontSide) {
   return new THREE.MeshLambertMaterial({ color, side });
-}
-
-function faceted(color: string) {
-  return new THREE.MeshLambertMaterial({ color, flatShading: true });
 }
 
 function mesh(geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
@@ -27,8 +24,12 @@ function mesh(geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0,
   return m;
 }
 
-// pixel face painted round the lathe head. u runs round the head with the front
-// at u = 0.5; canvas rows run from the crown (top) down to the chin
+function shade(hex: string, k: number) {
+  return "#" + new THREE.Color(hex).multiplyScalar(k).getHexString();
+}
+
+// pixel-art face painted straight onto the head.
+// equirectangular: front of the head (+z) sits at u = 0.25, the equator at v = 0.5
 function faceTexture(look: Appearance) {
   const W = 64;
   const H = 32;
@@ -40,24 +41,28 @@ function faceTexture(look: Appearance) {
     g.fillStyle = color;
     g.fillRect(x, y, w, h);
   };
-  px(0, 0, look.fur, W, H);
-  // features in cream on dark fur, in ink on light fur
-  const light = new THREE.Color(look.fur).getHSL({ h: 0, s: 0, l: 0 }).l > 0.45;
-  const mark = light ? "#1b1317" : "#ece4d2";
-  const pupil = light ? "#ece4d2" : "#121216";
-  const cx = 32;
-  // big round eyes with the pupils set low and inward
-  for (const [x, inward] of [[cx - 8, 2], [cx + 5, 0]] as const) {
-    px(x, 11, mark, 3, 3);
-    px(x + inward, 12, pupil, 1, 2);
+  px(0, 0, look.hair, W, H);
+  const cx = 16;
+  px(cx - 8, 12, look.skin, 17, 14);
+  px(cx - 7, 26, look.skin, 15, 2);
+  px(cx - 5, 28, look.skin, 11, 2);
+  // curtain bangs: parted in the middle, sweeping longer toward the temples, choppy ends
+  const bangs = [7, 7, 6, 5, 5, 4, 3, 2, 0, 2, 3, 4, 5, 5, 6, 7, 7];
+  const chop = [0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0];
+  for (let x = cx - 8; x <= cx + 8; x++) {
+    const i = x - (cx - 8);
+    px(x, 12, look.hair, 1, bangs[i] + chop[i]);
   }
-  // pink nose, a small smile under it, a whisker tick each side
-  px(cx - 1, 15, "#d98a8a", 2, 1);
-  px(cx - 2, 16, mark);
-  px(cx + 1, 16, mark);
-  px(cx - 1, 17, mark, 2, 1);
-  px(cx - 11, 15, mark, 2, 1);
-  px(cx + 9, 15, mark, 2, 1);
+  const ink = "#1b1317";
+  px(cx - 6, 18, ink, 4, 1);
+  px(cx - 7, 17, ink);
+  px(cx + 3, 18, ink, 4, 1);
+  px(cx + 7, 17, ink);
+  px(cx - 5, 19, ink, 2, 1);
+  px(cx + 4, 19, ink, 2, 1);
+  px(cx - 7, 21, "#e8a49b", 2, 1);
+  px(cx + 6, 21, "#e8a49b", 2, 1);
+  px(cx, 23, "#a05a57", 1, 1);
   const tex = new THREE.CanvasTexture(c);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
@@ -106,45 +111,82 @@ export function buildFigure(look: Appearance = DEFAULT_LOOK): Figure {
     const shoulder = new THREE.Group();
     shoulder.position.set(0.12 * side, 0.43, 0);
     shoulder.add(mesh(new THREE.CapsuleGeometry(0.038, 0.13, 4, 8), smooth(look.coat), 0, -0.09, 0));
-    shoulder.add(mesh(new THREE.IcosahedronGeometry(0.045, 0), faceted(look.fur), 0, -0.18, 0.005));
     shoulder.rotation.z = 0.25 * side;
     body.add(shoulder);
     arms.push(shoulder);
   }
 
-  // the head: a twelve-sided lathe, broad brow, full cheeks, soft point at the chin
   const head = new THREE.Group();
   head.position.y = HEAD_Y;
-  const profile2 = [
-    [0, -0.25],
-    [0.09, -0.23],
-    [0.19, -0.15],
-    [0.27, -0.03],
-    [0.31, 0.09],
-    [0.3, 0.19],
-    [0.22, 0.27],
-    [0, 0.3],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const skullGeo = new THREE.LatheGeometry(profile2, 12, -Math.PI, Math.PI * 2);
-  const skull = mesh(skullGeo, new THREE.MeshLambertMaterial({ map: faceTexture(look), flatShading: true }));
-  // a touch flatter front to back, so the face reads like a drawing
-  skull.scale.set(1, 1, 0.86);
+  const skull = mesh(new THREE.SphereGeometry(0.29, 28, 20), new THREE.MeshLambertMaterial({ map: faceTexture(look) }));
+  skull.scale.set(1, 0.94, 0.96);
   head.add(skull);
   body.add(head);
 
-  // ears ride in the hair group so they pick up its sway
+  // wolf cut built from flat tapered locks, overlapping in tiers like shingles
   const hair = new THREE.Group();
   hair.position.y = HEAD_Y;
-  const inner = "#" + new THREE.Color(look.fur).lerp(new THREE.Color("#c98a8a"), 0.45).getHexString();
+  hair.add(mesh(new THREE.SphereGeometry(0.3, 24, 16, Math.PI * 1.05, Math.PI * 0.9, 0, Math.PI * 0.66), smooth(look.hair, THREE.DoubleSide)));
+  const shades = [smooth(look.hair), smooth(shade(look.hair, 1.6)), smooth(shade(look.hair, 1.25))];
+  const lockGeo = new Map<string, THREE.BufferGeometry>();
+  // a lock hangs down local -y from its root, flat across local x, tip bending out along +x
+  const lockShape = (len: number, width: number, bend: number) => {
+    const key = `${len}|${width}|${bend}`;
+    let geo = lockGeo.get(key);
+    if (geo) return geo;
+    geo = new THREE.ConeGeometry(width, len, 8, 5).rotateX(Math.PI).translate(0, -len / 2, 0);
+    const p = geo.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      const t = Math.min(1, Math.max(0, -p.getY(i) / len));
+      p.setX(i, p.getX(i) * 0.38 + bend * t * t);
+    }
+    geo.computeVertexNormals();
+    lockGeo.set(key, geo);
+    return geo;
+  };
+  const X = new THREE.Vector3();
+  const Y = new THREE.Vector3();
+  const Z = new THREE.Vector3();
+  const basis = new THREE.Matrix4();
+  let shadeIdx = 0;
+  // a: angle round the head from the front, t: angle down from the crown, lift: how far the lock stands off the scalp
+  const lock = (a: number, t: number, len: number, width: number, bend: number, lift = 0.25, twist = 0) => {
+    const n = new THREE.Vector3(Math.sin(a) * Math.sin(t), Math.cos(t), Math.cos(a) * Math.sin(t));
+    const down = new THREE.Vector3(Math.sin(a) * Math.cos(t), -Math.sin(t), Math.cos(a) * Math.cos(t));
+    Y.copy(down).multiplyScalar(-Math.cos(lift)).addScaledVector(n, -Math.sin(lift)).normalize();
+    Z.crossVectors(n, Y).normalize();
+    X.crossVectors(Y, Z).normalize();
+    basis.makeBasis(X, Y, Z);
+    const m = mesh(lockShape(len, width, bend), shades[shadeIdx++ % shades.length]);
+    m.position.copy(n).multiplyScalar(0.275);
+    m.quaternion.setFromRotationMatrix(basis);
+    if (twist) m.rotateY(twist);
+    hair.add(m);
+  };
+  const skipsFace = (a: number) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < Math.PI * 0.27;
+  for (let k = 0; k < 8; k++) lock((k / 8) * Math.PI * 2 + 0.2, Math.PI * 0.12, 0.17, 0.11, 0.03, 0.18);
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2 + 0.1;
+    if (skipsFace(a)) continue;
+    lock(a, Math.PI * 0.3, 0.21, 0.105, 0.04, 0.18, k % 2 ? 0.12 : -0.12);
+  }
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2;
+    if (skipsFace(a)) continue;
+    lock(a, Math.PI * 0.48, 0.2 + ((k * 5) % 4) * 0.025, 0.095, 0.065, 0.14, (k % 3) * 0.1 - 0.1);
+  }
   for (const side of [1, -1]) {
-    const ear = new THREE.Group();
-    ear.position.set(0.17 * side, 0.23, -0.02);
-    ear.rotation.set(-0.08, 0, -0.38 * side);
-    const outer = mesh(new THREE.ConeGeometry(0.1, 0.22, 4), faceted(look.fur), 0, 0.09, 0);
-    outer.rotation.y = Math.PI / 4;
-    const lining = mesh(new THREE.ConeGeometry(0.055, 0.13, 3), faceted(inner), 0, 0.07, 0.045);
-    ear.add(outer, lining);
-    hair.add(ear);
+    lock(side * Math.PI * 0.15, Math.PI * 0.17, 0.15, 0.07, 0.03, 0.5, 0.6 * side);
+    lock(side * Math.PI * 0.27, Math.PI * 0.36, 0.27, 0.065, 0.06, 0.1);
+    lock(side * Math.PI * 0.36, Math.PI * 0.5, 0.2, 0.06, 0.08, 0.15);
+  }
+  for (const [a, len] of [
+    [Math.PI * 0.84, 0.27],
+    [Math.PI * 0.94, 0.33],
+    [Math.PI * 1.06, 0.31],
+    [Math.PI * 1.16, 0.26],
+  ]) {
+    lock(a, Math.PI * 0.6, len, 0.06, 0.09, 0.12);
   }
   body.add(hair);
 
