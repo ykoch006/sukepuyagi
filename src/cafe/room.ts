@@ -1,10 +1,15 @@
 import * as THREE from "three";
 
-// the café: one room, 13 x 9 m, front window onto a wet street at +z,
-// counter along the back wall, tables between. all geometry is procedural.
+// the café: a 13 x 9 m main room with a reading alcove set into the back wall,
+// a bay pushing out of the right wall, and a back garden through a glass door.
+// front window onto a wet street at +z. all geometry is procedural.
 
 export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
 export const DOOR = { x0: -0.7, x1: 0.7 };
+const ALCOVE = { x0: -6.5, x1: -3.4, z0: -5.7 };
+const BAY = { x1: 7.7, z0: -1.7, z1: 0.75 };
+const GARDEN = { x0: 4.8, x1: 12, z0: -11, z1: -4.62 };
+const GDOOR = { x0: 5.3, x1: 6.1 };
 
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 
@@ -26,6 +31,11 @@ export type Room = {
   group: THREE.Group;
   seats: Seat[];
   obstacles: Rect[];
+  // the walkable extent, and the spaces the camera may move within
+  navBounds: Rect;
+  cameraBoxes: THREE.Box3[];
+  // where rain falls besides the street: the garden
+  garden: Rect;
   entrance: THREE.Vector2;
   barista: THREE.Vector3;
   update: (time: number, eye: THREE.Vector3) => void;
@@ -123,14 +133,53 @@ export function buildRoom(): Room {
     slab(x0, x1, z0, z1, 0, 0.1, woodLight, false);
   };
   const T = 0.12;
-  // back wall with a kitchen doorway at x 3.6..4.8
-  wall(ROOM.x0, 3.6, ROOM.z0 - T, ROOM.z0);
-  wall(4.8, ROOM.x1, ROOM.z0 - T, ROOM.z0);
+  const tiledFloor = new THREE.MeshLambertMaterial({ map: tiles });
+  const ceilingMat = lambert("#d6cdbb");
+  const patch = (x0: number, x1: number, z0: number, z1: number) => {
+    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), tiledFloor, (x0 + x1) / 2, 0, (z0 + z1) / 2, false);
+    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(Math.PI / 2), ceilingMat, (x0 + x1) / 2, ROOM.h, (z0 + z1) / 2, false);
+  };
+
+  // back wall: open into the reading alcove on the left, kitchen doorway,
+  // then glass onto the garden with a door
+  wall(ALCOVE.x1, 3.6, ROOM.z0 - T, ROOM.z0);
+  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, 2.75, ROOM.h, plaster, false);
   slab(3.6, 4.8, ROOM.z0 - T, ROOM.z0, 2.3, ROOM.h, plaster, false);
   slab(3.6, 4.8, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#3a332c"), false);
+  // the alcove: two walls and its own floor and ceiling
+  wall(ALCOVE.x0 - T, ALCOVE.x1 + T, ALCOVE.z0 - T, ALCOVE.z0);
+  wall(ALCOVE.x1, ALCOVE.x1 + T, ALCOVE.z0, ROOM.z0);
+  wall(ALCOVE.x0 - T, ALCOVE.x0, ALCOVE.z0, ROOM.z0);
+  patch(ALCOVE.x0, ALCOVE.x1, ALCOVE.z0, ROOM.z0);
+  // glass to the garden
+  const gardenGlass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.08, depthWrite: false });
+  for (const [x0, x1] of [[4.8, GDOOR.x0], [GDOOR.x1, ROOM.x1]]) add(new THREE.PlaneGeometry(x1 - x0, 2.6), gardenGlass, (x0 + x1) / 2, 1.4, ROOM.z0 - T / 2, false);
+  for (const x of [4.8, GDOOR.x0, GDOOR.x1, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T, ROOM.z0, 0, 2.7, iron, false);
+  slab(4.8, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.66, 2.72, iron, false);
+  slab(4.8, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, ROOM.h, plaster, false);
+  slab(4.8, GDOOR.x0, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
+  slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
+
+  // left wall, and the right wall broken by the bay
   wall(ROOM.x0 - T, ROOM.x0, ROOM.z0, ROOM.z1);
-  wall(ROOM.x1, ROOM.x1 + T, ROOM.z0, ROOM.z1);
-  obstacles.push({ x0: ROOM.x0 - 1, z0: ROOM.z0 - 1, x1: ROOM.x1 + 1, z1: ROOM.z0 }, { x0: ROOM.x0 - 1, z0: ROOM.z0, x1: ROOM.x0, z1: ROOM.z1 }, { x0: ROOM.x1, z0: ROOM.z0, x1: ROOM.x1 + 1, z1: ROOM.z1 });
+  wall(ROOM.x1, ROOM.x1 + T, ROOM.z0 - T, BAY.z0);
+  wall(ROOM.x1, ROOM.x1 + T, BAY.z1, ROOM.z1);
+  wall(ROOM.x1, BAY.x1 + T, BAY.z0 - T, BAY.z0);
+  wall(ROOM.x1, BAY.x1 + T, BAY.z1, BAY.z1 + T);
+  wall(BAY.x1, BAY.x1 + T, BAY.z0, BAY.z1);
+  patch(ROOM.x1, BAY.x1, BAY.z0, BAY.z1);
+
+  // everything outside the building that isn't the garden or the street is solid
+  obstacles.push(
+    { x0: -9, z0: -13, x1: ALCOVE.x1, z1: ALCOVE.z0 },
+    { x0: ALCOVE.x1, z0: -13, x1: GARDEN.x0, z1: ROOM.z0 },
+    { x0: -9, z0: ALCOVE.z0, x1: ROOM.x0, z1: ROOM.z1 },
+    { x0: GARDEN.x0, z0: ROOM.z0 - T, x1: GDOOR.x0, z1: ROOM.z0 },
+    { x0: GDOOR.x1, z0: ROOM.z0 - T, x1: ROOM.x1, z1: ROOM.z0 },
+    { x0: ROOM.x1, z0: ROOM.z0, x1: 14, z1: BAY.z0 },
+    { x0: ROOM.x1, z0: BAY.z1, x1: 14, z1: ROOM.z1 },
+    { x0: BAY.x1, z0: BAY.z0, x1: 14, z1: BAY.z1 },
+  );
 
   // front wall: low sill, big windows with a shoji-like grid, the door in the middle
   const SILL = 0.95;
@@ -157,8 +206,8 @@ export function buildRoom(): Room {
   slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, ROOM.h, plaster, false);
   obstacles.push({ x0: ROOM.x0, z0: ROOM.z1, x1: DOOR.x0, z1: ROOM.z1 + T }, { x0: DOOR.x1, z0: ROOM.z1, x1: ROOM.x1, z1: ROOM.z1 + T });
 
-  // pale flat ceiling
-  add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), lambert("#d6cdbb"), 0, ROOM.h, 0, false);
+  // pale flat ceiling over the main room
+  add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), ceilingMat, 0, ROOM.h, 0, false);
 
   // ── seats ──
   const pickGeo = new THREE.BoxGeometry(0.62, 1.3, 0.62).translate(0, 0.65, 0);
@@ -244,13 +293,13 @@ export function buildRoom(): Room {
   table("table near the door", 2.7, 1.9, 0.7, 0.7, 1);
 
   // a two-top on the right with chairs facing each other across x
-  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, 5.3, 0, -0.4);
-  obstacles.push({ x0: 4.95, z0: -0.75, x1: 5.65, z1: -0.05 });
-  tables.push({ x: 5.3, z: -0.4 });
-  chair(4.65, -0.4, Math.PI / 2);
-  addSeat("quiet table", 4.67, -0.4, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
-  chair(5.95, -0.4, -Math.PI / 2);
-  addSeat("quiet table", 5.93, -0.4, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, 6.2, 0, -0.45);
+  obstacles.push({ x0: 5.85, z0: -0.8, x1: 6.55, z1: -0.1 });
+  tables.push({ x: 6.2, z: -0.45 });
+  chair(5.55, -0.45, Math.PI / 2);
+  addSeat("quiet table", 5.57, -0.45, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+  chair(6.85, -0.45, -Math.PI / 2);
+  addSeat("quiet table", 6.83, -0.45, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
 
   // ── tatami room along the left wall: raised floor, low tables, cushions,
   // shoji screens closing it off at both ends and part of the open side ──
@@ -311,28 +360,29 @@ export function buildRoom(): Room {
   shoji(TX1, TZ0, TX1, TZ0 + 0.9);
   shoji(TX1, TZ1 - 0.9, TX1, TZ1);
 
-  // ── reading corner behind the tatami room: a bookshelf and a two-top ──
-  const shelfX0 = ROOM.x0 + 0.15;
-  const shelfX1 = ROOM.x0 + 1.75;
-  slab(shelfX0, shelfX1, ROOM.z0, ROOM.z0 + 0.32, 0, 1.75, lambert("#8c7458"));
+  // ── reading alcove: a bookshelf along its back wall and a two-top ──
+  const shelfX0 = ALCOVE.x0 + 0.2;
+  const shelfX1 = ALCOVE.x0 + 1.8;
+  const SZ = ALCOVE.z0;
+  slab(shelfX0, shelfX1, SZ, SZ + 0.32, 0, 1.75, lambert("#8c7458"));
   const bookCols = ["#6b3a2e", "#2f4a5a", "#c9b27a", "#3e5a40", "#d8d0c0", "#4a3a5a"];
   for (const y of [0.1, 0.52, 0.94, 1.36]) {
-    slab(shelfX0, shelfX1, ROOM.z0 + 0.02, ROOM.z0 + 0.32, y - 0.02, y, woodLight, false);
+    slab(shelfX0, shelfX1, SZ + 0.02, SZ + 0.32, y - 0.02, y, woodLight, false);
     for (let x = shelfX0 + 0.06; x < shelfX1 - 0.08; ) {
       const w = 0.03 + rand() * 0.04;
       const h = 0.24 + rand() * 0.12;
-      if (rand() < 0.88) add(new THREE.BoxGeometry(w, h, 0.22), lambert(bookCols[Math.floor(rand() * bookCols.length)]), x + w / 2, y + h / 2, ROOM.z0 + 0.18, false);
+      if (rand() < 0.88) add(new THREE.BoxGeometry(w, h, 0.22), lambert(bookCols[Math.floor(rand() * bookCols.length)]), x + w / 2, y + h / 2, SZ + 0.18, false);
       x += w + 0.005;
     }
   }
-  obstacles.push({ x0: shelfX0, z0: ROOM.z0, x1: shelfX1, z1: ROOM.z0 + 0.32 });
-  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, -4.3, 0, -3.4);
-  obstacles.push({ x0: -4.65, z0: -3.75, x1: -3.95, z1: -3.05 });
-  tables.push({ x: -4.3, z: -3.4 });
-  chair(-4.95, -3.4, Math.PI / 2);
-  addSeat("reading corner", -4.93, -3.4, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
-  chair(-3.65, -3.4, -Math.PI / 2);
-  addSeat("reading corner", -3.67, -3.4, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+  obstacles.push({ x0: shelfX0, z0: SZ, x1: shelfX1, z1: SZ + 0.32 });
+  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, -4.9, 0, -3.9);
+  obstacles.push({ x0: -5.25, z0: -4.25, x1: -4.55, z1: -3.55 });
+  tables.push({ x: -4.9, z: -3.9 });
+  chair(-4.9, -4.55, 0);
+  addSeat("reading corner", -4.9, -4.53, 0, 0.49, TABLE_H + 0.03, 0.42);
+  chair(-4.9, -3.25, Math.PI);
+  addSeat("reading corner", -4.9, -3.27, Math.PI, 0.49, TABLE_H + 0.03, 0.42);
 
   // ── quiet nook on the right, behind slatted screens ──
   const slats = (x0: number, x1: number, z: number) => {
@@ -400,8 +450,8 @@ export function buildRoom(): Room {
     frame.rotation.y = yaw;
     frame.translateZ(-0.005);
   };
-  mural(mountains, 2.4, 0.9, -4.5, 2.35, ROOM.z0 + 0.02, 0);
-  mural(waves, 1.7, 1.13, ROOM.x1 - 0.02, 1.75, -0.45, -Math.PI / 2);
+  mural(mountains, 2.4, 0.9, -4.95, 2.3, ALCOVE.z0 + 0.02, 0);
+  mural(waves, 1.7, 1.13, BAY.x1 - 0.02, 1.75, -0.47, -Math.PI / 2);
 
   // ── counter along the back, stools in front ──
   const CX0 = -2.8;
@@ -526,7 +576,7 @@ export function buildRoom(): Room {
     }
     obstacles.push({ x0: x - 0.25 * s, z0: z - 0.25 * s, x1: x + 0.25 * s, z1: z + 0.25 * s });
   };
-  plant(ROOM.x1 - 0.4, -3.9, 1.3);
+  plant(ROOM.x1 - 0.4, -2.7, 1.2);
   plant(ROOM.x1 - 0.45, 1.6, 1.0);
   plant(-2.2, -4.05, 0.9);
   add(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8, 1, true), lambert("#4b4f55", { side: THREE.DoubleSide }), DOOR.x1 + 0.45, 0.25, ROOM.z1 - 0.9);
@@ -569,21 +619,66 @@ export function buildRoom(): Room {
     pl.position.set(x, y, z);
     group.add(pl);
   };
-  for (const x of [-1.9, 0.9]) lantern(x, 2.4, -2.9, "#f6ead6", 0.75);
-  light(-1.6, 2.1, -2.6, 4, 7);
-  light(0.6, 2.1, -2.6, 4, 7);
+  // small black cone pendants over the counter, one per stool
+  for (const x of [-2.2, -0.8, 0.6]) {
+    const hang = new THREE.Group();
+    hang.position.set(x, ROOM.h, -3.0);
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.18, 10, 1, true), lambert("#1c1d20", { side: THREE.DoubleSide }));
+    shade.position.y = -1.0;
+    const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.09, 10).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffe6b8" }));
+    bulb.position.y = -1.08;
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.92, 3), iron);
+    cord.position.y = -0.46;
+    hang.add(shade, bulb, cord);
+    group.add(hang);
+    hangers.push(hang);
+  }
+  light(-1.5, 1.9, -2.95, 4, 5, "#ffcf8a");
+  light(0.3, 1.9, -2.95, 3.5, 5, "#ffcf8a");
   // a few shared pendants over the floor, not one per table
-  for (const [x, z] of [[-1.1, -0.5], [1.4, 0.7], [-1.1, 1.9], [5.4, -0.45], [-4.3, -3.2]]) {
+  for (const [x, z] of [[-1.1, -0.5], [1.4, 0.7], [-1.1, 1.9], [6.2, -0.45]]) {
     lantern(x, 2.25, z, "#f6ead6", 0.8);
     light(x, 1.9, z, 3.6, 6);
   }
-  for (const z of [-0.95, 1.65]) lantern(-5.75, 1.95, z, "#f6ead6", 0.65);
+  // andon: square paper floor lanterns in the tatami room
+  const andonTex = pixelTexture(8, 16, (g) => {
+    g.fillStyle = "#f3e6cc";
+    g.fillRect(0, 0, 8, 16);
+    g.fillStyle = "#5a4634";
+    g.fillRect(0, 0, 8, 1);
+    g.fillRect(0, 15, 8, 1);
+    g.fillRect(0, 0, 1, 16);
+    g.fillRect(7, 0, 1, 16);
+    g.fillRect(0, 7, 8, 1);
+  });
+  for (const z of [-1.95, 2.65]) {
+    add(new THREE.BoxGeometry(0.26, 0.5, 0.26), new THREE.MeshLambertMaterial({ map: andonTex, emissive: "#ffd9a0", emissiveMap: andonTex, emissiveIntensity: 0.9 }), -6.2, 0.25 + 0.27, z, false);
+    light(-6.0, 0.75, z, 2.6, 4.5, "#ffc98a");
+  }
+
+  // paper sconces washing up the plaster
+  const sconce = (x: number, z: number, yaw: number) => {
+    const m = add(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, true, 0, Math.PI), new THREE.MeshLambertMaterial({ color: "#f3e6cc", emissive: "#ffd9a0", emissiveIntensity: 0.8, side: THREE.DoubleSide }), x, 1.95, z, false);
+    m.rotation.y = yaw;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    light(x + fx * 0.25, 2.1, z + fz * 0.25, 2.2, 4, "#ffcf96");
+  };
+  sconce(ROOM.x1 - 0.01, 2.6, -Math.PI / 2);
+  sconce(3.1, ROOM.z0 + 0.01, 0);
+  sconce(ALCOVE.x1 - 0.01, -5.1, -Math.PI / 2);
+
+  // a floor lamp with a fabric drum shade in the reading corner
+  add(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 10), iron, -3.75, 0.015, -5.35);
+  add(new THREE.CylinderGeometry(0.012, 0.012, 1.45, 5), iron, -3.75, 0.74, -5.35);
+  add(new THREE.CylinderGeometry(0.2, 0.24, 0.3, 12, 1, true), new THREE.MeshLambertMaterial({ color: "#e8c89a", emissive: "#ffb870", emissiveIntensity: 0.55, side: THREE.DoubleSide }), -3.75, 1.55, -5.35, false);
+  obstacles.push({ x0: -3.95, z0: -5.55, x1: -3.55, z1: -5.15 });
   // small lanterns along the window bar, so the window seats aren't silhouettes
   for (const x of [-3.9, 3.9]) {
     lantern(x, 2.3, ROOM.z1 - 0.45, "#f6ead6", 0.55);
     light(x, 1.9, ROOM.z1 - 0.8, 3, 5);
   }
-  light(-5.6, 1.7, 0.35, 3, 5);
+  light(-3.8, 1.4, -5.25, 3, 5, "#ffb870");
 
   // one soft shadow-casting light from above, so everyone sits in their own pool
   const spot = new THREE.SpotLight("#ffe2bd", 10, 14, 1.1, 0.8, 1.2);
@@ -640,6 +735,173 @@ export function buildRoom(): Room {
   };
   noren(3.6, 4.8, 2.28, 0.8, ROOM.z0 + 0.04, 2, 1, "whisk");
   noren(DOOR.x0, DOOR.x1, 2.28, 0.7, ROOM.z1 + 0.3, 3, 1, "cup");
+
+  // ── back garden: gravel, stepping stones, a maple, a stone lantern,
+  // string lights, a bistro table, and a covered smoking corner ──
+  const gravel = pixelTexture(
+    32,
+    32,
+    (g) => {
+      g.fillStyle = "#6b6a66";
+      g.fillRect(0, 0, 32, 32);
+      const r = rng(17);
+      for (let i = 0; i < 260; i++) {
+        const v = 70 + Math.floor(r() * 70);
+        g.fillStyle = `rgb(${v},${v},${v - 4})`;
+        g.fillRect(Math.floor(r() * 32), Math.floor(r() * 32), 1, 1);
+      }
+    },
+    [(GARDEN.x1 - GARDEN.x0) / 1.2, (GARDEN.z1 - GARDEN.z0) / 1.2],
+  );
+  add(new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0, GARDEN.z1 - GARDEN.z0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gravel }), (GARDEN.x0 + GARDEN.x1) / 2, -0.01, (GARDEN.z0 + GARDEN.z1) / 2, false).receiveShadow = true;
+  const stone = lambert("#8d8a84");
+  for (const [x, z, sz] of [[5.7, -5.1, 0.5], [6.3, -5.8, 0.45], [7.0, -6.4, 0.5], [7.4, -7.1, 0.42], [8.4, -7.9, 0.48], [9.2, -8.6, 0.45], [9.9, -9.2, 0.5]]) {
+    const m = add(new THREE.CylinderGeometry(sz / 2, sz / 2, 0.06, 7), stone, x, 0.02, z, false);
+    m.rotation.y = x * 3;
+    m.scale.z = 0.8;
+  }
+  // moss mounds
+  for (const [x, z, sc] of [[5.4, -9.8, 1], [6.9, -10.4, 0.8], [11.3, -5.4, 0.9], [8.6, -5.3, 0.7]]) {
+    const m = add(new THREE.IcosahedronGeometry(0.45 * sc, 0), lambert("#3e5a34"), x, 0.05, z, false);
+    m.scale.y = 0.35;
+  }
+
+  // bamboo fence round the garden, one instanced mesh of poles
+  const fencePoles: [number, number][] = [];
+  for (let x = GARDEN.x0 + 0.05; x < GARDEN.x1; x += 0.075) fencePoles.push([x, GARDEN.z0]);
+  for (let z = GARDEN.z0; z < ROOM.z0; z += 0.075) fencePoles.push([GARDEN.x1, z]);
+  for (let x = ROOM.x1 + 0.2; x < GARDEN.x1; x += 0.075) fencePoles.push([x, ROOM.z0 + 0.05]);
+  const fence = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 1.9, 5).translate(0, 0.95, 0), lambert("#9c8a58"), fencePoles.length);
+  const fm = new THREE.Matrix4();
+  fencePoles.forEach(([x, z], i) => fence.setMatrixAt(i, fm.makeTranslation(x, 0, z)));
+  group.add(fence);
+  for (const y of [0.6, 1.5]) {
+    slab(GARDEN.x0, GARDEN.x1, GARDEN.z0 + 0.04, GARDEN.z0 + 0.08, y, y + 0.04, lambert("#5a4634"), false);
+    slab(GARDEN.x1 - 0.08, GARDEN.x1 - 0.04, GARDEN.z0, ROOM.z0, y, y + 0.04, lambert("#5a4634"), false);
+  }
+  // the kitchen's outside wall closes the garden on the left
+  slab(GARDEN.x0 - 0.12, GARDEN.x0, GARDEN.z0, ROOM.z0 - T, 0, ROOM.h, plaster, false);
+  obstacles.push({ x0: GARDEN.x1 - 0.1, z0: GARDEN.z0 - 2, x1: 14, z1: ROOM.z0 }, { x0: GARDEN.x0, z0: -13, x1: 14, z1: GARDEN.z0 + 0.1 }, { x0: ROOM.x1, z0: ROOM.z0 - 0.1, x1: 14, z1: ROOM.z0 });
+
+  // a red maple in the middle of the garden
+  add(new THREE.CylinderGeometry(0.08, 0.13, 1.7, 6), lambert("#4a3428"), 9.6, 0.85, -6.6);
+  for (const [dx, dy, dz, r, c] of [
+    [0, 2.1, 0, 0.7, "#b8452e"],
+    [0.55, 1.8, 0.2, 0.5, "#d0643a"],
+    [-0.5, 1.9, -0.2, 0.55, "#8a2f24"],
+    [0.1, 2.5, -0.35, 0.45, "#c4552f"],
+    [-0.2, 1.6, 0.5, 0.4, "#a33a28"],
+  ] as const) {
+    const leaf = add(new THREE.IcosahedronGeometry(r, 0), lambert(c), 9.6 + dx, dy, -6.6 + dz);
+    leaf.rotation.set(dx * 3, dz * 4, 0);
+  }
+  obstacles.push({ x0: 9.4, z0: -6.8, x1: 9.8, z1: -6.4 });
+
+  // stone lantern, lit from inside
+  const toro = (x: number, z: number) => {
+    add(new THREE.CylinderGeometry(0.28, 0.32, 0.12, 6), stone, x, 0.06, z);
+    add(new THREE.CylinderGeometry(0.08, 0.1, 0.7, 6), stone, x, 0.47, z);
+    add(new THREE.CylinderGeometry(0.22, 0.18, 0.08, 6), stone, x, 0.86, z);
+    add(new THREE.BoxGeometry(0.26, 0.24, 0.26), new THREE.MeshLambertMaterial({ color: "#8d8a84", emissive: "#ffb060", emissiveIntensity: 0.6 }), x, 1.02, z);
+    add(new THREE.ConeGeometry(0.34, 0.24, 6), stone, x, 1.26, z);
+    add(new THREE.SphereGeometry(0.05, 6, 4), stone, x, 1.4, z);
+    light(x, 1.05, z + 0.3, 2.6, 5, "#ffb060");
+    obstacles.push({ x0: x - 0.3, z0: z - 0.3, x1: x + 0.3, z1: z + 0.3 });
+  };
+  toro(5.9, -9.4);
+
+  // string lights from the house wall to the fence, sagging between
+  const bulbMat = new THREE.MeshBasicMaterial({ color: "#ffe2a0" });
+  const wireMat = new THREE.LineBasicMaterial({ color: "#1c1d20" });
+  const strand = (a: THREE.Vector3, b: THREE.Vector3, sag: number, bulbs: number) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      pts.push(new THREE.Vector3().lerpVectors(a, b, t).add(new THREE.Vector3(0, -sag * 4 * t * (1 - t), 0)));
+    }
+    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
+    for (let i = 1; i < bulbs; i++) {
+      const t = i / bulbs;
+      const p = new THREE.Vector3().lerpVectors(a, b, t).add(new THREE.Vector3(0, -sag * 4 * t * (1 - t) - 0.05, 0));
+      add(new THREE.SphereGeometry(0.035, 5, 4), bulbMat, p.x, p.y, p.z, false);
+    }
+    const mid = new THREE.Vector3().lerpVectors(a, b, 0.5);
+    light(mid.x, mid.y - sag - 0.2, mid.z, 2.4, 6, "#ffd58a");
+  };
+  for (const [x, z] of [[GARDEN.x1 - 0.1, -5.6], [GARDEN.x1 - 0.1, -8.4]]) {
+    slab(x - 0.04, x + 0.04, z - 0.04, z + 0.04, 0, 2.5, lambert("#3a2e24"), false);
+  }
+  strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -5.4), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -5.6), 0.35, 12);
+  strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -8.0), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -8.4), 0.4, 12);
+
+  // dark green metal bistro furniture
+  const metal = lambert("#2d3a33");
+  const bistro = (x: number, z: number) => {
+    add(new THREE.CylinderGeometry(0.33, 0.33, 0.03, 12), metal, x, TABLE_H, z);
+    add(new THREE.CylinderGeometry(0.025, 0.025, TABLE_H, 5), metal, x, TABLE_H / 2, z);
+    add(new THREE.CylinderGeometry(0.2, 0.22, 0.02, 8), metal, x, 0.01, z);
+    obstacles.push({ x0: x - 0.33, z0: z - 0.33, x1: x + 0.33, z1: z + 0.33 });
+    tables.push({ x, z });
+  };
+  const gardenChair = (x: number, z: number, yaw: number, label: string) => {
+    const m = add(chairGeo, metal, x, 0, z);
+    m.rotation.y = yaw;
+    addSeat(label, x - Math.sin(yaw) * 0.02, z - Math.cos(yaw) * 0.02, yaw, 0.49, TABLE_H + 0.03, 0.36);
+  };
+  bistro(7.9, -7.3);
+  gardenChair(7.9, -7.95, 0, "garden");
+  gardenChair(7.9, -6.65, Math.PI, "garden");
+
+  // smoking corner: a lean-to roof on posts, a bare bulb, an ashtray stand
+  const SX = 10.9;
+  const SZ2 = -9.9;
+  for (const [x, z] of [[SX - 1.0, SZ2 - 1.0], [SX + 1.0, SZ2 - 1.0], [SX - 1.0, SZ2 + 0.9], [SX + 1.0, SZ2 + 0.9]]) {
+    slab(x - 0.05, x + 0.05, z - 0.05, z + 0.05, 0, z < SZ2 ? 2.5 : 2.25, lambert("#3a2e24"));
+    obstacles.push({ x0: x - 0.08, z0: z - 0.08, x1: x + 0.08, z1: z + 0.08 });
+  }
+  const roof = add(new THREE.BoxGeometry(2.3, 0.05, 2.2), lambert("#3e4246"), SX, 2.42, SZ2 - 0.05);
+  roof.rotation.x = 0.12;
+  const bulb = add(new THREE.SphereGeometry(0.06, 6, 4), new THREE.MeshBasicMaterial({ color: "#ffd9a0" }), SX, 2.1, SZ2, false);
+  add(new THREE.CylinderGeometry(0.004, 0.004, 0.25, 3), iron, SX, 2.25, SZ2, false);
+  bulb.castShadow = false;
+  light(SX, 2.0, SZ2, 2.8, 4.5, "#ffc98a");
+  bistro(SX - 0.1, SZ2 - 0.05);
+  gardenChair(SX - 0.75, SZ2 - 0.05, Math.PI / 2, "smoking area");
+  gardenChair(SX - 0.1, SZ2 + 0.6, Math.PI, "smoking area");
+  // ashtray stand
+  const ash = { x: SX + 0.75, z: SZ2 - 0.7 };
+  add(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 5), iron, ash.x, 0.45, ash.z);
+  add(new THREE.CylinderGeometry(0.13, 0.1, 0.08, 8), lambert("#55595f"), ash.x, 0.92, ash.z);
+  obstacles.push({ x0: ash.x - 0.15, z0: ash.z - 0.15, x1: ash.x + 0.15, z1: ash.z + 0.15 });
+  // a small no-frills sign on the fence: a cigarette and a curl of smoke
+  const signTex = pixelTexture(16, 16, (g) => {
+    g.fillStyle = "#e6dcc6";
+    g.fillRect(0, 0, 16, 16);
+    g.fillStyle = "#2a2a2e";
+    g.fillRect(3, 11, 9, 2);
+    g.fillStyle = "#c4493a";
+    g.fillRect(12, 11, 1, 2);
+    g.fillStyle = "#8a8a8e";
+    for (const [x, y] of [[13, 9], [12, 7], [13, 5], [12, 3]]) g.fillRect(x, y, 1, 2);
+  });
+  add(new THREE.PlaneGeometry(0.32, 0.32), new THREE.MeshLambertMaterial({ map: signTex }), SX, 1.55, GARDEN.z0 + 0.1, false);
+  // smoke curling up from the ashtray
+  const SMOKE = 14;
+  const smokePos = new Float32Array(SMOKE * 3);
+  const smokeGeo = new THREE.BufferGeometry();
+  smokeGeo.setAttribute("position", new THREE.BufferAttribute(smokePos, 3));
+  const smoke = new THREE.Points(smokeGeo, new THREE.PointsMaterial({ color: "#b9b6b0", size: 3, sizeAttenuation: false, transparent: true, opacity: 0.35, depthWrite: false }));
+  smoke.frustumCulled = false;
+  group.add(smoke);
+  animated.push((t) => {
+    for (let i = 0; i < SMOKE; i++) {
+      const k = (t * 0.18 + i / SMOKE) % 1;
+      smokePos[i * 3] = ash.x + Math.sin(k * 7 + i) * 0.06 * k + k * 0.1;
+      smokePos[i * 3 + 1] = 0.98 + k * 1.1;
+      smokePos[i * 3 + 2] = ash.z + Math.cos(k * 5 + i) * 0.05 * k;
+    }
+    smokeGeo.attributes.position.needsUpdate = true;
+  });
 
   // ── outside: wet street, far buildings, a lamp and a vending machine ──
   const STREET_Z = ROOM.z1 + 2;
@@ -740,6 +1002,14 @@ export function buildRoom(): Room {
     group,
     seats,
     obstacles,
+    navBounds: { x0: ROOM.x0, x1: GARDEN.x1, z0: GARDEN.z0, z1: ROOM.z1 + 2 },
+    cameraBoxes: [
+      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(ALCOVE.x0 + 0.15, 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(ALCOVE.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, BAY.z0 + 0.15), new THREE.Vector3(BAY.x1 - 0.15, ROOM.h - 0.3, BAY.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(GARDEN.x0 + 0.15, 0.35, GARDEN.z0 + 0.2), new THREE.Vector3(GARDEN.x1 - 0.2, 5, GARDEN.z1 - 0.1)),
+    ],
+    garden: GARDEN,
     entrance: new THREE.Vector2(0, ROOM.z1 + 1.2),
     barista: new THREE.Vector3(-1.4, 0, -4.05),
     update: (time, eye) => {

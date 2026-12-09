@@ -36,14 +36,17 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
   const look = createLook(renderer, scene);
-  const rig = createCameraRig(camera);
-
   const room = buildRoom();
   scene.add(room.group);
-  const nav = createNav({ x0: ROOM.x0, x1: ROOM.x1, z0: ROOM.z0, z1: ROOM.z1 + 2 }, room.obstacles);
+  const rig = createCameraRig(camera, room.cameraBoxes);
+  const nav = createNav(room.navBounds, room.obstacles);
 
-  const rain = buildRain({ x0: -18, x1: 18, z0: ROOM.z1 + 0.4, z1: ROOM.z1 + 16, y0: -0.2, y1: 9 });
-  scene.add(rain.object);
+  const g = room.garden;
+  const rains = [
+    buildRain({ x0: -18, x1: 18, z0: ROOM.z1 + 0.4, z1: ROOM.z1 + 16, y0: -0.2, y1: 9 }),
+    buildRain({ x0: g.x0 + 0.1, x1: g.x1, z0: g.z0, z1: g.z1 - 0.1, y0: 0, y1: 6 }, 700),
+  ];
+  for (const r of rains) scene.add(r.object);
 
   const taken = new Map<number, Patron>();
   const patrons: Patron[] = [];
@@ -259,7 +262,7 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
     }
     wasSeated = seated;
 
-    rain.update(Math.min(dt, 0.1));
+    for (const r of rains) r.update(Math.min(dt, 0.1));
     rig.update(Math.min(dt, 0.25));
     room.update(clock, camera.position);
     updateHover(clock);

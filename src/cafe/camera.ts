@@ -1,23 +1,32 @@
 import * as THREE from "three";
-import { ROOM } from "./room";
 
-// orbit camera that stays inside the room: drag to swing round the focus,
-// scroll to zoom. if the wanted spot is beyond a wall or the ceiling, it slides
-// in along the line of sight instead.
+// orbit camera that stays inside the café's spaces: drag to swing round the
+// focus, scroll to zoom. if the wanted spot is beyond a wall or the ceiling, it
+// slides in along the line of sight instead. the spaces are boxes; the camera
+// may travel as far as the roomiest box that holds the focus allows.
 
 const MIN_DIST = 1.6;
 const MAX_DIST = 9;
-const PAD = 0.15;
 
 export type View = { yaw: number; pitch: number; dist: number; focus: THREE.Vector3 };
 
-export function createCameraRig(camera: THREE.PerspectiveCamera) {
+export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.Box3[]) {
   const want: View = { yaw: Math.PI * 0.3, pitch: 0.5, dist: 8.5, focus: new THREE.Vector3(0, 0.9, 0) };
   const cur: View = { yaw: want.yaw, pitch: want.pitch, dist: want.dist, focus: want.focus.clone() };
 
-  const lo = new THREE.Vector3(ROOM.x0 + PAD, 0.35, ROOM.z0 + PAD);
-  const hi = new THREE.Vector3(ROOM.x1 - PAD, ROOM.h - 0.3, ROOM.z1 - PAD);
   const dir = new THREE.Vector3();
+  // how far along dir from the focus before leaving this box
+  const reach = (box: THREE.Box3, limit: number) => {
+    let t = limit;
+    for (const axis of ["x", "y", "z"] as const) {
+      const d = dir[axis];
+      if (Math.abs(d) < 1e-5) continue;
+      const lim = d > 0 ? box.max[axis] : box.min[axis];
+      const s = (lim - cur.focus[axis]) / d;
+      if (s >= 0) t = Math.min(t, s);
+    }
+    return t;
+  };
 
   const orbit = (dx: number, dy: number) => {
     want.yaw -= dx * 0.006;
@@ -45,15 +54,9 @@ export function createCameraRig(camera: THREE.PerspectiveCamera) {
     cur.focus.lerp(want.focus, 1 - Math.exp(-dt * 3));
 
     dir.set(Math.sin(cur.yaw) * Math.cos(cur.pitch), Math.sin(cur.pitch), Math.cos(cur.yaw) * Math.cos(cur.pitch));
-    // the furthest we can go along dir before leaving the room box
-    let t = cur.dist;
-    for (const axis of ["x", "y", "z"] as const) {
-      const d = dir[axis];
-      if (Math.abs(d) < 1e-5) continue;
-      const lim = d > 0 ? hi[axis] : lo[axis];
-      const s = (lim - cur.focus[axis]) / d;
-      if (s >= 0) t = Math.min(t, s);
-    }
+    let t = 0;
+    for (const box of spaces) if (box.containsPoint(cur.focus)) t = Math.max(t, reach(box, cur.dist));
+    if (t === 0) t = reach(spaces[0], cur.dist);
     camera.position.copy(cur.focus).addScaledVector(dir, Math.max(0.3, t));
     camera.lookAt(cur.focus);
   };
