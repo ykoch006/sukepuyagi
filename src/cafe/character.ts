@@ -72,7 +72,7 @@ function faceTexture(look: Appearance) {
 }
 
 // where the head sits on the body; poses move it relative to this
-export const HEAD_Y = 0.84;
+export const HEAD_Y = 0.8;
 
 export type Figure = {
   root: THREE.Group;
@@ -115,8 +115,6 @@ export function buildFigure(look: Appearance = DEFAULT_LOOK): Figure {
     body.add(shoulder);
     arms.push(shoulder);
   }
-
-  body.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.14, 8), smooth(look.skin), 0, 0.6, 0));
 
   const head = new THREE.Group();
   head.position.y = HEAD_Y;
