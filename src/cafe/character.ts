@@ -436,6 +436,22 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   }
   body.add(head);
 
+  // what headwear covers, in hair space: hair rooted above the rim is hidden
+  // under it. 'sides' is how low it reaches round the sides and back.
+  const hatKind =
+    specials.has("hunting-hat") ? "tricorne"
+    : specials.has("ushanka") ? "ushanka"
+    : (look.hat ?? "none") !== "none" ? look.hat!
+    : null;
+  const COVER: Record<string, { rim: number; sides: number }> = {
+    beanie: { rim: 0.085, sides: 0.085 },
+    cap: { rim: 0.1, sides: 0.1 },
+    bucket: { rim: 0.15, sides: 0.15 },
+    tricorne: { rim: 0.12, sides: 0.13 },
+    ushanka: { rim: 0.08, sides: -0.2 },
+  };
+  const cover = hatKind ? COVER[hatKind] : null;
+
   // wolf cut built from flat tapered locks, overlapping in tiers like shingles
   const hair = new THREE.Group();
   hair.position.y = HEAD_Y;
@@ -464,6 +480,21 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   let shadeIdx = 0;
   // a: angle round the head from the front, t: angle down from the crown, lift: how far the lock stands off the scalp
   const lock = (a: number, t: number, len: number, width: number, bend: number, lift = 0.25, twist = 0) => {
+    if (cover) {
+      // under a hat: locks rooted above the rim would push through it. fringe
+      // and crown locks go; the rest come out from just under the rim, shorter.
+      const front = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < Math.PI * 0.32;
+      const limit = (front ? cover.rim : cover.sides) - 0.025;
+      const rootY = 0.275 * Math.cos(t);
+      if (rootY > limit) {
+        // hats that come down over the ears (sides below the head's middle) hide it all
+        if (front || t < Math.PI * 0.2 || cover.sides < 0) return;
+        len -= (rootY - limit) * 0.7;
+        if (len < 0.09) return;
+        t = Math.acos(Math.max(-1, limit / 0.275));
+        lift = Math.min(lift, 0.12);
+      }
+    }
     const n = new THREE.Vector3(Math.sin(a) * Math.sin(t), Math.cos(t), Math.cos(a) * Math.sin(t));
     const down = new THREE.Vector3(Math.sin(a) * Math.cos(t), -Math.sin(t), Math.cos(a) * Math.cos(t));
     Y.copy(down).multiplyScalar(-Math.cos(lift)).addScaledVector(n, -Math.sin(lift)).normalize();
@@ -529,8 +560,13 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     }
   } else if (style === "bun") {
     // pulled back smooth, a bun at the back of the crown, two loose strands
-    hair.add(mesh(new THREE.SphereGeometry(0.115, 14, 10), shades[0], 0, 0.2, -0.2));
-    hair.add(mesh(new THREE.TorusGeometry(0.06, 0.02, 4, 10), shades[1], 0, 0.15, -0.155));
+    // under a hat the bun drops to the nape, or hides under flaps that reach it
+    if (!cover) {
+      hair.add(mesh(new THREE.SphereGeometry(0.115, 14, 10), shades[0], 0, 0.2, -0.2));
+      hair.add(mesh(new THREE.TorusGeometry(0.06, 0.02, 4, 10), shades[1], 0, 0.15, -0.155));
+    } else if (cover.sides > -0.05) {
+      hair.add(mesh(new THREE.SphereGeometry(0.09, 12, 8), shades[0], 0, -0.04, -0.27));
+    }
     for (const side of [1, -1]) lock(side * Math.PI * 0.24, Math.PI * 0.4, 0.22, 0.04, 0.04, 0.12);
   }
   // buzz: just the cap and the painted hairline
@@ -542,9 +578,9 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     const felt = new THREE.MeshLambertMaterial({ map: noiseTexture("#2b2622", 0.25, 11), side: THREE.DoubleSide });
     const SEG = 48;
     const rings: [number, number, boolean][] = [
-      [0.262, 0.16, false],
-      [0.4, 0.15, true],
-      [0.37, 0.3, true],
+      [0.3, 0.15, false],
+      [0.44, 0.14, true],
+      [0.41, 0.29, true],
     ];
     const pos: number[] = [];
     const uv: number[] = [];
@@ -572,32 +608,45 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     brim.computeVertexNormals();
     const tricorne = new THREE.Group();
     tricorne.rotation.x = 0.08;
-    tricorne.position.y = 0.03;
-    tricorne.scale.setScalar(0.92);
     tricorne.add(mesh(brim, felt));
-    const crown = mesh(new THREE.SphereGeometry(0.262, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), felt, 0, 0.155, -0.005);
-    crown.scale.y = 0.78;
+    const crown = mesh(new THREE.SphereGeometry(0.3, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), felt, 0, 0.15, -0.005);
+    crown.scale.y = 0.72;
     tricorne.add(crown);
-    tricorne.add(mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.035, 20, 1, true), smooth("#4a3d30", THREE.DoubleSide), 0, 0.175, -0.005));
+    tricorne.add(mesh(new THREE.CylinderGeometry(0.303, 0.303, 0.035, 20, 1, true), smooth("#4a3d30", THREE.DoubleSide), 0, 0.17, -0.005));
     hair.add(tricorne);
   } else if (specials.has("ushanka")) {
-    // fur hat: a cloth crown, a thick fur band, the front flap turned up, long ear flaps down
-    const fur = new THREE.MeshLambertMaterial({ map: noiseTexture("#8a6c54", 0.55, 5), side: THREE.DoubleSide });
-    const top = new THREE.MeshLambertMaterial({ map: noiseTexture("#3a3836", 0.15, 9) });
-    const crown = mesh(new THREE.SphereGeometry(0.29, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), top, 0, 0.16, -0.01);
-    crown.scale.y = 0.8;
-    hair.add(crown);
-    // the band is a fat ring, so it reads as fur from any side
-    hair.add(mesh(new THREE.TorusGeometry(0.31, 0.06, 6, 22).rotateX(Math.PI / 2), fur, 0, 0.15, -0.01));
-    const front = mesh(new THREE.CylinderGeometry(0.37, 0.33, 0.17, 12, 1, true, -0.8, 1.6), fur, 0, 0.25, 0.0);
-    front.rotation.x = -0.18;
-    hair.add(front);
-    hair.add(mesh(new THREE.CylinderGeometry(0.34, 0.33, 0.2, 12, 1, true, Math.PI - 1.0, 2.0), fur, 0, 0.04, -0.01));
+    // a puffy fur hat. every part is a lathed cross-section, so the flaps are
+    // thick and curve round the head: a domed crown, the front flap turned up,
+    // a back flap, and two ear flaps hanging down with ties
+    const fur = new THREE.MeshLambertMaterial({ map: noiseTexture("#a3876c", 0.45, 5), side: THREE.DoubleSide });
+    const furDark = new THREE.MeshLambertMaterial({ map: noiseTexture("#4a3a2e", 0.25, 9), side: THREE.DoubleSide });
+    const part = (pts: number[][], from: number, span: number, mat: THREE.Material, segs = 14) => {
+      const geo = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), segs, from, span);
+      hair.add(mesh(geo, mat, 0, 0, -0.01));
+      return geo;
+    };
+    part([[0, 0.41], [0.12, 0.4], [0.24, 0.37], [0.31, 0.3], [0.33, 0.2], [0.325, 0.1], [0.31, 0.07]].reverse(), 0, Math.PI * 2, furDark, 22);
+    // closed loops: up the outside, round the edge, back down the inside
+    const front = part([[0.32, 0.07], [0.36, 0.08], [0.382, 0.19], [0.385, 0.27], [0.362, 0.3], [0.342, 0.27], [0.325, 0.1]], -1.2, 2.4, fur, 18);
+    // the turned-up flap arches: tallest at the front, dropping to the sides
+    const fp = front.getAttribute("position");
+    for (let i = 0; i < fp.count; i++) {
+      const y = fp.getY(i);
+      if (y < 0.12) continue;
+      const k = Math.cos(Math.atan2(fp.getX(i), fp.getZ(i)));
+      fp.setY(i, y + (y - 0.12) * 0.45 * (k - 0.55));
+    }
+    front.computeVertexNormals();
+    // a small brass badge on the flap
+    const badge = mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 10).rotateX(Math.PI / 2), smooth("#c9a441"), 0, 0.2, 0.375);
+    badge.rotation.x = -0.05;
+    hair.add(badge);
+    part([[0.31, 0.11], [0.338, 0.1], [0.345, 0.0], [0.34, -0.07], [0.322, -0.09], [0.31, -0.06], [0.305, 0.1]], Math.PI - 1.2, 2.4, fur);
     for (const s of [-1, 1]) {
-      const flap = mesh(new THREE.CapsuleGeometry(0.05, 0.2, 3, 8), fur, 0.33 * s, -0.06, 0.01);
-      flap.scale.set(0.8, 1, 1.9);
-      flap.rotation.z = 0.12 * s;
-      hair.add(flap);
+      part([[0.31, 0.11], [0.345, 0.08], [0.355, -0.06], [0.348, -0.18], [0.325, -0.22], [0.305, -0.18], [0.3, 0.1]], (s * Math.PI) / 2 - 0.5, 1.0, fur, 8);
+      const string = mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.1, 4), smooth("#2a2420"), 0.325 * s, -0.27, 0.0);
+      string.rotation.z = 0.08 * s;
+      hair.add(string);
     }
   } else if (look.hat === "beanie") {
     // snug over the crown, rolled cuff above the brows
