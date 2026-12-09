@@ -30,14 +30,19 @@ const REGULARS: { look: Appearance; seat: [string, number] }[] = [
 ];
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
-export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => void, onHover: (text: string | null) => void) {
+export function createCafe(
+  canvas: HTMLCanvasElement,
+  onStatus: (s: Status) => void,
+  onHover: (text: string | null) => void,
+  onCarPass: (seconds: number, dir: number) => void = () => {},
+) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
   renderer.setPixelRatio(1);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
   const look = createLook(renderer, scene);
-  const room = buildRoom();
+  const room = buildRoom(onCarPass);
   scene.add(room.group);
   const rig = createCameraRig(camera, room.cameraBoxes);
   const nav = createNav(room.navBounds, room.obstacles);
@@ -45,7 +50,7 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   const g = room.garden;
   const rains = [
     // the lane is narrow and walled in, so rain only needs to fill the gap
-    buildRain({ x0: -16, x1: 16, z0: ROOM.z1 + 0.4, z1: ROOM.z1 + 6.1, y0: -0.2, y1: 9 }, 1400),
+    buildRain({ x0: -16, x1: 16, z0: ROOM.z1 + 0.4, z1: ROOM.z1 + 6.1, y0: -0.2, y1: 9 }, 1400, -0.04),
     // the garden is under a sail; only the runoff off its low edge comes down
     buildRain({ x0: g.x0 + 0.1, x1: g.x1, z0: g.z0 + 0.05, z1: g.z0 + 0.3, y0: 0, y1: 2.7 }, 160),
   ];
@@ -164,6 +169,13 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   let down: { x: number; y: number; id: number } | null = null;
   let moved = 0;
   let pointer: { x: number; y: number } | null = null;
+  // every finger or mouse currently pressed, for two-finger pinch zoom
+  const pressed = new Map<number, { x: number; y: number }>();
+  let pinch: number | null = null;
+  const spread = () => {
+    const [a, b] = [...pressed.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
 
   const seatAt = (x: number, y: number) => {
     const r = canvas.getBoundingClientRect();
@@ -174,6 +186,14 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   };
 
   const pd = (e: PointerEvent) => {
+    pressed.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pressed.size === 2) {
+      // a second finger: this is a pinch, not a drag or a tap
+      pinch = spread();
+      down = null;
+      return;
+    }
+    if (pressed.size > 2) return;
     down = { x: e.clientX, y: e.clientY, id: e.pointerId };
     moved = 0;
     try {
@@ -181,16 +201,33 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
     } catch {}
   };
   const pm = (e: PointerEvent) => {
-    pointer = { x: e.clientX, y: e.clientY };
-    if (!down || down.id !== e.pointerId) return;
-    moved += Math.abs(e.movementX) + Math.abs(e.movementY);
-    if (moved > CLICK_SLOP) rig.orbit(e.movementX, e.movementY);
+    if (e.pointerType === "mouse") pointer = { x: e.clientX, y: e.clientY };
+    const prev = pressed.get(e.pointerId);
+    if (prev) pressed.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch !== null && pressed.size === 2) {
+      const d = spread();
+      rig.zoom((pinch - d) * 4);
+      pinch = d;
+      return;
+    }
+    if (!down || down.id !== e.pointerId || !prev) return;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > CLICK_SLOP) rig.orbit(dx, dy);
   };
   const pu = (e: PointerEvent) => {
-    if (down && moved <= CLICK_SLOP) {
+    pressed.delete(e.pointerId);
+    if (pressed.size < 2) pinch = null;
+    if (down && down.id === e.pointerId && moved <= CLICK_SLOP) {
       const s = seatAt(e.clientX, e.clientY);
       if (s) sitAt(s);
     }
+    if (down?.id === e.pointerId) down = null;
+  };
+  const cancel = (e: PointerEvent) => {
+    pressed.delete(e.pointerId);
+    if (pressed.size < 2) pinch = null;
     down = null;
   };
   const leave = () => (pointer = null);
@@ -201,6 +238,7 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   canvas.addEventListener("pointerdown", pd);
   canvas.addEventListener("pointermove", pm);
   canvas.addEventListener("pointerup", pu);
+  canvas.addEventListener("pointercancel", cancel);
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
 
@@ -296,6 +334,7 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
       canvas.removeEventListener("pointerdown", pd);
       canvas.removeEventListener("pointermove", pm);
       canvas.removeEventListener("pointerup", pu);
+      canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("wheel", wheel);
       look.dispose();

@@ -1,19 +1,25 @@
 # roadmap
 
-## phase 1 — the room (current)
+## phase 1 — the room (done)
 - [x] separate vite + typescript + three.js project. `/drive` is not touched.
-- [x] night café interior: counter and back bar, tables, wall table, window bar, lanterns, noren, plants
-- [x] street outside: wet road, far buildings with lit windows, street lamps, a vending machine
-- [x] `/drive` character, parameterised by appearance (skin, hair, coat, bag)
-- [x] 31 selectable seats with hover marker; taken seats can't be picked
+- [x] dusk café interior: small counter and back bar, tables, rugs, murals, plants, noren
+- [x] separate areas: raised tatami room behind shoji, reading alcove, quiet bay behind slats, window bar
+- [x] the room isn't a box: alcove set into the back wall, bay out of the right wall, glass back wall with a garden door
+- [x] back garden under a canvas sail: maple, stone lantern, string lights, bistro table, wall bench
+- [x] covered smoking corner with an ashtray and smoke
+- [x] varied lighting: paper globes, cone pendants, sconces, andon, floor lamp, stone lantern, string lights
+- [x] narrow side street: packed 2–4 storey buildings, an izakaya with lanterns, shops, signs, AC units, poles and wires, vending machines, bikes
+- [x] `/drive` character with a slim body, parameterised by appearance (skin, hair, coat, bag)
+- [x] selectable seats with hover marker; taken seats can't be picked
 - [x] a* walking around furniture, climbing on, standing up to change seats
 - [x] seated idle: typing bursts, resting, glancing round, sipping
-- [x] camera: drag to orbit, scroll to zoom, kept inside the room, seat and room views
-- [x] rain particles; synthesised rain and café ambience with separate toggles and volumes, saved locally
-- [x] lowercase hud matching `/drive`
-- [x] low-power loop: fps caps, sub-stepped catch-up
-- [ ] tune lighting and seat poses on more screens; touch pinch-zoom
-- [ ] small rain splashes and drips on the glass; a passing car now and then
+- [x] camera: drag to orbit, scroll or pinch to zoom, kept inside the café's spaces, seat and room views
+- [x] rain with splashes; drops beading and running down the window glass
+- [x] a car creeping down the lane now and then, with tyre hiss and engine panning past
+- [x] synthesised rain and café ambience with separate toggles and volumes, saved locally
+- [x] lowercase hud matching `/drive`; tap and pinch wording on touch screens
+- [x] smooth at display refresh when focused (merged static meshes, lazy shadows); 8 fps in the background
+- [x] checked on phone portrait and desktop; seat poses checked on every seat type
 
 ## phase 2 — your character
 - appearance editor: hair styles as separate lock sets, hair/skin/face presets, coat and clothing modules

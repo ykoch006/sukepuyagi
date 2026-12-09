@@ -43,6 +43,8 @@ export type Room = {
   entrance: THREE.Vector2;
   barista: THREE.Vector3;
   update: (time: number, eye: THREE.Vector3) => void;
+  // send a car down the lane now (for testing)
+  sendCar: () => void;
 };
 
 // pale oak furniture, cream plaster, grey tile, black steel window frames
@@ -89,7 +91,8 @@ function rng(seed: number) {
   };
 }
 
-export function buildRoom(): Room {
+// carPass hears when a car starts down the lane: how long it takes, and which way (+1 is +x)
+export function buildRoom(carPass: (seconds: number, dir: number) => void = () => {}): Room {
   const group = new THREE.Group();
   const seats: Seat[] = [];
   const obstacles: Rect[] = [];
@@ -198,10 +201,65 @@ export function buildRoom(): Room {
   // front wall: low sill, big windows with a shoji-like grid, the door in the middle
   const SILL = 0.95;
   const HEAD = 2.85;
+  // rain on the outside of the glass: beads that sit, grow, and now and then
+  // run down leaving a fading trail. a small canvas per pane, redrawn ~12 times a second
+  const drips = (x0: number, x1: number) => {
+    const W = Math.round((x1 - x0) * 40);
+    const H = Math.round((HEAD - SILL) * 40);
+    const cv = document.createElement("canvas");
+    cv.width = W;
+    cv.height = H;
+    const g = cv.getContext("2d")!;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.6, side: THREE.DoubleSide });
+    add(new THREE.PlaneGeometry(x1 - x0, HEAD - SILL), mat, (x0 + x1) / 2, (SILL + HEAD) / 2, ROOM.z1 + 0.065, false);
+    const r = rng(Math.round(x0 * 31 + 900));
+    const beads: { x: number; y: number; big: boolean }[] = [];
+    const runners: { x: number; y: number; v: number }[] = [];
+    for (let i = 0; i < W * H * 0.004; i++) beads.push({ x: Math.floor(r() * W), y: Math.floor(r() * H), big: r() < 0.15 });
+    let last = 0;
+    animated.push((t) => {
+      if (t - last < 0.08) return;
+      const dt = Math.min(0.3, t - last);
+      last = t;
+      // trails fade
+      g.globalCompositeOperation = "destination-out";
+      g.fillStyle = "rgba(0,0,0,0.08)";
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = "source-over";
+      // new beads land, the odd big one lets go and runs
+      for (let i = 0; i < 6; i++) beads[Math.floor(r() * beads.length)] = { x: Math.floor(r() * W), y: Math.floor(r() * H), big: r() < 0.15 };
+      if (r() < dt * 1.4) {
+        const b = beads[Math.floor(r() * beads.length)];
+        runners.push({ x: b.x, y: b.y, v: 14 + r() * 24 });
+      }
+      for (const b of beads) {
+        g.fillStyle = b.big ? "rgba(214,226,246,0.75)" : "rgba(190,204,232,0.45)";
+        g.fillRect(b.x, b.y, 1, b.big ? 2 : 1);
+      }
+      for (let i = runners.length - 1; i >= 0; i--) {
+        const d = runners[i];
+        const from = d.y;
+        d.y += d.v * dt;
+        if (r() < 0.12) d.x += r() < 0.5 ? -1 : 1;
+        g.fillStyle = "rgba(200,214,240,0.35)";
+        g.fillRect(Math.round(d.x), Math.floor(from), 1, Math.max(1, Math.ceil(d.y - from)));
+        g.fillStyle = "rgba(230,238,252,0.9)";
+        g.fillRect(Math.round(d.x), Math.floor(d.y), 1, 2);
+        if (d.y > H) runners.splice(i, 1);
+      }
+      tex.needsUpdate = true;
+    });
+  };
+
   const front = (x0: number, x1: number) => {
+    drips(x0, x1);
     slab(x0, x1, ROOM.z1, ROOM.z1 + T, 0, SILL, plaster, false);
     slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD, ROOM.h, plaster, false);
-    const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.08, depthWrite: false });
+    const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide });
     add(new THREE.PlaneGeometry(x1 - x0, HEAD - SILL), glass, (x0 + x1) / 2, (SILL + HEAD) / 2, ROOM.z1 + 0.06, false);
     // mullions: a post every ~1.2 m, one rail across the top third
     const n = Math.round((x1 - x0) / 1.2);
@@ -1338,6 +1396,75 @@ export function buildRoom(): Room {
   wireGeo.setAttribute("position", new THREE.Float32BufferAttribute(wire, 3));
   group.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: "#14151a" })));
 
+  // a little kei van creeping down the lane now and then, lights on
+  const car = new THREE.Group();
+  const paint = lambert("#d8d6ce");
+  const dark = lambert("#1c1e24");
+  const carGlass = new THREE.MeshLambertMaterial({ color: "#2a3448", emissive: "#1a2030" });
+  const cpart = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    car.add(m);
+    return m;
+  };
+  cpart(new THREE.BoxGeometry(3.3, 0.75, 1.45), paint, 0, 0.62, 0);
+  cpart(new THREE.BoxGeometry(2.7, 0.78, 1.4), paint, -0.25, 1.38, 0);
+  cpart(new THREE.BoxGeometry(2.6, 0.5, 1.42), carGlass, -0.2, 1.4, 0);
+  cpart(new THREE.BoxGeometry(0.06, 0.48, 1.3), carGlass, 1.11, 1.36, 0).rotation.z = -0.25;
+  cpart(new THREE.BoxGeometry(3.36, 0.14, 1.48), dark, 0, 0.3, 0);
+  for (const [x, z] of [[1.05, 0.62], [1.05, -0.62], [-1.05, 0.62], [-1.05, -0.62]]) cpart(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 10).rotateX(Math.PI / 2), dark, x, 0.26, z);
+  const head = new THREE.MeshBasicMaterial({ color: "#fff4dc" });
+  const tail = new THREE.MeshBasicMaterial({ color: "#ff3a2a" });
+  for (const z of [0.5, -0.5]) {
+    cpart(new THREE.BoxGeometry(0.04, 0.14, 0.26), head, 1.66, 0.78, z);
+    cpart(new THREE.BoxGeometry(0.04, 0.2, 0.12), tail, -1.66, 0.8, z);
+  }
+  mergeChildren(car);
+  const beam = new THREE.PointLight("#fff1d0", 0, 9, 1.4);
+  beam.position.set(3.2, 0.6, 0);
+  const rear = new THREE.PointLight("#ff4a30", 0, 3.5, 1.6);
+  rear.position.set(-2, 0.8, 0);
+  car.add(beam, rear);
+  car.visible = false;
+  group.add(car);
+  const LANE_Z = STREET_Z + LANE / 2;
+  const CAR_SPEED = 4.2;
+  const CAR_RUN = 36;
+  const carRand = rng(33);
+  let carStart = 25;
+  let carDir = 1;
+  let carAnnounced = false;
+  let carNow = 0;
+  const sendCar = () => {
+    if (car.visible) return;
+    carStart = carNow;
+  };
+  animated.push((t) => {
+    carNow = t;
+    const k = (t - carStart) * CAR_SPEED;
+    if (k < 0) return;
+    if (!carAnnounced) {
+      carAnnounced = true;
+      carDir = carRand() < 0.5 ? 1 : -1;
+      paint.color.set(["#d8d6ce", "#a8c4b4", "#2a3346", "#c9b48a"][Math.floor(carRand() * 4)]);
+      car.rotation.y = carDir > 0 ? 0 : Math.PI;
+      // keep left, as in japan: heading +x, the left of the lane is -z
+      car.position.z = LANE_Z - carDir * 0.3;
+      carPass((2 * CAR_RUN) / CAR_SPEED, carDir);
+    }
+    if (k > 2 * CAR_RUN) {
+      car.visible = false;
+      beam.intensity = rear.intensity = 0;
+      carAnnounced = false;
+      carStart = t + 50 + carRand() * 110;
+      return;
+    }
+    car.visible = true;
+    beam.intensity = 7;
+    rear.intensity = 1.5;
+    car.position.x = carDir * (k - CAR_RUN);
+  });
+
   // puddle glints on the lane under the lights
   const glintTex = pixelTexture(16, 64, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 64);
@@ -1376,6 +1503,7 @@ export function buildRoom(): Room {
     garden: GARDEN,
     entrance: new THREE.Vector2(0, ROOM.z1 + 1.2),
     barista: new THREE.Vector3(-1.4, 0, -4.05),
+    sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));
       // lanterns right in front of the lens just get in the way

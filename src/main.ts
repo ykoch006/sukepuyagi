@@ -5,6 +5,8 @@ const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 
 const canvas = $<HTMLCanvasElement>(".canvas");
 const hint = $<HTMLElement>(".hint");
+// phones and tablets: say tap and pinch instead of click and scroll
+if (matchMedia("(pointer: coarse)").matches) hint.textContent = "tap a free seat to sit. drag to look around, pinch to zoom.";
 const prompt = $<HTMLElement>(".prompt");
 const where = $<HTMLElement>(".where");
 const viewBtn = $<HTMLButtonElement>('[data-action="view"]');
@@ -47,6 +49,7 @@ try {
       prompt.hidden = !text;
       prompt.textContent = text ?? "";
     },
+    (seconds, dir) => sound.passBy(seconds, dir),
   );
 } catch {
   $<HTMLElement>(".failed").hidden = false;

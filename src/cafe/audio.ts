@@ -79,6 +79,53 @@ export class Ambience {
     if (ctx) this.gains[channel].gain.setTargetAtTime(this.level(channel), ctx.currentTime, 0.15);
   }
 
+  // a car going by on the wet lane: tyre hiss and a low engine, swelling as
+  // it passes the window and panning across. dir +1 goes left to right.
+  passBy(seconds: number, dir: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+    const t0 = ctx.currentTime;
+    const mid = t0 + seconds / 2;
+    const end = t0 + seconds;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(-0.9 * dir, t0);
+    pan.pan.linearRampToValueAtTime(0.9 * dir, end);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(0.02, mid - 3);
+    env.gain.exponentialRampToValueAtTime(0.35, mid);
+    env.gain.exponentialRampToValueAtTime(0.02, mid + 3);
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
+    env.connect(pan).connect(this.gains.rain);
+
+    const hiss = this.loop(this.white);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1400;
+    bp.Q.value = 0.6;
+    const hissGain = ctx.createGain();
+    hissGain.gain.value = 0.5;
+    hiss.connect(bp).connect(hissGain).connect(env);
+
+    const engine = ctx.createOscillator();
+    engine.type = "sawtooth";
+    engine.frequency.setValueAtTime(62, t0);
+    // a little doppler drop as it goes past
+    engine.frequency.setValueAtTime(66, mid - 0.5);
+    engine.frequency.linearRampToValueAtTime(56, mid + 0.8);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 180;
+    const engineGain = ctx.createGain();
+    engineGain.gain.value = 0.25;
+    engine.connect(lp).connect(engineGain).connect(env);
+    engine.start(t0);
+
+    hiss.stop(end + 0.1);
+    engine.stop(end + 0.1);
+    engine.onended = () => env.disconnect();
+  }
+
   setMaster(on: boolean) {
     this.mix.master = on;
     saveMix(this.mix);
