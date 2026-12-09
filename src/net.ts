@@ -29,6 +29,9 @@ export type NetEvents = {
 
 const RETRY_MIN = 1000;
 const RETRY_MAX = 30000;
+// until the first welcome the server may just be waking up (free hosting sleeps),
+// so keep knocking at a steady pace instead of backing off
+const WAKE_RETRY = 2000;
 
 export function createNet(url: string | null, getLook: () => Appearance, getName: () => string, on: NetEvents) {
   let ws: WebSocket | null = null;
@@ -38,6 +41,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
   let closed = false;
   // the seat you hold, resent after a reconnect so you keep it
   let wantSeat: number | null = null;
+  // reached the server at least once this visit
+  let met = false;
 
   const send = (msg: object) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -60,6 +65,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       }
       if (m.t === "welcome") {
         me = m.id;
+        met = true;
         on.welcome(m.id, m.peers, (m.history ?? []).map((h: any) => ({ ...h, scope: "room" })));
         if (wantSeat !== null) send({ t: "seat", seat: wantSeat });
       } else if (m.t === "join") on.join({ id: m.id, look: m.look, name: m.name, seat: m.seat });
@@ -81,13 +87,21 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       me = null;
       if (was !== null) on.offline();
       if (closed) return;
+      if (!met) {
+        timer = window.setTimeout(connect, WAKE_RETRY);
+        return;
+      }
       // back off, with a little jitter so a restarted server isn't stampeded
       timer = window.setTimeout(connect, retry * (0.75 + Math.random() * 0.5));
       retry = Math.min(RETRY_MAX, retry * 2);
     };
   };
   // no server (a static-only build): stay on your own and never dial out
-  if (url) connect();
+  if (url) {
+    // a plain request wakes a sleeping host sooner than the socket alone
+    fetch(url.replace(/^ws/, "http").replace(/\/ws$/, "/"), { mode: "no-cors", cache: "no-store" }).catch(() => {});
+    connect();
+  }
 
   return {
     get online() {

@@ -110,10 +110,34 @@ const showCount = () => {
   home.textContent = n === null ? "sukepuyagi" : n === 0 ? "sukepuyagi · just you" : `sukepuyagi · ${n + 1} here`;
 };
 const url = serverUrl();
+
+// ── opening the café ──
+// free hosting puts the server to sleep when nobody's around. if it hasn't
+// answered almost at once, a shop shutter covers the room until it does, then
+// rolls up. the café works on its own behind it, so you can always go in anyway.
+const shutter = $<HTMLElement>(".shutter");
+let opened = !url;
+const openShutter = () => {
+  if (opened) return;
+  opened = true;
+  clearTimeout(shutterAt);
+  if (shutter.hidden) return;
+  shutter.dataset.up = "true";
+  // after the roll-up (1.3s in the css); a timer, since background tabs skip transition events
+  window.setTimeout(() => (shutter.hidden = true), 1400);
+};
+const shutterAt = window.setTimeout(() => {
+  if (opened) return;
+  shutter.hidden = false;
+  window.setTimeout(() => ($<HTMLElement>(".shutterNote").hidden = opened), 4000);
+  window.setTimeout(() => ($<HTMLElement>(".shutterSkip").hidden = opened), 12000);
+}, 700);
+$<HTMLButtonElement>(".shutterSkip").addEventListener("click", openShutter);
 // solo build: no one to talk to, so no chat button
 if (!url) $<HTMLButtonElement>('[data-action="chat"]').hidden = true;
 const net = createNet(url, () => lookNow, () => nameNow, {
   welcome: (_id, peers, history) => {
+    openShutter();
     cafe?.setPeers(peers);
     cafe?.setAsk((seat) => net.seat(seat));
     // keep the seat you took while on your own, if nobody else has it
@@ -167,7 +191,10 @@ const net = createNet(url, () => lookNow, () => nameNow, {
     chat.refresh();
     showCount();
   },
-  full: () => chat.note("the café is full right now. trying again in a bit…"),
+  full: () => {
+    openShutter();
+    chat.note("the café is full right now. trying again in a bit…");
+  },
 });
 const chat = createChat({
   panel: $<HTMLElement>(".chat"),

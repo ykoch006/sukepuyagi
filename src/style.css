@@ -354,3 +354,59 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   .chat[data-open="true"] ~ .hint { visibility: hidden; }
   .tools { gap: 12px; }
 }
+
+/* opening the café: a roll-up shop shutter while a sleeping server wakes */
+.shutter {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  background:
+    repeating-linear-gradient(to bottom, #1a1d24 0 13px, #2a2e37 13px 14px, #0e1015 14px 16px),
+    #14161c;
+  transition: transform 1.3s steps(14);
+}
+.shutter::after {
+  /* the bottom rail and its handle */
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: linear-gradient(to right, transparent calc(50% - 24px), #4a4f5a calc(50% - 24px) calc(50% + 24px), transparent calc(50% + 24px)) 0 0 / 100% 4px no-repeat, #252932;
+}
+.shutter[data-up="true"] { transform: translateY(-100%); }
+.shutter p { margin: 0; padding: 4px 10px; background: rgba(7, 9, 15, 0.7); }
+.shutterText::after {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: shutterDots 1.6s steps(4) infinite;
+}
+@keyframes shutterDots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+.shutterNote { color: var(--mute); }
+.shutterSkip {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  cursor: pointer;
+}
+.shutterSkip:hover { color: var(--ink); text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) {
+  .shutter { transition: opacity 0.4s; }
+  .shutter[data-up="true"] { transform: none; opacity: 0; }
+  .shutterText::after { animation: none; content: "…"; }
+}

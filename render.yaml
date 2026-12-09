@@ -1,6 +1,29 @@
-# Render blueprint: one web service runs the café server, which serves the
-# built site and the realtime line (/ws) from the same origin.
+# Render blueprint, two services:
+# - sukepuyagi-site: the built page as a static site. it never sleeps, so the
+#   café opens at once and shows a shutter while the server wakes.
+# - sukepuyagi: the café server (seats, looks, chat over /ws). on the free plan
+#   it sleeps when nobody's around and takes ~30s to wake.
 services:
+  - type: web
+    name: sukepuyagi-site
+    runtime: static
+    branch: main
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_SERVER_URL
+        value: wss://sukepuyagi.onrender.com/ws
+      - key: NODE_VERSION
+        value: "24"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+
   - type: web
     name: sukepuyagi
     runtime: node
