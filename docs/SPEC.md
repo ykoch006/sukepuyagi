@@ -7,7 +7,7 @@ A permanently night-time virtual Japanese café. People come here to work on the
 - Built on the `/drive` look from the portfolio site (`my-portfolio/app/drive`). Low-res render target scaled up with nearest filtering, film grain, 4×4 ordered dither to about 5 bits per channel, colour grade and vignette.
 - Retro, low-poly, flat-shaded Lambert materials. All geometry and textures are procedural (canvas pixel textures).
 - A quiet, contemporary Japanese café: cream plaster, grey tile, pale oak, paper globe lamps, canvas noren, a slatted counter. It's split into areas: the main floor, a raised tatami room behind shoji, a quiet bay behind slatted screens, a reading alcove set into the back wall, a window bar, and a back garden through a glass door with a covered smoking corner. Lighting varies by area: paper globes, cone pendants over the counter, sconces, andon floor lanterns, a fabric floor lamp, a stone lantern and string lights in the garden. Rugs and original murals break up the walls and floor.
-- Always dusk outside: a violet-to-amber sky over low rooftops, lit windows and rain on the street.
+- Always dusk outside. The café sits on a narrow side street packed with small 2–4 storey buildings: an izakaya with red lanterns across the lane, little shops and shutters, lit windows, AC units, vertical signs, utility poles and a tangle of wires, vending machines, bikes and potted plants. Rain on the lane, a violet-to-amber sky in the gaps between roofs. Building backs close in around the garden.
 - Minimal lowercase interface: plain words over the canvas, a surface only where controls need one. No SaaS dashboard look, rounded cards, gradients or decorative chrome.
 
 ## Features

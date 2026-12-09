@@ -966,9 +966,17 @@ export function buildRoom(): Room {
     smokeGeo.attributes.position.needsUpdate = true;
   });
 
-  // ── outside: wet street, far buildings, a lamp and a vending machine ──
+  // ── outside: a narrow side street, packed both sides with small buildings ──
+  // the lane runs along x in front of the café. the café's own row continues
+  // left and right; across the lane is a row of shop-houses with flats above.
   const STREET_Z = ROOM.z1 + 2;
-  // dusk sky: deep blue overhead, fading through violet to a low amber glow
+  const LANE = 4.2;
+  const FAR_Z = STREET_Z + LANE; // fronts of the opposite row
+  const PX = 8; // facade texels per metre
+  const GROUND_H = 3.2;
+  const FLOOR_H = 2.8;
+
+  // dusk sky, seen in the gaps between roofs
   const sky = pixelTexture(2, 64, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 64);
     grad.addColorStop(0, "#1d2440");
@@ -980,71 +988,357 @@ export function buildRoom(): Room {
     g.fillRect(0, 0, 2, 64);
   });
   sky.magFilter = sky.minFilter = THREE.LinearFilter;
-  add(new THREE.PlaneGeometry(160, 30).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: sky, fog: false, side: THREE.DoubleSide }), 0, 14, STREET_Z + 30, false);
-  slab(-30, 30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, lambert("#5a5a68"), false);
-  add(new THREE.PlaneGeometry(60, 9).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: "#3e3f52" }), 0, -0.14, STREET_Z + 4.5, false);
-  slab(-30, 30, STREET_Z + 9, STREET_Z + 11, -0.2, 0, lambert("#55566a"), false);
-  for (let x = -28; x < 28; x += 4) slab(x, x + 2, STREET_Z + 4.45, STREET_Z + 4.55, -0.139, -0.13, lambert("#5f6370"), false);
+  add(new THREE.PlaneGeometry(160, 30).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: sky, fog: false, side: THREE.DoubleSide }), 0, 18, STREET_Z + 30, false);
 
-  // daytime colour and a lights-only glow map, so only the windows shine
-  const facade = (cols: number, floors: number, seed: number, tint: string) => {
-    const lit: [number, number, string][] = [];
-    const r = rng(seed);
-    for (let f = 0; f < floors; f++)
-      for (let c = 0; c < cols; c++) if (r() < 0.22) lit.push([c, f, r() < 0.7 ? "#ffcf7a" : "#bfd6ff"]);
+  // paving outside the café, the lane with white edge lines, gutter covers
+  slab(-30, 30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, lambert("#58586a"), false);
+  add(new THREE.PlaneGeometry(60, LANE).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: "#3a3b4c" }), 0, -0.06, STREET_Z + LANE / 2, false);
+  const lineMat = lambert("#a9abb4");
+  slab(-30, 30, STREET_Z + 0.25, STREET_Z + 0.33, -0.06, -0.05, lineMat, false);
+  slab(-30, 30, FAR_Z - 0.45, FAR_Z - 0.37, -0.06, -0.05, lineMat, false);
+  const grate = pixelTexture(
+    8,
+    8,
+    (g) => {
+      g.fillStyle = "#6a6a70";
+      g.fillRect(0, 0, 8, 8);
+      g.fillStyle = "#2a2a30";
+      for (let x = 1; x < 8; x += 2) g.fillRect(x, 1, 1, 6);
+    },
+    [120, 1],
+  );
+  add(new THREE.PlaneGeometry(60, 0.3).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: grate }), 0, -0.055, FAR_Z - 0.17, false);
+  add(new THREE.PlaneGeometry(60, 0.24).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: grate }), 0, -0.035, STREET_Z + 0.1, false);
+
+  // pseudo-script for signs: little blocky glyphs, no real words
+  const glyph = (g: CanvasRenderingContext2D, x: number, y: number, s: number, r: () => number) => {
+    const strokes = 2 + Math.floor(r() * 3);
+    for (let i = 0; i < strokes; i++) {
+      if (r() < 0.5) g.fillRect(x + Math.floor(r() * 2), y + Math.floor(r() * s), s - Math.floor(r() * 2), 1);
+      else g.fillRect(x + Math.floor(r() * s), y + Math.floor(r() * 2), 1, s - Math.floor(r() * 2));
+    }
+  };
+
+  // a building front, painted once for colour and once as a glow map so only
+  // lit windows, shop interiors and signs shine
+  type Shop = "izakaya" | "shop" | "shutter" | "door" | "none";
+  type Front = { w: number; floors: number; seed: number; wall: string; shop: Shop; siding?: boolean; sign?: string; balcony?: boolean };
+  const frontTex = (o: Front) => {
+    const h = GROUND_H + o.floors * FLOOR_H;
+    const W = Math.round(o.w * PX);
+    const H = Math.round(h * PX);
+    const r = rng(o.seed);
+    type R = { x: number; y: number; w: number; h: number; c: string; glow?: string };
+    const rects: R[] = [];
+    const glyphs: { x: number; y: number; s: number; c: string; glow: boolean; seed: number }[] = [];
+    // upper floors
+    for (let f = 0; f < o.floors; f++) {
+      const top = H - Math.round(GROUND_H * PX) - (f + 1) * Math.round(FLOOR_H * PX);
+      const n = Math.max(1, Math.floor(o.w / 1.7));
+      const span = W / n;
+      for (let i = 0; i < n; i++) {
+        const wx = Math.round(i * span + span / 2 - 5);
+        rects.push({ x: wx - 1, y: top + 4, w: 12, h: 13, c: "#2a2a30" });
+        const lit = r() < 0.4;
+        const col = r() < 0.7 ? "#ffcf7a" : "#c8dcff";
+        rects.push({ x: wx, y: top + 5, w: 10, h: 11, c: lit ? col : "#14161c", glow: lit ? col : undefined });
+        if (lit) rects.push({ x: wx + 4, y: top + 5, w: 1, h: 11, c: "#3a3028", glow: "#000" });
+        if (lit && r() < 0.5) rects.push({ x: wx, y: top + 5, w: 3, h: 11, c: "#b89a70", glow: "#7a5a30" });
+      }
+      if (o.balcony) {
+        rects.push({ x: 2, y: top + 16, w: W - 4, h: 1, c: "#9a9a9e" });
+        rects.push({ x: 2, y: top + 19, w: W - 4, h: 1, c: "#9a9a9e" });
+        for (let x = 2; x < W - 2; x += 3) rects.push({ x, y: top + 16, w: 1, h: 5, c: "#8a8a8e" });
+      }
+    }
+    // ground floor
+    const gTop = H - Math.round(GROUND_H * PX);
+    const signY = gTop + 1;
+    if (o.shop === "izakaya") {
+      rects.push({ x: 0, y: signY, w: W, h: 6, c: "#2a1e18" });
+      for (let x = 3; x < W - 6; x += 7) glyphs.push({ x, y: signY + 1, s: 4, c: "#f0d8a8", glow: true, seed: o.seed * 7 + x });
+      rects.push({ x: 2, y: gTop + 9, w: W - 4, h: 17, c: "#ffb868", glow: "#e08a40" });
+      for (let x = 4; x < W - 4; x += 5) rects.push({ x, y: gTop + 9, w: 1, h: 17, c: "#4a3020", glow: "#000" });
+    } else if (o.shop === "shop") {
+      rects.push({ x: 0, y: signY, w: W, h: 6, c: o.sign ?? "#e8ecef", glow: "#c8ccd0" });
+      for (let x = 3; x < W - 6; x += 7) glyphs.push({ x, y: signY + 1, s: 4, c: "#c0392b", glow: false, seed: o.seed * 7 + x });
+      rects.push({ x: 2, y: gTop + 9, w: W - 4, h: 17, c: "#e8f0f4", glow: "#d8e6ee" });
+      for (let y = gTop + 12; y < gTop + 25; y += 4)
+        for (let x = 4; x < W - 4; x += 2) if (r() < 0.6) rects.push({ x, y, w: 1, h: 2, c: ["#c0392b", "#2c6e9e", "#e2b33a", "#3f8a4a"][Math.floor(r() * 4)] });
+    } else if (o.shop === "shutter") {
+      rects.push({ x: 1, y: gTop + 6, w: W - 2, h: 20, c: "#7a7c82" });
+      for (let y = gTop + 7; y < gTop + 26; y += 2) rects.push({ x: 1, y, w: W - 2, h: 1, c: "#5e6066" });
+      if (o.sign) {
+        rects.push({ x: 2, y: signY, w: W - 4, h: 5, c: o.sign });
+        for (let x = 4; x < W - 7; x += 7) glyphs.push({ x, y: signY + 1, s: 3, c: "#f2efe6", glow: false, seed: o.seed * 5 + x });
+      }
+    } else if (o.shop === "door") {
+      rects.push({ x: Math.round(W / 2 - 4), y: gTop + 8, w: 8, h: 18, c: "#3a2e26" });
+      rects.push({ x: Math.round(W / 2 + 5), y: gTop + 8, w: 2, h: 2, c: "#ffd9a0", glow: "#ffd9a0" });
+      rects.push({ x: 2, y: gTop + 10, w: Math.round(W / 2 - 8), h: 8, c: "#16181e" });
+    }
     const paint = (glow: boolean) =>
-      pixelTexture(cols * 8, floors * 10, (g) => {
-        g.fillStyle = glow ? "#000" : tint;
-        g.fillRect(0, 0, cols * 8, floors * 10);
+      pixelTexture(W, H, (g) => {
+        g.fillStyle = glow ? "#000" : o.wall;
+        g.fillRect(0, 0, W, H);
         if (!glow) {
-          g.fillStyle = "#0c0e13";
-          for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) g.fillRect(c * 8 + 2, f * 10 + 3, 4, 5);
+          // siding or tile lines, and a little grime
+          g.fillStyle = "rgba(0,0,0,0.12)";
+          if (o.siding) for (let y = 0; y < H; y += 2) g.fillRect(0, y, W, 1);
+          else for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
+          for (let i = 0; i < W * H * 0.04; i++) g.fillRect(Math.floor(r() * W), Math.floor(r() * H), 1, 1);
         }
-        for (const [c, f, col] of lit) {
-          g.fillStyle = col;
-          g.fillRect(c * 8 + 2, f * 10 + 3, 4, 5);
+        for (const q of rects) {
+          if (glow && !q.glow) continue;
+          g.fillStyle = glow ? q.glow! : q.c;
+          g.fillRect(q.x, q.y, q.w, q.h);
+        }
+        for (const q of glyphs) {
+          if (glow && !q.glow) continue;
+          g.fillStyle = glow ? q.c : q.c;
+          glyph(g, q.x, q.y, q.s, rng(q.seed));
         }
       });
-    return { map: paint(false), glow: paint(true) };
+    return { map: paint(false), glow: paint(true), h };
   };
-  let bx = -30;
-  let seed = 21;
-  while (bx < 30) {
-    const w = 4 + rng(seed)() * 5;
-    const floors = 1 + Math.floor(rng(seed + 1)() * 2);
-    const h = floors * 2.8;
-    const tex = facade(Math.round(w / 1.2), floors, seed, ["#5a5670", "#64607a", "#4e4c64"][seed % 3]);
-    add(new THREE.BoxGeometry(w - 0.2, h, 3), new THREE.MeshLambertMaterial({ map: tex.map, emissive: "#ffffff", emissiveMap: tex.glow, emissiveIntensity: 1.0 }), bx + w / 2, h / 2, STREET_Z + 13.5, false);
-    bx += w;
-    seed += 3;
+  // a building as a plain block with its textured front. dir: which way the front faces
+  const facing = { "+z": 0, "-z": Math.PI, "+x": Math.PI / 2, "-x": -Math.PI / 2 } as const;
+  const building = (cx: number, cz: number, depth: number, o: Front, dir: keyof typeof facing, body: string) => {
+    const tex = frontTex(o);
+    const yaw = facing[dir];
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const wide = dir === "+z" || dir === "-z";
+    add(new THREE.BoxGeometry(wide ? o.w : depth, tex.h, wide ? depth : o.w), lambert(body), cx - fx * depth / 2, tex.h / 2, cz - fz * depth / 2, false);
+    const front = add(new THREE.PlaneGeometry(o.w, tex.h), new THREE.MeshLambertMaterial({ map: tex.map, emissive: "#ffffff", emissiveMap: tex.glow }), cx + fx * 0.01, tex.h / 2, cz + fz * 0.01, false);
+    front.rotation.y = yaw;
+    // a thin parapet on top
+    add(new THREE.BoxGeometry(wide ? o.w + 0.05 : 0.2, 0.2, wide ? 0.2 : o.w + 0.05), lambert("#3a3a42"), cx + fx * 0.05, tex.h + 0.1, cz + fz * 0.05, false);
+    return tex.h;
+  };
+
+  const metalGrey = lambert("#8a8c90");
+  const acMat = lambert("#b4b2aa");
+  const acUnit = (x: number, y: number, z: number, out: number) => {
+    add(new THREE.BoxGeometry(0.7, 0.5, 0.28), acMat, x, y, z + out * 0.15, false);
+    add(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 10).rotateX(Math.PI / 2), lambert("#3a3a40"), x - 0.1, y, z + out * 0.3, false);
+    add(new THREE.CylinderGeometry(0.015, 0.015, y, 4), metalGrey, x + 0.3, y / 2, z + out * 0.04, false);
+  };
+
+  // ── the opposite row ──
+  const opposite: (Front & { x0: number; extra?: "lanterns" | "vsign" | "tank" | "eave" })[] = [];
+  const oppPlan: [number, number, Shop, string, boolean, boolean, string?, ("lanterns" | "vsign" | "tank" | "eave")?][] = [
+    // width, floors, ground floor, wall, siding, balcony, sign, extra
+    [4.2, 2, "shutter", "#6e6a64", true, false, "#3a5a7a"],
+    [3.6, 3, "door", "#8a8270", false, true, undefined, "tank"],
+    [5.0, 2, "shop", "#7a7a80", true, false, "#e8ecef", "vsign"],
+    [3.4, 3, "door", "#5e5a66", false, true],
+    [4.4, 2, "shutter", "#6a7078", true, false, "#8a3a2e", "eave"],
+    [3.2, 4, "door", "#7e7a72", false, true, undefined, "vsign"],
+    // the izakaya, right across from the café door
+    [5.6, 2, "izakaya", "#4a3a30", true, false, undefined, "lanterns"],
+    [3.8, 3, "shop", "#8c8478", false, true, "#f2e2b0"],
+    [4.6, 2, "door", "#5a5650", true, false, undefined, "tank"],
+    [3.6, 3, "shutter", "#76726c", false, true],
+    [5.0, 2, "izakaya", "#3e3430", true, false],
+    [4.0, 3, "door", "#6a6672", false, true, undefined, "vsign"],
+    [4.8, 2, "shop", "#7c7a74", true, false, "#d8e8d0"],
+    [4.0, 4, "door", "#827a6c", false, true],
+  ];
+  {
+    let x = -27;
+    oppPlan.forEach(([w, floors, shop, wall, siding, balcony, sign, extra], i) => {
+      opposite.push({ x0: x, w, floors, seed: 101 + i * 13, wall, shop, siding, balcony, sign, extra });
+      x += w;
+    });
+  }
+  const vsignTex = (seed: number, bg: string, fg: string) => {
+    const t = pixelTexture(6, 24, (g) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, 6, 24);
+      g.fillStyle = fg;
+      const r = rng(seed);
+      for (let y = 2; y < 21; y += 5) glyph(g, 1, y, 4, r);
+    });
+    return t;
+  };
+  const navy = lambert("#24304a", { side: THREE.DoubleSide });
+  for (const b of opposite) {
+    const cx = b.x0 + b.w / 2;
+    const h = building(cx, FAR_Z, 6, b, "-z", "#3c3a44");
+    // a small metal eave over most ground floors
+    if (b.shop !== "none") {
+      const eave = add(new THREE.BoxGeometry(b.w - 0.1, 0.05, 0.7), lambert(b.shop === "izakaya" ? "#3a2e26" : "#4a4c54"), cx, GROUND_H - 0.15, FAR_Z - 0.32, false);
+      eave.rotation.x = -0.12;
+    }
+    // air conditioners hung on the upper floors
+    const r = rng(b.seed + 3);
+    for (let f = 0; f < b.floors; f++) if (r() < 0.55) acUnit(b.x0 + 0.5 + r() * (b.w - 1), GROUND_H + f * FLOOR_H + 0.35, FAR_Z, -1);
+    if (b.extra === "lanterns") {
+      // red paper lanterns either side of a navy noren
+      for (const lx of [cx - 1.4, cx + 1.4]) {
+        const lan = add(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshLambertMaterial({ color: "#c43a2a", emissive: "#ff5a30", emissiveIntensity: 0.85 }), lx, 2.35, FAR_Z - 0.35, false);
+        lan.scale.y = 1.35;
+        add(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 8), iron, lx, 2.64, FAR_Z - 0.35, false);
+        add(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 8), iron, lx, 2.06, FAR_Z - 0.35, false);
+      }
+      for (let i = 0; i < 3; i++) add(new THREE.PlaneGeometry(0.36, 0.75), navy, cx - 0.4 + i * 0.4, 2.45, FAR_Z - 0.06, false);
+      light(cx, 2.3, FAR_Z - 0.9, 3.2, 5, "#ff8a50");
+    }
+    if (b.extra === "vsign") {
+      // a lit vertical signboard sticking out from the corner
+      const tex = vsignTex(b.seed, ["#e8e0c8", "#c43a2a", "#2c4a6e"][b.seed % 3], ["#2a2a2e", "#f4ead2", "#f4ead2"][b.seed % 3]);
+      const m = new THREE.MeshLambertMaterial({ map: tex, emissive: "#ffffff", emissiveMap: tex, emissiveIntensity: 0.75 });
+      add(new THREE.BoxGeometry(0.12, 2.0, 0.55), m, b.x0 + b.w - 0.3, GROUND_H + 1.4, FAR_Z - 0.35, false);
+    }
+    if (b.extra === "tank") {
+      add(new THREE.CylinderGeometry(0.5, 0.5, 1.1, 10), lambert("#9a968c"), b.x0 + 1, h + 0.75, FAR_Z + 2, false);
+      for (const dx of [-0.35, 0.35]) add(new THREE.BoxGeometry(0.06, 0.3, 0.06), metalGrey, b.x0 + 1 + dx, h + 0.15, FAR_Z + 2, false);
+    }
+    if (b.extra === "eave") {
+      // a short tiled roof over the shutter, an old shop
+      const roof = add(new THREE.BoxGeometry(b.w + 0.2, 0.1, 1.0), lambert("#3a3e46"), cx, GROUND_H + 0.15, FAR_Z - 0.4, false);
+      roof.rotation.x = -0.3;
+    }
   }
 
-  // vending machine across the street, a bright cold box in the rain
-  const vend = pixelTexture(16, 32, (g) => {
-    g.fillStyle = "#d9e6f2";
-    g.fillRect(0, 0, 16, 32);
-    const cols = ["#c0392b", "#2c6e9e", "#e2b33a", "#3f8a4a", "#7a4aa0"];
-    for (let row = 0; row < 3; row++)
-      for (let c = 0; c < 5; c++) {
-        g.fillStyle = cols[(c + row * 2) % cols.length];
-        g.fillRect(1 + c * 3, 3 + row * 6, 2, 4);
-      }
-    g.fillStyle = "#1a1e24";
-    g.fillRect(2, 24, 12, 5);
-  });
-  add(new THREE.BoxGeometry(0.9, 1.8, 0.7), new THREE.MeshBasicMaterial({ map: vend }), 2.6, 0.9, STREET_Z + 10.2, false);
-  light(2.6, 1.2, STREET_Z + 9.3, 6, 6, "#bcd4ff");
+  // vending machines, a cold bright pair against the opposite row
+  const vendTex = (body: string) =>
+    pixelTexture(16, 32, (g) => {
+      g.fillStyle = body;
+      g.fillRect(0, 0, 16, 32);
+      g.fillStyle = "#e6eef4";
+      g.fillRect(1, 2, 14, 19);
+      const cols = ["#c0392b", "#2c6e9e", "#e2b33a", "#3f8a4a", "#7a4aa0"];
+      for (let row = 0; row < 3; row++)
+        for (let c = 0; c < 5; c++) {
+          g.fillStyle = cols[(c + row * 2) % cols.length];
+          g.fillRect(2 + c * 3, 3 + row * 6, 2, 4);
+        }
+      g.fillStyle = "#1a1e24";
+      g.fillRect(2, 24, 12, 5);
+    });
+  add(new THREE.BoxGeometry(0.9, 1.8, 0.7), new THREE.MeshBasicMaterial({ map: vendTex("#d9e6f2") }), 3.0, 0.9, FAR_Z - 0.4, false);
+  add(new THREE.BoxGeometry(0.9, 1.8, 0.7), new THREE.MeshBasicMaterial({ map: vendTex("#b8322a") }), 3.95, 0.9, FAR_Z - 0.4, false);
+  light(3.5, 1.2, FAR_Z - 1.2, 5, 5.5, "#bcd4ff");
 
-  const streetLamp = (x: number) => {
-    add(new THREE.CylinderGeometry(0.05, 0.07, 4.2, 6), iron, x, 2.1 - 0.02, STREET_Z - 0.4, false);
-    add(new THREE.BoxGeometry(0.5, 0.08, 0.2), iron, x, 4.15, STREET_Z - 0.2, false);
-    add(new THREE.BoxGeometry(0.3, 0.05, 0.14), new THREE.MeshBasicMaterial({ color: "#d9f0e4" }), x, 4.1, STREET_Z - 0.05, false);
-    light(x, 3.9, STREET_Z + 0.4, 14, 11, "#9fd9bf");
+  // potted plants crowding the doorsteps, as on every side street
+  const pot = (x: number, z: number, s: number, rot: number) => {
+    add(new THREE.CylinderGeometry(0.16 * s, 0.12 * s, 0.3 * s, 7), lambert(["#6e4a36", "#3a3632", "#8a8a84"][Math.floor(rot * 3) % 3]), x, 0.15 * s, z, false);
+    const leaf = add(new THREE.IcosahedronGeometry(0.22 * s, 0), lambert(["#2f5a31", "#3c6e3b", "#4a6e34"][Math.floor(rot * 7) % 3]), x, 0.42 * s, z, false);
+    leaf.rotation.set(rot * 3, rot * 5, 0);
   };
-  streetLamp(-5.5);
-  streetLamp(8);
+  for (const [x, s] of [[-9.4, 1], [-8.9, 1.3], [-8.4, 0.8], [-3.0, 1.1], [-2.6, 0.8], [9.6, 1.2], [10.1, 0.9], [10.5, 1.4], [13.2, 1], [-15.1, 1.2]]) pot(x, FAR_Z - 0.35, s, (x * 0.37) % 1 + 0.5);
+  for (const [x, s] of [[4.6, 1.2], [5.1, 0.9], [5.55, 1.3]]) {
+    pot(x, ROOM.z1 + 0.45, s, (x * 0.61) % 1 + 0.5);
+    obstacles.push({ x0: x - 0.25, z0: ROOM.z1 + T, x1: x + 0.25, z1: ROOM.z1 + 0.75 });
+  }
 
-  // puddle glints on the road under the lights
+  // bicycles parked against the café front: a basket bike and a plain one
+  const bike = (x: number, z: number, color: string, basket: boolean) => {
+    const frame = lambert(color);
+    const wheel = new THREE.TorusGeometry(0.3, 0.02, 4, 12);
+    add(wheel, iron, x - 0.5, 0.31, z, false);
+    add(wheel.clone(), iron, x + 0.5, 0.31, z, false);
+    const tube = (x0: number, y0: number, x1: number, y1: number) => {
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const m = add(new THREE.BoxGeometry(len, 0.035, 0.035), frame, x + (x0 + x1) / 2, (y0 + y1) / 2, z, false);
+      m.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+    };
+    tube(-0.5, 0.31, -0.05, 0.36);
+    tube(-0.05, 0.36, 0.4, 0.75);
+    tube(-0.05, 0.36, -0.15, 0.75);
+    tube(-0.15, 0.68, 0.38, 0.68);
+    tube(0.4, 0.75, 0.5, 0.31);
+    add(new THREE.BoxGeometry(0.22, 0.05, 0.1), lambert("#1e1e22"), x - 0.17, 0.79, z, false);
+    add(new THREE.BoxGeometry(0.04, 0.04, 0.5), iron, x + 0.42, 0.86, z, false);
+    if (basket) add(new THREE.BoxGeometry(0.28, 0.2, 0.32), lambert("#5a5c60"), x + 0.62, 0.74, z, false);
+    obstacles.push({ x0: x - 0.85, z0: z - 0.25, x1: x + 0.85, z1: z + 0.25 });
+  };
+  bike(-3.4, ROOM.z1 + 0.45, "#6a8a7a", true);
+  bike(-5.3, ROOM.z1 + 0.4, "#2a2a30", false);
+
+  // ── the café's own row: neighbours either side, and floors above ──
+  const caféRow: [number, number, number, Shop, string, boolean, string?][] = [
+    // x0, width, floors, ground, wall, siding, sign
+    [-29, 5, 2, "door", "#6e6a62", true],
+    [-24, 4.2, 3, "shutter", "#7a7268", false, "#2e5a46"],
+    [-19.8, 5.4, 2, "shop", "#6a6a70", true, "#f2e2b0"],
+    [-14.4, 3.8, 3, "door", "#827a6c", false],
+    [-10.6, 3.98, 2, "izakaya", "#40342e", true],
+  ];
+  for (const [x0, w, floors, shop, wall, siding, sign] of caféRow) {
+    building(x0 + w / 2, ROOM.z1 + T, 6, { w, floors, seed: Math.round(x0 * 7 + 400), wall, shop, siding, sign }, "+z", "#3c3a44");
+  }
+  building(10.6, ROOM.z1 + T, 3.6, { w: 7.9, floors: 2, seed: 77, wall: "#6a6670", shop: "shop", siding: true, sign: "#e8ecef" }, "+z", "#3c3a44");
+  building(22.275, ROOM.z1 + T, 6, { w: 15.45, floors: 3, seed: 78, wall: "#7a7468", shop: "shutter", siding: false, sign: "#6a2e2a" }, "+z", "#3c3a44");
+  // the rest of the right neighbour reaches back to the garden fence
+  slab(7.9, 30, -4.3, ROOM.z1 + T - 3.6, 0, 7.6, lambert("#3c3a44"), false);
+  slab(ROOM.x1 + T + 0.01, 7.9, BAY.z1 + T + 0.03, ROOM.z1 + T - 0.01, 0, 6.2, lambert("#3c3a44"), false);
+  slab(ROOM.x1 + T + 0.01, 7.9, -4.3, BAY.z0 - T - 0.03, 0, 7.6, lambert("#3c3a44"), false);
+  // upstairs over the café and its kitchen
+  const upper = lambert("#4a4654");
+  slab(ROOM.x0 - T, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1 + T, ROOM.h + 0.01, 6.2, upper, false);
+  slab(ROOM.x0 - T, GARDEN.x0 - 0.12, GARDEN.z0, ROOM.z0 - T, ROOM.h + 0.01, 6.2, upper, false);
+
+  // the backs of buildings boxing in the garden: windows, pipes and AC units
+  const backH = building((GARDEN.x0 + 16) / 2, GARDEN.z0 - 0.15, 4, { w: 16 - GARDEN.x0, floors: 3, seed: 501, wall: "#5e5a62", shop: "none", siding: true, balcony: true }, "+z", "#3c3a44");
+  building(12.15, (GARDEN.z0 - 0.15 - 4.3) / 2, 4, { w: -4.3 - (GARDEN.z0 - 0.15), floors: 2, seed: 502, wall: "#6a645c", shop: "none", siding: false }, "-x", "#3c3a44");
+  building((7.9 + 12) / 2, -4.3, 4, { w: 4.1, floors: 2, seed: 503, wall: "#646068", shop: "none", siding: true }, "-z", "#3c3a44");
+  for (const [x, y] of [[5.2, 4.0], [9.8, 6.8], [13.4, 4.0]]) acUnit(x, y, GARDEN.z0 - 0.15, 1);
+  add(new THREE.CylinderGeometry(0.04, 0.04, backH, 5), metalGrey, 7.6, backH / 2, GARDEN.z0 - 0.1, false);
+
+  // ── utility poles, lamps and the tangle of wires ──
+  const wire: number[] = [];
+  const sag = (a: THREE.Vector3, b: THREE.Vector3, depth: number) => {
+    let prev = a.clone();
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10;
+      const p = new THREE.Vector3().lerpVectors(a, b, t);
+      p.y -= depth * 4 * t * (1 - t);
+      wire.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+      prev = p;
+    }
+  };
+  const concrete = lambert("#8a8884");
+  const POLE_H = 8.2;
+  const pole = (x: number, z: number, lamp: number) => {
+    add(new THREE.CylinderGeometry(0.12, 0.16, POLE_H, 7), concrete, x, POLE_H / 2, z, false);
+    add(new THREE.BoxGeometry(1.4, 0.1, 0.1), concrete, x, POLE_H - 0.6, z, false);
+    add(new THREE.BoxGeometry(0.06, 0.06, 0.06), lambert("#d8d6d0"), x - 0.6, POLE_H - 0.5, z, false);
+    add(new THREE.BoxGeometry(0.06, 0.06, 0.06), lambert("#d8d6d0"), x + 0.6, POLE_H - 0.5, z, false);
+    // yellow-and-black guard band at the foot
+    add(new THREE.CylinderGeometry(0.165, 0.165, 1.6, 7, 1, true), lambert("#c9a230"), x, 1.0, z, false);
+    if (lamp) {
+      // a small street lamp on a short arm reaching over the lane
+      add(new THREE.BoxGeometry(0.06, 0.06, 0.9), iron, x, 4.6, z + lamp * 0.45, false);
+      add(new THREE.BoxGeometry(0.22, 0.08, 0.36), iron, x, 4.55, z + lamp * 0.9, false);
+      add(new THREE.BoxGeometry(0.16, 0.02, 0.28), new THREE.MeshBasicMaterial({ color: "#e4f4ea" }), x, 4.5, z + lamp * 0.9, false);
+      light(x, 4.3, z + lamp * 1.0, 10, 9, "#b8e6cc");
+    }
+  };
+  const nearPoles = [-21, -8.5, 7.5, 21];
+  const farPoles = [-15, 1.0, 14];
+  nearPoles.forEach((x) => pole(x, STREET_Z - 0.25, Math.abs(x) < 10 ? 1 : 0));
+  farPoles.forEach((x) => pole(x, FAR_Z - 0.25, Math.abs(x) < 3 ? -1 : 0));
+  // transformer drum on one pole
+  add(new THREE.CylinderGeometry(0.28, 0.28, 0.8, 9), lambert("#9a9a96"), 7.5, 6.4, STREET_Z - 0.55, false);
+  const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  for (const [poles, z] of [[[-30, ...nearPoles, 30], STREET_Z - 0.25], [[-30, ...farPoles, 30], FAR_Z - 0.25]] as const) {
+    for (let i = 0; i < poles.length - 1; i++)
+      for (const [dy, dz, d] of [[-0.5, -0.6, 0.5], [-0.5, 0.6, 0.55], [-1.2, 0, 0.7], [-2.0, 0.1, 0.9]])
+        sag(V3(poles[i], POLE_H + dy, z + dz * 0.15), V3(poles[i + 1], POLE_H + dy, z + dz * 0.15), d);
+  }
+  // service drops across the lane and into the walls
+  for (const [ax, bx, by] of [[-8.5, -11, 5.6], [-8.5, -5, 6.0], [7.5, 5.5, 5.8], [7.5, 10, 5.4], [1.0, 3.5, 5.6], [1.0, -2, 6.2]] as const) {
+    const fromNear = nearPoles.includes(ax);
+    sag(V3(ax, POLE_H - 1.3, fromNear ? STREET_Z - 0.25 : FAR_Z - 0.25), V3(bx, by, fromNear ? FAR_Z : ROOM.z1 + T), 0.6);
+  }
+  const wireGeo = new THREE.BufferGeometry();
+  wireGeo.setAttribute("position", new THREE.Float32BufferAttribute(wire, 3));
+  group.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: "#14151a" })));
+
+  // puddle glints on the lane under the lights
   const glintTex = pixelTexture(16, 64, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 64);
     grad.addColorStop(0, "rgba(255,255,255,0)");
@@ -1055,11 +1349,13 @@ export function buildRoom(): Room {
   });
   const glint = (x: number, z: number, color: string, len: number) => {
     const m = new THREE.MeshBasicMaterial({ map: glintTex, color, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
-    add(new THREE.PlaneGeometry(0.7, len).rotateX(-Math.PI / 2), m, x, -0.125, z, false);
+    add(new THREE.PlaneGeometry(0.7, len).rotateX(-Math.PI / 2), m, x, -0.045, z, false);
   };
-  glint(-5.5, STREET_Z + 2.8, "#9fd9bf", 4.5);
-  glint(8, STREET_Z + 2.8, "#9fd9bf", 4.5);
-  glint(2.6, STREET_Z + 6.5, "#bcd4ff", 4);
+  glint(-8.5, STREET_Z + 1.6, "#9fd9bf", 2.6);
+  glint(7.5, STREET_Z + 1.6, "#9fd9bf", 2.6);
+  glint(1.0, STREET_Z + 2.6, "#9fd9bf", 2.4);
+  glint(3.5, STREET_Z + 2.6, "#bcd4ff", 2.2);
+  glint(-0.4, STREET_Z + 2.4, "#ff9a6a", 2.4);
 
   // fold every static mesh hung directly on the group into one per material:
   // hundreds of draw calls become a few dozen. animated parts live in their own
