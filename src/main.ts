@@ -2,6 +2,7 @@ import { createCafe, type Status } from "./cafe/cafe";
 import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
+import { Aura } from "./cafe/aura";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 
@@ -71,9 +72,22 @@ if (import.meta.env.DEV) Object.assign(window, { cafe });
 const youBtn = $<HTMLButtonElement>('[data-action="you"]');
 const wardrobe = $<HTMLElement>(".wardrobe");
 const narrow = matchMedia("(max-width: 560px)");
+// aura builds up while you're seated, by real time, so a throttled background
+// tab still counts. long gaps (a sleeping laptop) are capped.
+const aura = new Aura();
+let auraAt = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const minutes = Math.min(2, (now - auraAt) / 60000);
+  auraAt = now;
+  if (status?.phase === "seated") aura.earn(minutes);
+}, 5000);
+if (import.meta.env.DEV) Object.assign(window, { aura });
+
 const editor = createEditor(
   wardrobe,
   loadLook(),
+  aura,
   (look) => cafe?.setLook(look),
   () => setEditing(false),
 );

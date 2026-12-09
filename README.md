@@ -22,6 +22,7 @@ src/
     room.ts          the café and street: furniture, seats, lights, noren
     character.ts     the /drive character: hair styles, faces, outfits, accessories
     wardrobe.ts      colour palettes, shuffle, saving your look
+    aura.ts          aura balance, special prices, what you own (local for now)
     patron.ts        one person: walking, climbing on, seated idle
     nav.ts           walkability grid + a*
     batch.ts         merges static meshes to cut draw calls

@@ -11,6 +11,17 @@ export const OUTFITS = ["coat", "hoodie", "sweater", "haori"] as const;
 export const GLASSES = ["none", "round", "square"] as const;
 export const HATS = ["none", "beanie", "cap", "bucket"] as const;
 
+// special pieces, bought with aura. each takes a slot and replaces what's
+// normally worn there (a hat, glasses, a scarf, the outfit)
+export const SPECIALS = {
+  blindfold: { name: "blindfold", slot: "eyes" },
+  "hunting-hat": { name: "hunting hat", slot: "head" },
+  "high-collar": { name: "high collar", slot: "neck" },
+  suit: { name: "suit and tie", slot: "body" },
+  "cat-ears": { name: "cat ears", slot: "ears" },
+} as const;
+export type SpecialId = keyof typeof SPECIALS;
+
 export type HairStyle = (typeof HAIR_STYLES)[number];
 export type Face = (typeof FACES)[number];
 export type Outfit = (typeof OUTFITS)[number];
@@ -34,6 +45,7 @@ export type Appearance = {
   hat?: Hat;
   headphones?: boolean;
   scarf?: boolean;
+  specials?: SpecialId[];
 };
 
 export const DEFAULT_LOOK: Appearance = {
@@ -144,6 +156,21 @@ function faceTexture(look: Appearance) {
   return tex;
 }
 
+// the head is a sphere of this radius, squashed a little; the face texture is
+// 64 x 32 texels wrapped round it (three's sphere uv: u = phi / 2pi, v = 1 - theta / pi)
+const HEAD_R = 0.29;
+const HEAD_SCALE = new THREE.Vector3(1, 0.94, 0.96);
+// where texel (px, py) of the face lands on the head, in head space, lifted off the skin
+function onHead(px: number, py: number, lift = 0) {
+  const phi = (px / 64) * Math.PI * 2;
+  const theta = (py / 32) * Math.PI;
+  const r = HEAD_R + lift;
+  return new THREE.Vector3(-Math.cos(phi) * Math.sin(theta) * r, Math.cos(theta) * r, Math.sin(phi) * Math.sin(theta) * r).multiply(HEAD_SCALE);
+}
+// the painted eyes: left spans texels 10-13, right 19-22, on rows 17-19
+const EYE_L = { x: 12, y: 18.5 };
+const EYE_R = { x: 21, y: 18.5 };
+
 // where the head sits on the body; poses move it relative to this
 export const HEAD_Y = 0.8;
 
@@ -157,6 +184,7 @@ export type Figure = {
 
 export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   const look: Appearance = { ...DEFAULT_LOOK, bag: undefined, ...given };
+  const specials = new Set(look.specials ?? []);
   const accent = smooth(look.accent!);
   const coatShade = smooth(shade(look.coat, 0.72));
   const frameMat = smooth("#1c1d22");
@@ -203,7 +231,16 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   };
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-  if (look.outfit === "hoodie") {
+  if (specials.has("suit")) {
+    // shirt front in the V, lapels either side, a tie in the accent colour
+    const shirt = new THREE.BufferGeometry().setFromPoints([V(-0.062, 0.53, 0.088), V(0.062, 0.53, 0.088), V(0, 0.32, 0.158)]);
+    shirt.computeVertexNormals();
+    body.add(mesh(shirt, smooth("#e8e6e0", THREE.DoubleSide)));
+    for (const s of [-1, 1]) stick(V(0.07 * s, 0.535, 0.082), V(0.008 * s, 0.315, 0.162), 0.03, 0.012, coatShade);
+    stick(V(0, 0.515, 0.1), V(0, 0.33, 0.162), 0.026, 0.01, accent);
+    body.add(mesh(new THREE.BoxGeometry(0.03, 0.025, 0.02), accent, 0, 0.515, 0.1));
+    for (const y of [0.24, 0.3]) body.add(mesh(new THREE.SphereGeometry(0.01, 6, 4), coatShade, 0.025, y, 0.168));
+  } else if (look.outfit === "hoodie") {
     // hood bunched behind the neck, a front pocket, drawstrings
     const hood = mesh(new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), smooth(look.coat, THREE.DoubleSide), 0, 0.5, -0.09);
     hood.scale.set(1.15, 0.75, 0.85);
@@ -228,7 +265,17 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     for (const y of [0.25, 0.36]) body.add(mesh(new THREE.SphereGeometry(0.012, 6, 4), coatShade, 0, y, 0.165 - (y - 0.25) * 0.15));
   }
 
-  if (look.scarf) {
+  if (specials.has("high-collar")) {
+    // a tall stiff collar standing up over the mouth, a gold button at the throat
+    const collar = mesh(new THREE.CylinderGeometry(0.287, 0.15, 0.25, 22, 1, true), smooth("#1a1e2c", THREE.DoubleSide), 0, 0.565, 0);
+    collar.scale.z = 0.97;
+    body.add(collar);
+    body.add(mesh(new THREE.TorusGeometry(0.287, 0.01, 4, 22).rotateX(Math.PI / 2), smooth("#10131c"), 0, 0.69, 0));
+    stick(V(0, 0.45, 0.16), V(0, 0.685, 0.272), 0.008, 0.008, smooth("#0c0e14"));
+    const button = mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.01, 10).rotateX(Math.PI / 2), smooth("#c9a441"), 0, 0.5, 0.19);
+    button.rotation.x = -0.4;
+    body.add(button);
+  } else if (look.scarf) {
     body.add(mesh(new THREE.TorusGeometry(0.085, 0.045, 6, 14).rotateX(Math.PI / 2), accent, 0, 0.53, 0.005));
     const tail = mesh(new THREE.BoxGeometry(0.07, 0.2, 0.03), accent, 0.06, 0.43, 0.115);
     tail.rotation.set(-0.25, 0, 0.12);
@@ -237,20 +284,45 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
 
   const head = new THREE.Group();
   head.position.y = HEAD_Y;
-  const skull = mesh(new THREE.SphereGeometry(0.29, 28, 20), new THREE.MeshLambertMaterial({ map: faceTexture(look) }));
-  skull.scale.set(1, 0.94, 0.96);
+  const skull = mesh(new THREE.SphereGeometry(HEAD_R, 28, 20), new THREE.MeshLambertMaterial({ map: faceTexture(look) }));
+  skull.scale.copy(HEAD_SCALE);
   head.add(skull);
-  if (look.glasses && look.glasses !== "none") {
-    // lenses sit over the painted eyes: a little below the equator, ~0.13 m apart
-    const round = look.glasses === "round";
+  const headStick = (a: THREE.Vector3, b: THREE.Vector3, w: number, mat: THREE.Material) => {
+    const m = mesh(new THREE.BoxGeometry(w, a.distanceTo(b), w), mat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    head.add(m);
+  };
+  if (specials.has("blindfold")) {
+    // a black band wrapped over the eyes, tails knotted at the back
+    const theta = (EYE_L.y / 32) * Math.PI;
+    const ring = HEAD_R * Math.sin(theta) + 0.014;
+    const band = mesh(new THREE.CylinderGeometry(ring, ring + 0.004, 0.095, 28, 1, true), smooth("#141418", THREE.DoubleSide), 0, onHead(EYE_L.x, EYE_L.y).y + 0.004, 0);
+    band.scale.z = HEAD_SCALE.z;
+    head.add(band);
     for (const s of [-1, 1]) {
-      const rim = mesh(new THREE.TorusGeometry(0.052, 0.008, 4, round ? 14 : 4), frameMat, 0.125 * s, -0.045, 0.262);
-      if (!round) rim.rotation.z = Math.PI / 4;
-      rim.rotation.y = 0.32 * s;
-      head.add(rim);
-      head.add(mesh(new THREE.BoxGeometry(0.008, 0.008, 0.2), frameMat, 0.2 * s, -0.035, 0.15));
+      const tail = mesh(new THREE.BoxGeometry(0.035, 0.16, 0.01), smooth("#141418"), 0.025 * s, onHead(0, EYE_L.y).y - 0.07, -ring * HEAD_SCALE.z - 0.01);
+      tail.rotation.z = 0.2 * s;
+      head.add(tail);
     }
-    head.add(mesh(new THREE.BoxGeometry(0.06, 0.008, 0.008), frameMat, 0, -0.03, 0.285));
+  } else if (look.glasses && look.glasses !== "none") {
+    // each lens centred on its painted eye, turned to face out from the head there
+    const round = look.glasses === "round";
+    const lens = 0.05;
+    const centres = [EYE_L, EYE_R].map((e) => onHead(e.x, e.y, 0.03));
+    for (const c of centres) {
+      const rim = mesh(new THREE.TorusGeometry(lens, 0.008, 4, round ? 14 : 4), frameMat);
+      rim.position.copy(c);
+      rim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.clone().normalize());
+      if (!round) rim.rotateZ(Math.PI / 4);
+      head.add(rim);
+    }
+    const [l, r] = centres;
+    const across = r.clone().sub(l).normalize();
+    // bridge between the inner rims, arms from the outer rims back over the ears
+    headStick(l.clone().addScaledVector(across, lens), r.clone().addScaledVector(across, -lens), 0.009, frameMat);
+    headStick(l.clone().addScaledVector(across, -lens), onHead(2, 17.5, 0.015), 0.009, frameMat);
+    headStick(r.clone().addScaledVector(across, lens), onHead(30, 17.5, 0.015), 0.009, frameMat);
   }
   body.add(head);
 
@@ -354,7 +426,23 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   // buzz: just the cap and the painted hairline
 
   // hats and headphones ride on the hair, so they follow the head
-  if (look.hat === "beanie") {
+  if (specials.has("hunting-hat")) {
+    // a wide-brimmed hunter's hat: brim curling up at the sides, dipping front and back
+    const felt = smooth("#26221e", THREE.DoubleSide);
+    hair.add(mesh(new THREE.CylinderGeometry(0.2, 0.25, 0.22, 16), felt, 0, 0.32, -0.01));
+    hair.add(mesh(new THREE.CylinderGeometry(0.252, 0.252, 0.045, 16, 1, true), smooth("#4a3a2c", THREE.DoubleSide), 0, 0.235, -0.01));
+    const brimGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.02, 28, 1);
+    const bp = brimGeo.getAttribute("position");
+    for (let i = 0; i < bp.count; i++) {
+      const x = bp.getX(i) / 0.5;
+      const z = bp.getZ(i) / 0.5;
+      bp.setY(i, bp.getY(i) + 0.11 * x * x * Math.abs(x) - 0.04 * z * z);
+    }
+    brimGeo.computeVertexNormals();
+    const brim = mesh(brimGeo, felt, 0, 0.2, -0.01);
+    brim.rotation.x = 0.06;
+    hair.add(brim);
+  } else if (look.hat === "beanie") {
     // snug over the crown, rolled cuff above the brows
     const top = mesh(new THREE.SphereGeometry(0.305, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), accent, 0, 0.1, -0.01);
     top.scale.set(1, 0.92, 1);
@@ -370,6 +458,18 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     hair.add(mesh(new THREE.CylinderGeometry(0.23, 0.29, 0.17, 18), accent, 0, 0.27, -0.01));
     const brim = mesh(new THREE.CylinderGeometry(0.29, 0.37, 0.05, 18, 1, true), smooth(look.accent!, THREE.DoubleSide), 0, 0.17, -0.01);
     hair.add(brim);
+  }
+  if (specials.has("cat-ears")) {
+    const fur = smooth(look.hair);
+    const inner = smooth("#e3a3a8");
+    for (const s of [-1, 1]) {
+      const ear = mesh(new THREE.ConeGeometry(0.085, 0.17, 4), fur, 0.165 * s, 0.25, -0.02);
+      ear.rotation.set(0, Math.PI / 4, -0.38 * s);
+      hair.add(ear);
+      const pink = mesh(new THREE.ConeGeometry(0.05, 0.11, 4), inner, 0.16 * s, 0.24, 0.015);
+      pink.rotation.set(0, Math.PI / 4, -0.38 * s);
+      hair.add(pink);
+    }
   }
   if (look.headphones) {
     const band = look.hat === "none" ? 0.33 : 0.36;

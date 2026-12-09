@@ -1,4 +1,5 @@
-import { FACES, GLASSES, HAIR_STYLES, HATS, OUTFITS, type Appearance } from "./cafe/character";
+import { FACES, GLASSES, HAIR_STYLES, HATS, OUTFITS, SPECIALS, type Appearance, type SpecialId } from "./cafe/character";
+import { PRICES, RATE, type Aura } from "./cafe/aura";
 import { ACCENTS, BAG, CLOTHES, HAIRS, SKINS, saveLook, shuffleLook } from "./cafe/wardrobe";
 
 // the look panel: plain lowercase rows of words and swatches. every change
@@ -22,13 +23,20 @@ const ROWS: Row[] = [
   { kind: "toggles", label: "extras" },
 ];
 
-export function createEditor(panel: HTMLElement, initial: Appearance, onChange: (look: Appearance) => void, onClose: () => void) {
-  let look: Appearance = { ...initial };
+export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura, onChange: (look: Appearance) => void, onClose: () => void) {
+  // only wear specials you actually own
+  let look: Appearance = { ...initial, specials: (initial.specials ?? []).filter((id) => aura.owned.has(id)) };
 
   const head = document.createElement("div");
   head.className = "wardrobeHead";
-  head.innerHTML = `<span>your look</span><span><button type="button" data-act="shuffle">shuffle</button><button type="button" data-act="done">done</button></span>`;
+  head.innerHTML =
+    `<span class="wTabs"><button type="button" data-tab="look">your look</button><button type="button" data-tab="special">special</button></span>` +
+    `<span><button type="button" data-act="shuffle">shuffle</button><button type="button" data-act="done">done</button></span>`;
   panel.append(head);
+  const lookPane = document.createElement("div");
+  const specialPane = document.createElement("div");
+  specialPane.className = "wSpecial";
+  panel.append(lookPane, specialPane);
 
   const paints: (() => void)[] = [];
   for (const row of ROWS) {
@@ -40,7 +48,7 @@ export function createEditor(panel: HTMLElement, initial: Appearance, onChange: 
     const opts = document.createElement("div");
     opts.className = row.kind === "swatches" ? "wSwatches" : "wWords";
     el.append(label, opts);
-    panel.append(el);
+    lookPane.append(el);
 
     if (row.kind === "toggles") {
       const toggles: { name: string; on: () => boolean; flip: () => void }[] = [
@@ -77,6 +85,59 @@ export function createEditor(panel: HTMLElement, initial: Appearance, onChange: 
     }
   }
 
+  // ── special: pieces bought with aura ──
+  const balance = document.createElement("p");
+  balance.className = "wBalance";
+  specialPane.append(balance);
+  const worn = (id: SpecialId) => !!look.specials?.includes(id);
+  const wear = (id: SpecialId, on: boolean) => {
+    // one special per slot
+    const slot = SPECIALS[id].slot;
+    const rest = (look.specials ?? []).filter((x) => x !== id && SPECIALS[x].slot !== slot);
+    look.specials = on ? [...rest, id] : rest;
+  };
+  for (const id of Object.keys(SPECIALS) as SpecialId[]) {
+    const el = document.createElement("div");
+    el.className = "wItem";
+    const name = document.createElement("span");
+    name.textContent = SPECIALS[id].name;
+    const price = document.createElement("span");
+    price.className = "wPrice";
+    const act = document.createElement("button");
+    act.type = "button";
+    act.addEventListener("click", () => {
+      if (!aura.owned.has(id)) {
+        if (!aura.buy(id)) return;
+        wear(id, true);
+      } else wear(id, !worn(id));
+      commit();
+    });
+    el.append(name, price, act);
+    specialPane.append(el);
+    paints.push(() => {
+      const owned = aura.owned.has(id);
+      const afford = aura.balance >= PRICES[id];
+      price.textContent = owned ? "yours" : `${PRICES[id]} aura`;
+      act.textContent = !owned ? "buy" : worn(id) ? "take off" : "wear";
+      act.disabled = !owned && !afford;
+      act.setAttribute("aria-pressed", String(worn(id)));
+      el.dataset.state = owned ? (worn(id) ? "worn" : "owned") : afford ? "afford" : "short";
+    });
+  }
+  paints.push(() => {
+    balance.innerHTML = `<b>${Math.floor(aura.balance)}</b> aura <span>· earned while you sit, ${RATE} a minute</span>`;
+  });
+  aura.onChange(() => paint());
+
+  const tab = (t: "look" | "special") => {
+    lookPane.hidden = t !== "look";
+    specialPane.hidden = t !== "special";
+    (head.querySelector('[data-act="shuffle"]') as HTMLElement).hidden = t !== "look";
+    for (const b of head.querySelectorAll<HTMLElement>("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === t));
+  };
+  for (const b of head.querySelectorAll<HTMLElement>("[data-tab]")) b.addEventListener("click", () => tab(b.dataset.tab as "look" | "special"));
+  tab("look");
+
   const paint = () => paints.forEach((p) => p());
   const commit = () => {
     saveLook(look);
@@ -84,7 +145,8 @@ export function createEditor(panel: HTMLElement, initial: Appearance, onChange: 
     paint();
   };
   head.querySelector('[data-act="shuffle"]')!.addEventListener("click", () => {
-    look = shuffleLook();
+    // a new everyday look; specials you're wearing stay on
+    look = { ...shuffleLook(), specials: look.specials };
     commit();
   });
   head.querySelector('[data-act="done"]')!.addEventListener("click", onClose);

@@ -27,6 +27,8 @@
 - [x] faces: calm, smile, sleepy, bright; six skin tones
 - [x] clothing modules: coat, hoodie, sweater, haori, in a main colour with an accent colour for trims
 - [x] accessories: round or square glasses; beanie, cap or bucket hat; headphones, scarf, bag
+- [x] special tab: pieces bought with aura — blindfold, hunting hat, high collar, suit and tie, cat ears. each takes a slot and replaces the everyday piece there
+- [x] aura stand-in: 1 a minute while seated, kept in the browser until phase 4 moves it to the server
 - [x] shuffle for a random wearable look
 - [x] your look is kept in the browser between visits
 - [ ] later: more styles and pieces as the cosmetics shop arrives (phase 4)
@@ -41,7 +43,7 @@
 
 ## phase 4 — accounts and aura
 - discord sign-in, persistent profiles
-- server-authoritative aura from heartbeat sessions, one earning session per account
+- server-authoritative aura from heartbeat sessions, one earning session per account (replaces the local stand-in; prices and owned specials move server-side)
 - cosmetics shop and inventory
 - private, invite-only instances; discord invites and rich presence
 
