@@ -15,16 +15,25 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.B
   const cur: View = { yaw: want.yaw, pitch: want.pitch, dist: want.dist, focus: want.focus.clone() };
 
   const dir = new THREE.Vector3();
-  // how far along dir from the focus before leaving this box
-  const reach = (box: THREE.Box3, limit: number) => {
+  // how far along d from p before leaving this box
+  const reach = (box: THREE.Box3, limit: number, p = cur.focus, d = dir) => {
     let t = limit;
     for (const axis of ["x", "y", "z"] as const) {
-      const d = dir[axis];
-      if (Math.abs(d) < 1e-5) continue;
-      const lim = d > 0 ? box.max[axis] : box.min[axis];
-      const s = (lim - cur.focus[axis]) / d;
+      const v = d[axis];
+      if (Math.abs(v) < 1e-5) continue;
+      const lim = v > 0 ? box.max[axis] : box.min[axis];
+      const s = (lim - p[axis]) / v;
       if (s >= 0) t = Math.min(t, s);
     }
+    return t;
+  };
+  const along = (yaw: number, pitch: number, out = new THREE.Vector3()) =>
+    out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  // how far the camera could stand from focus in this direction, walls allowing
+  const room = (focus: THREE.Vector3, yaw: number, pitch: number, limit = MAX_DIST) => {
+    const d = along(yaw, pitch);
+    let t = 0;
+    for (const box of spaces) if (box.containsPoint(focus)) t = Math.max(t, reach(box, limit, focus, d));
     return t;
   };
 
@@ -53,7 +62,7 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.B
     cur.dist += (want.dist - cur.dist) * k;
     cur.focus.lerp(want.focus, 1 - Math.exp(-dt * 3));
 
-    dir.set(Math.sin(cur.yaw) * Math.cos(cur.pitch), Math.sin(cur.pitch), Math.cos(cur.yaw) * Math.cos(cur.pitch));
+    along(cur.yaw, cur.pitch, dir);
     let t = 0;
     for (const box of spaces) if (box.containsPoint(cur.focus)) t = Math.max(t, reach(box, cur.dist));
     if (t === 0) t = reach(spaces[0], cur.dist);
@@ -61,5 +70,5 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.B
     camera.lookAt(cur.focus);
   };
 
-  return { orbit, zoom, frame, update, get view() { return want; } };
+  return { orbit, zoom, frame, update, room, get view() { return want; } };
 }

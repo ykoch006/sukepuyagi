@@ -1,5 +1,7 @@
 import { createCafe, type Status } from "./cafe/cafe";
 import { Ambience, type Channel } from "./cafe/audio";
+import { createEditor } from "./editor";
+import { loadLook } from "./cafe/wardrobe";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 
@@ -12,6 +14,7 @@ const where = $<HTMLElement>(".where");
 const viewBtn = $<HTMLButtonElement>('[data-action="view"]');
 const soundBtn = $<HTMLButtonElement>('[data-action="sound"]');
 const mixer = $<HTMLElement>(".mixer");
+const box = $<HTMLElement>(".box");
 const masterBtn = $<HTMLButtonElement>('[data-action="master"]');
 
 const sound = new Ambience();
@@ -50,12 +53,43 @@ try {
       prompt.textContent = text ?? "";
     },
     (seconds, dir) => sound.passBy(seconds, dir),
+    (r) => {
+      box.hidden = !r;
+      if (!r) return;
+      box.style.transform = `translate(${Math.round(r.left)}px, ${Math.round(r.top)}px)`;
+      box.style.width = `${Math.round(r.width)}px`;
+      box.style.height = `${Math.round(r.height)}px`;
+    },
   );
 } catch {
   $<HTMLElement>(".failed").hidden = false;
 }
 
 if (import.meta.env.DEV) Object.assign(window, { cafe });
+
+// ── your look ──
+const youBtn = $<HTMLButtonElement>('[data-action="you"]');
+const wardrobe = $<HTMLElement>(".wardrobe");
+const narrow = matchMedia("(max-width: 560px)");
+const editor = createEditor(
+  wardrobe,
+  loadLook(),
+  (look) => cafe?.setLook(look),
+  () => setEditing(false),
+);
+const setEditing = (on: boolean) => {
+  editor.open(on);
+  youBtn.setAttribute("aria-expanded", String(on));
+  if (on) {
+    mixer.dataset.open = "false";
+    soundBtn.setAttribute("aria-expanded", "false");
+  }
+  cafe?.editLook(on ? (narrow.matches ? "bottom" : "side") : null);
+};
+youBtn.addEventListener("click", () => setEditing(wardrobe.dataset.open !== "true"));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);
+});
 
 viewBtn.addEventListener("click", () => cafe?.setView(cafe.view === "seat" ? "room" : "seat"));
 
@@ -67,6 +101,7 @@ window.addEventListener("keydown", wake);
 
 soundBtn.addEventListener("click", () => {
   const open = mixer.dataset.open !== "true";
+  if (open && wardrobe.dataset.open === "true") setEditing(false);
   mixer.dataset.open = String(open);
   soundBtn.setAttribute("aria-expanded", String(open));
 });
@@ -100,5 +135,5 @@ paintMixer();
 
 // hand focus back after a hud click so the canvas keeps the keyboard
 document.addEventListener("click", (e) => {
-  if ((e.target as HTMLElement).closest(".tools, .mixer")) setTimeout(() => (document.activeElement as HTMLElement | null)?.blur?.(), 0);
+  if ((e.target as HTMLElement).closest(".tools, .mixer, .wardrobe")) setTimeout(() => (document.activeElement as HTMLElement | null)?.blur?.(), 0);
 });

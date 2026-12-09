@@ -16,10 +16,12 @@ Click a free seat to sit. Drag to look around and scroll to zoom. The sound cont
 src/
   main.ts            hud wiring: status line, view toggle, sound mixer
   style.css          the lowercase hud
+  editor.ts          the look panel
   cafe/
     cafe.ts          scene assembly, input, seat picking, main loop
     room.ts          the café and street: furniture, seats, lights, noren
-    character.ts     the /drive character, parameterised by appearance
+    character.ts     the /drive character: hair styles, faces, outfits, accessories
+    wardrobe.ts      colour palettes, shuffle, saving your look
     patron.ts        one person: walking, climbing on, seated idle
     nav.ts           walkability grid + a*
     batch.ts         merges static meshes to cut draw calls

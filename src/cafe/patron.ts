@@ -11,7 +11,7 @@ const CLIMB = 0.4;
 // one person in the café: walks a path of waypoints, climbs onto a seat, then
 // works there with small idle motions. no input of its own; the café drives it.
 export class Patron {
-  readonly figure: Figure;
+  figure: Figure;
   x = 0;
   z = 0;
   y = 0;
@@ -37,6 +37,24 @@ export class Patron {
     this.figure = buildFigure(look);
     this.seed = seed;
     this.rng = Math.floor(seed * 7919) % 233280;
+  }
+
+  // swap in a newly built figure, keeping where and how they are
+  setLook(look: Appearance) {
+    const old = this.figure;
+    const next = buildFigure(look);
+    next.root.scale.copy(old.root.scale);
+    old.root.parent?.add(next.root);
+    old.root.removeFromParent();
+    old.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat()) {
+        (m as THREE.MeshLambertMaterial).map?.dispose();
+        m.dispose();
+      }
+    });
+    this.figure = next;
   }
 
   place(x: number, z: number, yaw: number) {

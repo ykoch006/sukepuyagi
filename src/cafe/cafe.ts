@@ -6,6 +6,7 @@ import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
 import { Patron } from "./patron";
 import type { Appearance } from "./character";
+import { loadLook } from "./wardrobe";
 
 export type ViewMode = "room" | "seat";
 export type Status = {
@@ -21,7 +22,6 @@ const FPS_FOCUSED = Infinity;
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
 
-const YOU: Appearance = { skin: "#ecd2be", hair: "#0c0c11", coat: "#1c2130", bag: "#2a2c33" };
 // placeholder regulars until other people can be here; they show what a taken seat looks like
 const REGULARS: { look: Appearance; seat: [string, number] }[] = [
   { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: ["table by the counter", 1] },
@@ -35,6 +35,8 @@ export function createCafe(
   onStatus: (s: Status) => void,
   onHover: (text: string | null) => void,
   onCarPass: (seconds: number, dir: number) => void = () => {},
+  // while editing your look: where you are on screen, in css pixels, for the box round you
+  onBox: (box: { left: number; top: number; width: number; height: number } | null) => void = () => {},
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
   renderer.setPixelRatio(1);
@@ -60,7 +62,7 @@ export function createCafe(
   const patrons: Patron[] = [];
   const laptops = new Map<Patron, THREE.Group>();
 
-  const you = new Patron(YOU, 3.1);
+  const you = new Patron(loadLook(), 3.1);
   you.place(room.entrance.x, room.entrance.y, Math.PI);
   scene.add(you.figure.root);
   patrons.push(you);
@@ -143,7 +145,7 @@ export function createCafe(
     taken.set(seat.id, you);
     setLaptop(you, null, false);
     you.goTo(seat, nav.find(you.standPoint, seat.stand));
-    if (view === "seat") frameSeat(seat);
+    if (view === "seat" && !editing) frameSeat(seat);
   };
 
   const frameSeat = (seat: Seat) =>
@@ -154,6 +156,55 @@ export function createCafe(
       dist: 2.4,
     });
   const frameRoom = () => rig.frame({ focus: new THREE.Vector3(0, 0.9, 0.2), yaw: Math.PI * 0.3, pitch: 0.5, dist: 8.5 });
+
+  // ── editing your look: face you, keep you framed, draw a box round you ──
+  let editing: "side" | "bottom" | null = null;
+  const editFocus = () => {
+    const f = new THREE.Vector3(you.x, you.y + 0.62, you.z);
+    // nudge the framing so you sit clear of the panel
+    if (editing === "side") {
+      const yaw = rig.view.yaw;
+      f.x += Math.cos(yaw) * 0.38;
+      f.z -= Math.sin(yaw) * 0.38;
+    } else if (editing === "bottom") f.y -= 0.42;
+    return f;
+  };
+  const editLook = (layout: "side" | "bottom" | null) => {
+    const was = editing;
+    editing = layout;
+    if (!layout) {
+      onBox(null);
+      setView(view);
+      return;
+    }
+    if (was) return;
+    // face them, from whichever nearby angle has room to stand back
+    const focus = new THREE.Vector3(you.x, you.y + 0.62, you.z);
+    let best = { yaw: you.yaw + 0.35, room: 0 };
+    for (const d of [0.35, -0.35, 0.8, -0.8, 1.3, -1.3, 1.8, -1.8]) {
+      const r = rig.room(focus, you.yaw + d, 0.12, 2.2);
+      if (r > best.room + 0.05) best = { yaw: you.yaw + d, room: r };
+      if (r >= 2.2) break;
+    }
+    rig.frame({ yaw: best.yaw, pitch: 0.12, dist: 2.2 });
+    rig.frame({ focus: editFocus() });
+  };
+  const corner = new THREE.Vector3();
+  const placeBox = () => {
+    const r = canvas.getBoundingClientRect();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const cx of [-0.36, 0.36])
+      for (const cy of [-0.02, 1.22])
+        for (const cz of [-0.36, 0.36]) {
+          corner.set(cx, cy, cz).applyMatrix4(you.figure.root.matrixWorld).project(camera);
+          if (corner.z > 1) return onBox(null);
+          x0 = Math.min(x0, corner.x);
+          x1 = Math.max(x1, corner.x);
+          y0 = Math.min(y0, corner.y);
+          y1 = Math.max(y1, corner.y);
+        }
+    onBox({ left: r.left + ((x0 + 1) / 2) * r.width, top: r.top + ((1 - y1) / 2) * r.height, width: ((x1 - x0) / 2) * r.width, height: ((y1 - y0) / 2) * r.height });
+  };
 
   const setView = (v: ViewMode) => {
     view = v;
@@ -301,7 +352,7 @@ export function createCafe(
     const seated = you.state === "seated";
     if (seated && !wasSeated && you.seat) {
       setLaptop(you, you.seat, true);
-      if (view === "room") setView("seat");
+      if (view === "room" && !editing) setView("seat");
     }
     wasSeated = seated;
 
@@ -316,13 +367,19 @@ export function createCafe(
       renderer.shadowMap.needsUpdate = true;
       shadowAge = 0;
     }
+    if (editing) rig.frame({ focus: editFocus() });
     look.render(camera, clock);
+    if (editing) placeBox();
   };
   raf = requestAnimationFrame(frame);
   status();
 
   return {
     setView,
+    editLook,
+    setLook: (look: Appearance) => {
+      you.setLook(look);
+    },
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
     debug: { you, room, nav, rig, renderer },
     get view() {

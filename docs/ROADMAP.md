@@ -21,10 +21,15 @@
 - [x] smooth at display refresh when focused (merged static meshes, lazy shadows); 8 fps in the background
 - [x] checked on phone portrait and desktop; seat poses checked on every seat type
 
-## phase 2 — your character
-- appearance editor: hair styles as separate lock sets, hair/skin/face presets, coat and clothing modules
-- accessory slots (glasses, hats, headphones, scarves)
-- local persistence of the appearance
+## phase 2 — your character (done)
+- [x] in-café look panel ("you"): the camera turns to face you and a box follows you while you change
+- [x] hair styles as separate lock sets: wolf, bob, long, bun, buzz; ten hair colours
+- [x] faces: calm, smile, sleepy, bright; six skin tones
+- [x] clothing modules: coat, hoodie, sweater, haori, in a main colour with an accent colour for trims
+- [x] accessories: round or square glasses; beanie, cap or bucket hat; headphones, scarf, bag
+- [x] shuffle for a random wearable look
+- [x] your look is kept in the browser between visits
+- [ ] later: more styles and pieces as the cosmetics shop arrives (phase 4)
 
 ## phase 3 — other people
 - realtime server (websocket rooms), public instances
