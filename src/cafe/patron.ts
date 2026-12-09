@@ -32,6 +32,8 @@ export class Patron {
   private seed: number;
   private rng: number;
   private afterRise: (() => void) | null = null;
+  // called on reaching the end of a walk that has no seat at the end
+  private arrive: (() => void) | null = null;
 
   constructor(look: Appearance, seed = Math.random() * 1000) {
     this.figure = buildFigure(look);
@@ -45,16 +47,13 @@ export class Patron {
     const next = buildFigure(look);
     next.root.scale.copy(old.root.scale);
     old.root.parent?.add(next.root);
-    old.root.removeFromParent();
-    old.root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
-      for (const m of [o.material].flat()) {
-        (m as THREE.MeshLambertMaterial).map?.dispose();
-        m.dispose();
-      }
-    });
+    disposeFigure(old);
     this.figure = next;
+  }
+
+  // take the figure out of the scene and free it
+  dispose() {
+    disposeFigure(this.figure);
   }
 
   place(x: number, z: number, yaw: number) {
@@ -69,9 +68,24 @@ export class Patron {
   goTo(seat: Seat, route: THREE.Vector2[]) {
     const start = () => {
       this.seat = seat;
+      this.arrive = null;
       this.path = route.slice();
       this.state = "walk";
     };
+    this.getUp(start);
+  }
+
+  // walk somewhere that isn't a seat (standing up first if need be), then call done
+  walkTo(route: THREE.Vector2[], done: () => void = () => {}) {
+    this.getUp(() => {
+      this.seat = null;
+      this.arrive = done;
+      this.path = route.slice();
+      this.state = "walk";
+    });
+  }
+
+  private getUp(start: () => void) {
     if (this.state === "seated" || this.state === "climb") {
       this.afterRise = start;
       this.from.set(this.x, this.y, this.z);
@@ -131,7 +145,12 @@ export class Patron {
         this.fromYaw = this.yaw;
         this.t = 0;
         this.state = "climb";
-      } else this.state = "idle";
+      } else {
+        this.state = "idle";
+        const done = this.arrive;
+        this.arrive = null;
+        done?.();
+      }
       return;
     }
     const dx = target.x - this.x;
@@ -246,6 +265,18 @@ export class Patron {
     this.rng = (this.rng * 9301 + 49297) % 233280;
     return this.rng / 233280;
   }
+}
+
+function disposeFigure(f: Figure) {
+  f.root.removeFromParent();
+  f.root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    for (const m of [o.material].flat()) {
+      (m as THREE.MeshLambertMaterial).map?.dispose();
+      m.dispose();
+    }
+  });
 }
 
 function lerpAngle(a: number, b: number, k: number) {

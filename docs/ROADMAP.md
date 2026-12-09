@@ -34,8 +34,13 @@
 - [ ] later: more styles and pieces as the cosmetics shop arrives (phase 4)
 
 ## phase 3 — other people
-- realtime server (websocket rooms), public instances
-- presence: seats taken by real people, walking replicated
+- [x] realtime server: node + ws, one public room (cap 40), serves the built site too
+- [x] presence: real people walk in the door, to their seat and out again; looks update live
+- [x] seats held by the server: you only walk once it says yes; a double grab gets "someone just took that seat"
+- [x] only seat choices and looks go over the wire; every browser routes the walks itself on the same grid
+- [x] reconnects with backoff and keeps your seat; works alone when the server is down
+- [x] guards: looks checked field by field, 2 kb messages, rate limit, 4 connections per address
+- public instances (more than one room, overflow into the next)
 - extra chairs at a table, ghost overflow
 - speech bubbles, collapsible history, table chat
 - availability status; block, mute and report

@@ -3,6 +3,7 @@ import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
 import { Aura } from "./cafe/aura";
+import { createNet, serverUrl } from "./net";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 
@@ -84,11 +85,60 @@ setInterval(() => {
 }, 5000);
 if (import.meta.env.DEV) Object.assign(window, { aura });
 
+// ── other people ──
+// the server holds the room; until it answers (or if there isn't one) you're
+// on your own in the café and can sit anywhere
+const home = $<HTMLElement>(".home");
+let lookNow = loadLook();
+const showCount = () => {
+  const n = net.online ? (cafe?.peerCount ?? 0) : null;
+  home.textContent = n === null ? "sukepuyagi" : n === 0 ? "sukepuyagi · just you" : `sukepuyagi · ${n + 1} here`;
+};
+const net = createNet(serverUrl(), () => lookNow, {
+  welcome: (_id, peers) => {
+    cafe?.setPeers(peers);
+    cafe?.setAsk((seat) => net.seat(seat));
+    // keep the seat you took while on your own, if nobody else has it
+    const mine = cafe?.yourSeat ?? null;
+    if (mine !== null) net.seat(mine);
+    showCount();
+  },
+  join: (p) => {
+    cafe?.addPeer(p.id, p.look);
+    showCount();
+  },
+  leave: (id) => {
+    cafe?.removePeer(id);
+    showCount();
+  },
+  look: (id, look) => cafe?.peerLook(id, look),
+  seat: (id, seat) => {
+    if (id === net.id) {
+      if (seat !== null) cafe?.confirmSeat(seat);
+    } else cafe?.peerSeat(id, seat);
+  },
+  deny: () => {
+    prompt.hidden = false;
+    prompt.textContent = "someone just took that seat";
+  },
+  offline: () => {
+    cafe?.clearPeers();
+    cafe?.setAsk(null);
+    showCount();
+  },
+  full: () => {},
+});
+if (import.meta.env.DEV) Object.assign(window, { net });
+
 const editor = createEditor(
   wardrobe,
   loadLook(),
   aura,
-  (look) => cafe?.setLook(look),
+  (look) => {
+    lookNow = look;
+    cafe?.setLook(look);
+    net.look(look);
+  },
   () => setEditing(false),
 );
 const setEditing = (on: boolean) => {

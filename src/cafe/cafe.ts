@@ -117,6 +117,71 @@ export function createCafe(
     laptops.set(p, g);
   }
 
+  // ── other people, as the server reports them ──
+  const peers = new Map<number, Patron>();
+  const door = () => new THREE.Vector2(room.entrance.x, room.entrance.y);
+  const seatById = (id: number | null) => (id === null ? null : (room.seats[id] ?? null));
+  const freeSeatOf = (p: Patron) => {
+    for (const [id, who] of taken) if (who === p) taken.delete(id);
+  };
+  const dropPeer = (p: Patron) => {
+    setLaptop(p, null, false);
+    p.dispose();
+    const i = patrons.indexOf(p);
+    if (i >= 0) patrons.splice(i, 1);
+  };
+  // arriving: in through the door and over to their seat. already here: just there.
+  const addPeer = (id: number, look: Appearance, seatId: number | null, arriving: boolean) => {
+    removePeer(id, false);
+    const p = new Patron(look, id * 31.7);
+    const seat = seatById(seatId);
+    // a seat you or a regular hold locally can't be shared; they stand by the door instead
+    const free = seat && !taken.has(seat.id) ? seat : null;
+    if (free && !arriving) {
+      p.place(free.stand.x, free.stand.y, free.yaw);
+      p.goTo(free, []);
+    } else {
+      // stand a little apart from anyone else at the door
+      const k = peers.size;
+      p.place(room.entrance.x + ((k % 3) - 1) * 0.35, room.entrance.y - 0.3 - Math.floor(k / 3) * 0.35, Math.PI);
+      if (free) p.goTo(free, nav.find(p.standPoint, free.stand));
+    }
+    if (free) taken.set(free.id, p);
+    scene.add(p.figure.root);
+    patrons.push(p);
+    peers.set(id, p);
+  };
+  // leaving: they walk out of the door, unless it's all at once (lost connection)
+  const removePeer = (id: number, walkOut = true) => {
+    const p = peers.get(id);
+    if (!p) return;
+    peers.delete(id);
+    freeSeatOf(p);
+    setLaptop(p, null, false);
+    if (!walkOut) return dropPeer(p);
+    // dropped after this frame's update loop, which is iterating the patron list
+    p.walkTo(nav.find(p.standPoint, door()), () => queueMicrotask(() => dropPeer(p)));
+  };
+  const peerSeat = (id: number, seatId: number | null) => {
+    const p = peers.get(id);
+    if (!p) return;
+    freeSeatOf(p);
+    setLaptop(p, null, false);
+    const seat = seatById(seatId);
+    if (seat && !taken.has(seat.id)) {
+      taken.set(seat.id, p);
+      p.goTo(seat, nav.find(p.standPoint, seat.stand));
+    } else p.walkTo([]);
+  };
+  // you held a seat while offline that someone else had: you get up
+  const standUp = () => {
+    if (!you.seat) return;
+    taken.delete(you.seat.id);
+    setLaptop(you, null, false);
+    you.walkTo([]);
+    wasSeated = false;
+  };
+
   // marker over the seat under the pointer
   const marker = new THREE.Mesh(
     new THREE.ConeGeometry(0.07, 0.14, 4).rotateX(Math.PI),
@@ -128,6 +193,7 @@ export function createCafe(
 
   // ── state ──
   let view: ViewMode = "room";
+  let wasSeated = false;
   let lastStatus = "";
   const status = () => {
     const phase: Status["phase"] = you.state === "seated" ? "seated" : you.seat ? "walking" : "arriving";
@@ -138,9 +204,19 @@ export function createCafe(
     onStatus(s);
   };
 
+  // when connected, a seat is asked for and you only walk once the server says
+  // it's yours; offline, you just go
+  let ask: ((seat: number) => void) | null = null;
   const sitAt = (seat: Seat) => {
     if (taken.has(seat.id) && taken.get(seat.id) !== you) return;
     if (you.seat === seat) return;
+    if (ask) ask(seat.id);
+    else goSit(seat);
+  };
+  const goSit = (seat: Seat) => {
+    if (you.seat === seat) return;
+    const holder = taken.get(seat.id);
+    if (holder && holder !== you) return;
     if (you.seat) taken.delete(you.seat.id);
     taken.set(seat.id, you);
     setLaptop(you, null, false);
@@ -329,7 +405,6 @@ export function createCafe(
   let last = performance.now();
   let pending = 0;
   let clock = 0;
-  let wasSeated = false;
   let shadowAge = Infinity;
   renderer.shadowMap.autoUpdate = false;
   const frame = (now: number) => {
@@ -355,6 +430,12 @@ export function createCafe(
       if (view === "room" && !editing) setView("seat");
     }
     wasSeated = seated;
+    // other people get a laptop once they've sat down
+    for (const p of peers.values()) {
+      const has = laptops.has(p);
+      if (p.state === "seated" && !has && p.seat) setLaptop(p, p.seat, false);
+      else if (p.state !== "seated" && has) setLaptop(p, null, false);
+    }
 
     for (const r of rains) r.update(Math.min(dt, 0.1));
     rig.update(Math.min(dt, 0.25));
@@ -381,7 +462,34 @@ export function createCafe(
       you.setLook(look);
     },
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
-    debug: { you, room, nav, rig, renderer },
+    // ── the network's view of the room ──
+    // pass a function to ask the server for seats; null to go back to sitting freely
+    setAsk: (fn: ((seat: number) => void) | null) => (ask = fn),
+    // the server confirmed your seat
+    confirmSeat: (id: number) => {
+      const seat = seatById(id);
+      if (seat) goSit(seat);
+    },
+    get yourSeat() {
+      return you.seat?.id ?? null;
+    },
+    // replace everyone with the server's list; if one of them has your seat, you get up
+    setPeers: (list: { id: number; look: Appearance; seat: number | null }[]) => {
+      for (const id of [...peers.keys()]) removePeer(id, false);
+      if (you.seat && list.some((p) => p.seat === you.seat!.id)) standUp();
+      for (const p of list) addPeer(p.id, p.look, p.seat, false);
+    },
+    addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
+    removePeer: (id: number) => removePeer(id),
+    peerLook: (id: number, look: Appearance) => peers.get(id)?.setLook(look),
+    peerSeat,
+    clearPeers: () => {
+      for (const id of [...peers.keys()]) removePeer(id, false);
+    },
+    get peerCount() {
+      return peers.size;
+    },
+    debug: { you, room, nav, rig, renderer, peers },
     get view() {
       return view;
     },
