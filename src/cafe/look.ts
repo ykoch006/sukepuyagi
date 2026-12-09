@@ -43,7 +43,7 @@ void main() {
   vec2 px = vUv * uRes;
   col += (hash(px + fract(uTime * 7.0) * 61.0) - 0.5) * uGrain;
   float v = smoothstep(1.25, 0.45, length((vUv - 0.5) * vec2(1.25, 1.0)));
-  col *= mix(0.66, 1.0, v);
+  col *= mix(0.74, 1.0, v);
   col = floor(col * 31.0 + bayer(px)) / 31.0;
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -52,11 +52,11 @@ export function createLook(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
-  scene.background = new THREE.Color("#07090f");
-  scene.fog = new THREE.Fog("#07090f", 14, 42);
+  scene.background = new THREE.Color("#2a2c48");
+  scene.fog = new THREE.Fog("#6a5f7e", 16, 55);
 
-  // cool spill from the night outside, warm bounce off the wooden floor
-  scene.add(new THREE.HemisphereLight("#3b4766", "#3a2414", 0.9));
+  // blue dusk spill through the windows, warm bounce off the plaster
+  scene.add(new THREE.HemisphereLight("#7d84b0", "#6b5a48", 1.0));
 
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const post = new THREE.ShaderMaterial({
@@ -67,7 +67,7 @@ export function createLook(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
       uRes: { value: new THREE.Vector2(1, 1) },
       uTime: { value: 0 },
       uGrain: { value: 0.06 },
-      uGrade: { value: new THREE.Vector3(1.06, 0.98, 0.9) },
+      uGrade: { value: new THREE.Vector3(1.02, 1.0, 0.96) },
     },
     depthTest: false,
     depthWrite: false,

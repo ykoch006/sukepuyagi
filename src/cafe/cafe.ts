@@ -22,10 +22,10 @@ const CLICK_SLOP = 6;
 
 const YOU: Appearance = { skin: "#ecd2be", hair: "#0c0c11", coat: "#1c2130", bag: "#2a2c33" };
 // placeholder regulars until other people can be here; they show what a taken seat looks like
-const REGULARS: { look: Appearance; seat: number }[] = [
-  { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: 1 },
-  { look: { skin: "#f0d8c4", hair: "#c9c2b8", coat: "#2f4a3a", bag: "#6b5a40" }, seat: 21 },
-  { look: { skin: "#a8765a", hair: "#151515", coat: "#3a4660" }, seat: 26 },
+const REGULARS: { look: Appearance; seat: [string, number] }[] = [
+  { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: ["table by the counter", 1] },
+  { look: { skin: "#f0d8c4", hair: "#c9c2b8", coat: "#2f4a3a", bag: "#6b5a40" }, seat: ["counter", 1] },
+  { look: { skin: "#a8765a", hair: "#151515", coat: "#3a4660" }, seat: ["tatami room", 2] },
 ];
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
@@ -55,8 +55,8 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   patrons.push(you);
 
   for (const r of REGULARS) {
-    const seat = room.seats[r.seat];
-    const p = new Patron(r.look, r.seat * 13.7);
+    const seat = room.seats.filter((s) => s.label === r.seat[0])[r.seat[1]];
+    const p = new Patron(r.look, seat.id * 13.7);
     p.place(seat.stand.x, seat.stand.y, seat.yaw);
     p.goTo(seat, []);
     scene.add(p.figure.root);

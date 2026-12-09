@@ -31,12 +31,12 @@ export type Room = {
   update: (time: number, eye: THREE.Vector3) => void;
 };
 
-const WOOD = "#5a3a22";
-const WOOD_DARK = "#3a2414";
-const WOOD_LIGHT = "#8a5f3a";
-const PLASTER = "#c9b89a";
-const IRON = "#22252b";
-const LAMP = "#ffb468";
+// pale oak furniture, cream plaster, grey tile, black steel window frames
+const WOOD = "#a89276";
+const WOOD_LIGHT = "#c4b294";
+const PLASTER = "#e2d9c6";
+const IRON = "#1e2024";
+const LAMP = "#ffd6a0";
 
 function lambert(color: string, extra: THREE.MeshLambertMaterialParameters = {}) {
   return new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra });
@@ -88,81 +88,77 @@ export function buildRoom(): Room {
     add(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, shadows);
 
   const wood = lambert(WOOD);
-  const woodDark = lambert(WOOD_DARK);
   const woodLight = lambert(WOOD_LIGHT);
   const iron = lambert(IRON);
 
   // ── floor, walls, ceiling ──
-  const planks = pixelTexture(
+  // large grey tiles, four to a texture, each a little different
+  const tiles = pixelTexture(
     64,
     64,
     (g) => {
       const r = rng(3);
-      for (let i = 0; i < 8; i++) {
-        const base = 70 + r() * 22;
-        g.fillStyle = `rgb(${base + 26},${base - 4},${base - 34})`;
-        g.fillRect(i * 8, 0, 8, 64);
-        g.fillStyle = "rgba(20,10,4,0.55)";
-        g.fillRect(i * 8, 0, 1, 64);
-        const cut = Math.floor(r() * 64);
-        g.fillRect(i * 8, cut, 8, 1);
-        for (let k = 0; k < 6; k++) {
-          g.fillStyle = `rgba(30,16,6,${0.1 + r() * 0.15})`;
-          g.fillRect(i * 8 + 1 + Math.floor(r() * 6), Math.floor(r() * 64), 1, 3 + Math.floor(r() * 8));
+      g.fillStyle = "#3e3f3e";
+      g.fillRect(0, 0, 64, 64);
+      for (let ty = 0; ty < 4; ty++)
+        for (let tx = 0; tx < 4; tx++) {
+          const v = 84 + Math.floor(r() * 12);
+          g.fillStyle = `rgb(${v},${v + 1},${v - 2})`;
+          g.fillRect(tx * 16 + 1, ty * 16 + 1, 15, 15);
+          for (let k = 0; k < 5; k++) {
+            g.fillStyle = `rgba(60,60,58,${0.06 + r() * 0.08})`;
+            g.fillRect(tx * 16 + 1 + Math.floor(r() * 13), ty * 16 + 1 + Math.floor(r() * 13), 2, 2);
+          }
         }
-      }
     },
-    [(ROOM.x1 - ROOM.x0) / 1.6, (ROOM.z1 - ROOM.z0) / 1.6],
+    [(ROOM.x1 - ROOM.x0) / 2.4, (ROOM.z1 - ROOM.z0) / 2.4],
   );
-  const floor = add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: planks }), 0, 0, 0, false);
+  const floor = add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tiles }), 0, 0, 0, false);
   floor.receiveShadow = true;
 
   const plaster = lambert(PLASTER);
-  const wain = lambert(WOOD_DARK);
-  const WAIN = 1.0;
-  // back and side walls: dark wainscot below, plaster above
+  // plain plaster walls, a pale skirting board along the floor
   const wall = (x0: number, x1: number, z0: number, z1: number) => {
-    slab(x0, x1, z0, z1, 0, WAIN, wain, false);
-    slab(x0, x1, z0, z1, WAIN, ROOM.h, plaster, false);
-    slab(x0, x1, z0, z1, WAIN - 0.04, WAIN + 0.04, woodLight, false);
+    slab(x0, x1, z0, z1, 0, ROOM.h, plaster, false);
+    slab(x0, x1, z0, z1, 0, 0.1, woodLight, false);
   };
   const T = 0.12;
   // back wall with a kitchen doorway at x 3.6..4.8
   wall(ROOM.x0, 3.6, ROOM.z0 - T, ROOM.z0);
   wall(4.8, ROOM.x1, ROOM.z0 - T, ROOM.z0);
   slab(3.6, 4.8, ROOM.z0 - T, ROOM.z0, 2.3, ROOM.h, plaster, false);
-  slab(3.6, 4.8, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#1a120c"), false);
+  slab(3.6, 4.8, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#3a332c"), false);
   wall(ROOM.x0 - T, ROOM.x0, ROOM.z0, ROOM.z1);
   wall(ROOM.x1, ROOM.x1 + T, ROOM.z0, ROOM.z1);
   obstacles.push({ x0: ROOM.x0 - 1, z0: ROOM.z0 - 1, x1: ROOM.x1 + 1, z1: ROOM.z0 }, { x0: ROOM.x0 - 1, z0: ROOM.z0, x1: ROOM.x0, z1: ROOM.z1 }, { x0: ROOM.x1, z0: ROOM.z0, x1: ROOM.x1 + 1, z1: ROOM.z1 });
 
   // front wall: low sill, big windows with a shoji-like grid, the door in the middle
   const SILL = 0.95;
-  const HEAD = 2.55;
+  const HEAD = 2.85;
   const front = (x0: number, x1: number) => {
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, 0, SILL, wain, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, 0, SILL, plaster, false);
     slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD, ROOM.h, plaster, false);
-    const glass = new THREE.MeshBasicMaterial({ color: "#5b6c8f", transparent: true, opacity: 0.12, depthWrite: false });
+    const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.08, depthWrite: false });
     add(new THREE.PlaneGeometry(x1 - x0, HEAD - SILL), glass, (x0 + x1) / 2, (SILL + HEAD) / 2, ROOM.z1 + 0.06, false);
     // mullions: a post every ~1.2 m, one rail across the top third
     const n = Math.round((x1 - x0) / 1.2);
     for (let i = 0; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n;
-      slab(x - 0.04, x + 0.04, ROOM.z1, ROOM.z1 + T, SILL, HEAD, woodDark, false);
+      slab(x - 0.03, x + 0.03, ROOM.z1, ROOM.z1 + T, SILL, HEAD, iron, false);
     }
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.5, HEAD - 0.45, woodDark, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.5, HEAD - 0.46, iron, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.04, HEAD, iron, false);
     slab(x0, x1, ROOM.z1 - 0.02, ROOM.z1 + T + 0.02, SILL - 0.03, SILL + 0.03, woodLight, false);
   };
   front(ROOM.x0, DOOR.x0 - 0.1);
   front(DOOR.x1 + 0.1, ROOM.x1);
-  slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, woodDark, false);
-  slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, woodDark, false);
+  slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
+  slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
   slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, ROOM.h, plaster, false);
   obstacles.push({ x0: ROOM.x0, z0: ROOM.z1, x1: DOOR.x0, z1: ROOM.z1 + T }, { x0: DOOR.x1, z0: ROOM.z1, x1: ROOM.x1, z1: ROOM.z1 + T });
 
-  // ceiling and exposed beams
-  add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), lambert("#2a1c12"), 0, ROOM.h, 0, false);
-  for (let z = ROOM.z0 + 1; z < ROOM.z1; z += 1.5) slab(ROOM.x0, ROOM.x1, z - 0.09, z + 0.09, ROOM.h - 0.22, ROOM.h, woodDark, false);
+  // pale flat ceiling
+  add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), lambert("#d6cdbb"), 0, ROOM.h, 0, false);
 
   // ── seats ──
   const pickGeo = new THREE.BoxGeometry(0.62, 1.3, 0.62).translate(0, 0.65, 0);
@@ -217,7 +213,7 @@ export function buildRoom(): Room {
     const m = add(chairGeo, wood, x, 0, z);
     m.rotation.y = yaw;
   };
-  const stool = (x: number, z: number) => add(stoolGeo, woodDark, x, 0, z);
+  const stool = (x: number, z: number) => add(stoolGeo, wood, x, 0, z);
 
   const tableGeo = (w: number, d: number, h: number) => {
     const parts = [new THREE.BoxGeometry(w, 0.05, d).translate(0, h, 0)];
@@ -256,46 +252,208 @@ export function buildRoom(): Room {
   chair(5.95, -0.4, -Math.PI / 2);
   addSeat("quiet table", 5.93, -0.4, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
 
-  // long table against the left wall, chairs facing the wall
-  slab(ROOM.x0, ROOM.x0 + 0.75, -1.8, 2.4, TABLE_H - 0.03, TABLE_H + 0.02, woodLight);
-  for (const z of [-1.75, 2.35]) slab(ROOM.x0 + 0.05, ROOM.x0 + 0.7, z - 0.03, z + 0.03, 0, TABLE_H - 0.03, woodDark);
-  obstacles.push({ x0: ROOM.x0, z0: -1.8, x1: ROOM.x0 + 0.75, z1: 2.4 });
-  for (const z of [-1.2, -0.15, 0.9, 1.95]) {
-    const x = ROOM.x0 + 1.05;
-    chair(x, z, -Math.PI / 2);
-    addSeat("wall table", x - 0.02, z, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.45);
+  // ── tatami room along the left wall: raised floor, low tables, cushions,
+  // shoji screens closing it off at both ends and part of the open side ──
+  const TX0 = ROOM.x0;
+  const TX1 = -4.7;
+  const TZ0 = -2.3;
+  const TZ1 = 3.0;
+  const DAIS = 0.25;
+  slab(TX0, TX1, TZ0, TZ1, 0, DAIS, lambert("#4a3a2c"));
+  const tatami = pixelTexture(
+    32,
+    64,
+    (g) => {
+      g.fillStyle = "#a9a271";
+      g.fillRect(0, 0, 32, 64);
+      g.fillStyle = "#9a9364";
+      for (let y = 0; y < 64; y += 2) g.fillRect(0, y, 32, 1);
+      // dark cloth borders down the long edges
+      g.fillStyle = "#2c3434";
+      g.fillRect(0, 0, 2, 64);
+      g.fillRect(30, 0, 2, 64);
+    },
+    [(TX1 - TX0) / 0.9, (TZ1 - TZ0) / 1.8],
+  );
+  add(new THREE.PlaneGeometry(TX1 - TX0, TZ1 - TZ0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tatami }), (TX0 + TX1) / 2, DAIS + 0.002, (TZ0 + TZ1) / 2, false);
+  obstacles.push({ x0: TX0, z0: TZ0, x1: TX1, z1: TZ1 });
+  const LOW_H = DAIS + 0.33;
+  const cushionMats = ["#2f3d5c", "#7a3e2e"].map((c) => lambert(c));
+  for (const [tz, n] of [[-0.95, 0], [1.65, 1]] as const) {
+    const tx = -5.75;
+    add(tableGeo(0.7, 1.1, 0.33), woodLight, tx, DAIS, tz);
+    for (const dz of [-0.28, 0.28]) {
+      const z = tz + dz;
+      add(new THREE.BoxGeometry(0.46, 0.07, 0.46), cushionMats[n], -5.0, DAIS + 0.035, z);
+      const seat = addSeat("tatami room", -5.02, z, -Math.PI / 2, DAIS + 0.08, LOW_H + 0.02, 0.4);
+      // step up from the floor at the edge of the dais
+      seat.stand.set(-4.35, z);
+    }
   }
+  // shoji: pale frames, paper with a lattice, faintly lit from inside
+  const shojiTex = pixelTexture(24, 48, (g) => {
+    g.fillStyle = "#efe7d6";
+    g.fillRect(0, 0, 24, 48);
+    g.fillStyle = "#b39a78";
+    for (let x = 0; x <= 24; x += 8) g.fillRect(Math.min(x, 23), 0, 1, 48);
+    for (let y = 0; y <= 48; y += 8) g.fillRect(0, Math.min(y, 47), 24, 1);
+  });
+  const shojiMat = new THREE.MeshLambertMaterial({ map: shojiTex, emissive: "#ffe8c8", emissiveMap: shojiTex, emissiveIntensity: 0.25, side: THREE.DoubleSide });
+  const shoji = (x0: number, z0: number, x1: number, z1: number) => {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const m = add(new THREE.PlaneGeometry(len, 1.85), shojiMat, (x0 + x1) / 2, DAIS + 0.95, (z0 + z1) / 2, false);
+    m.rotation.y = Math.atan2(-(z1 - z0), x1 - x0);
+    for (const [px, pz] of [[x0, z0], [x1, z1]]) slab(px - 0.03, px + 0.03, pz - 0.03, pz + 0.03, DAIS, DAIS + 1.9, woodLight, false);
+    slab(Math.min(x0, x1) - 0.03, Math.max(x0, x1) + 0.03, Math.min(z0, z1) - 0.03, Math.max(z0, z1) + 0.03, DAIS + 1.86, DAIS + 1.92, woodLight, false);
+  };
+  shoji(TX0, TZ0, TX1, TZ0);
+  shoji(TX0, TZ1, TX1, TZ1);
+  shoji(TX1, TZ0, TX1, TZ0 + 0.9);
+  shoji(TX1, TZ1 - 0.9, TX1, TZ1);
+
+  // ── reading corner behind the tatami room: a bookshelf and a two-top ──
+  const shelfX0 = ROOM.x0 + 0.15;
+  const shelfX1 = ROOM.x0 + 1.75;
+  slab(shelfX0, shelfX1, ROOM.z0, ROOM.z0 + 0.32, 0, 1.75, lambert("#8c7458"));
+  const bookCols = ["#6b3a2e", "#2f4a5a", "#c9b27a", "#3e5a40", "#d8d0c0", "#4a3a5a"];
+  for (const y of [0.1, 0.52, 0.94, 1.36]) {
+    slab(shelfX0, shelfX1, ROOM.z0 + 0.02, ROOM.z0 + 0.32, y - 0.02, y, woodLight, false);
+    for (let x = shelfX0 + 0.06; x < shelfX1 - 0.08; ) {
+      const w = 0.03 + rand() * 0.04;
+      const h = 0.24 + rand() * 0.12;
+      if (rand() < 0.88) add(new THREE.BoxGeometry(w, h, 0.22), lambert(bookCols[Math.floor(rand() * bookCols.length)]), x + w / 2, y + h / 2, ROOM.z0 + 0.18, false);
+      x += w + 0.005;
+    }
+  }
+  obstacles.push({ x0: shelfX0, z0: ROOM.z0, x1: shelfX1, z1: ROOM.z0 + 0.32 });
+  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, -4.3, 0, -3.4);
+  obstacles.push({ x0: -4.65, z0: -3.75, x1: -3.95, z1: -3.05 });
+  tables.push({ x: -4.3, z: -3.4 });
+  chair(-4.95, -3.4, Math.PI / 2);
+  addSeat("reading corner", -4.93, -3.4, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+  chair(-3.65, -3.4, -Math.PI / 2);
+  addSeat("reading corner", -3.67, -3.4, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+
+  // ── quiet nook on the right, behind slatted screens ──
+  const slats = (x0: number, x1: number, z: number) => {
+    for (let x = x0; x < x1; x += 0.09) slab(x, x + 0.035, z - 0.02, z + 0.02, 0, 2.0, wood, false);
+    slab(x0, x1, z - 0.03, z + 0.03, 1.98, 2.04, woodLight, false);
+    obstacles.push({ x0, z0: z - 0.03, x1, z1: z + 0.03 });
+  };
+  slats(4.3, ROOM.x1, -1.7);
+  slats(4.3, ROOM.x1, 0.75);
+
+  // ── murals: ink mountains and a red sun over the reading corner,
+  // an indigo wave pattern inside the quiet nook ──
+  const mountains = pixelTexture(128, 48, (g) => {
+    g.fillStyle = "#e9e1cf";
+    g.fillRect(0, 0, 128, 48);
+    g.fillStyle = "#c4493a";
+    g.beginPath();
+    g.arc(92, 15, 7, 0, Math.PI * 2);
+    g.fill();
+    const r = rng(41);
+    for (const [base, col, rough] of [[30, "#b9b8b4", 10], [36, "#8e9094", 12], [42, "#55585e", 8]] as const) {
+      g.fillStyle = col;
+      g.beginPath();
+      g.moveTo(0, 48);
+      let y: number = base;
+      for (let x = 0; x <= 128; x += 4) {
+        y = Math.max(base - rough, Math.min(base + 4, y + (r() - 0.5) * rough * 0.9));
+        g.lineTo(x, y);
+      }
+      g.lineTo(128, 48);
+      g.fill();
+    }
+    g.fillStyle = "#2a2a2e";
+    for (const [x, y] of [[30, 10], [34, 8], [38, 11]]) g.fillRect(x, y, 2, 1);
+  });
+  const waves = pixelTexture(96, 64, (g) => {
+    g.fillStyle = "#e6dcc6";
+    g.fillRect(0, 0, 96, 64);
+    g.strokeStyle = "#26365e";
+    g.lineWidth = 1;
+    // overlapping fans of concentric arcs, row after row
+    for (let row = 0; row < 7; row++)
+      for (let col = -1; col < 8; col++) {
+        const cx = col * 14 + (row % 2 ? 7 : 0);
+        const cy = 14 + row * 8;
+        g.fillStyle = "#e6dcc6";
+        g.beginPath();
+        g.arc(cx, cy, 7, Math.PI, 0);
+        g.fill();
+        for (const rad of [7, 5, 3]) {
+          g.beginPath();
+          g.arc(cx, cy, rad, Math.PI, 0);
+          g.stroke();
+        }
+      }
+    g.fillStyle = "#d9a45a";
+    g.beginPath();
+    g.arc(74, 8, 5, 0, Math.PI * 2);
+    g.fill();
+  });
+  const mural = (tex: THREE.Texture, w: number, h: number, x: number, y: number, z: number, yaw: number) => {
+    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: tex }), x, y, z, false);
+    m.rotation.y = yaw;
+    const frame = add(new THREE.PlaneGeometry(w + 0.08, h + 0.08), lambert("#5a4634"), x, y, z, false);
+    frame.rotation.y = yaw;
+    frame.translateZ(-0.005);
+  };
+  mural(mountains, 2.4, 0.9, -4.5, 2.35, ROOM.z0 + 0.02, 0);
+  mural(waves, 1.7, 1.13, ROOM.x1 - 0.02, 1.75, -0.45, -Math.PI / 2);
 
   // ── counter along the back, stools in front ──
-  const CX0 = -4.6;
-  const CX1 = 2.6;
+  const CX0 = -2.8;
+  const CX1 = 1.8;
   const CZ0 = -3.6;
   const CZ1 = -3.0;
-  slab(CX0, CX1, CZ0, CZ1, 0, 0.95, lambert("#4a2f1b"));
-  slab(CX0 - 0.05, CX1 + 0.05, CZ0 - 0.05, CZ1 + 0.08, 0.95, 1.02, woodLight);
-  slab(CX0, CX1, CZ1, CZ1 + 0.02, 0.1, 0.9, woodDark);
+  slab(CX0, CX1, CZ0, CZ1, 0, 0.95, woodLight);
+  slab(CX0 - 0.05, CX1 + 0.05, CZ0 - 0.05, CZ1 + 0.08, 0.95, 1.02, lambert("#6e4a30"));
+  // vertical slats across the front
+  for (let x = CX0 + 0.04; x < CX1; x += 0.07) slab(x, x + 0.035, CZ1, CZ1 + 0.03, 0.06, 0.93, wood, false);
   obstacles.push({ x0: CX0 - 0.05, z0: CZ0, x1: CX1 + 0.05, z1: CZ1 + 0.08 });
-  for (const x of [-4.0, -2.6, -1.2, 0.2, 1.6]) {
+  for (const x of [-2.2, -0.8, 0.6]) {
     stool(x, -2.55);
     addSeat("counter", x, -2.55, Math.PI, 0.75, 1.05, 0.48);
   }
-  // back bar: shelves with cups and bottles
-  for (const y of [1.45, 1.95, 2.45]) {
-    slab(CX0, CX1, ROOM.z0, ROOM.z0 + 0.3, y - 0.025, y + 0.025, woodLight);
-    for (let x = CX0 + 0.2; x < CX1 - 0.1; x += 0.18 + rand() * 0.25) {
-      const bottle = rand() < 0.4;
-      const hgt = bottle ? 0.26 : 0.1;
-      const col = bottle ? ["#2f4a3a", "#5a2a1e", "#c9b27a", "#29324a"][Math.floor(rand() * 4)] : ["#e8e2d4", "#d9c7a8", "#6b8a9a"][Math.floor(rand() * 3)];
-      add(new THREE.CylinderGeometry(bottle ? 0.035 : 0.045, bottle ? 0.04 : 0.04, hgt, 6), lambert(col), x, y + 0.025 + hgt / 2, ROOM.z0 + 0.15);
+  // back bar: grey tile splashback, floating shelves with bowls, cups and jars
+  const splash = pixelTexture(
+    16,
+    8,
+    (g) => {
+      g.fillStyle = "#7b7f80";
+      g.fillRect(0, 0, 16, 8);
+      g.fillStyle = "#9da2a3";
+      g.fillRect(0, 0, 7, 3);
+      g.fillRect(8, 0, 7, 3);
+      g.fillRect(4, 4, 7, 3);
+      g.fillRect(12, 4, 4, 3);
+      g.fillRect(0, 4, 3, 3);
+    },
+    [(CX1 - CX0) / 0.5, 0.8 / 0.25],
+  );
+  add(new THREE.PlaneGeometry(CX1 - CX0, 0.8), new THREE.MeshLambertMaterial({ map: splash }), (CX0 + CX1) / 2, 1.4, ROOM.z0 + 0.01, false);
+  const ceramics = ["#e8e2d4", "#d2c7b4", "#3a3a3c", "#8a9a8c", "#b9a58a"].map((c) => lambert(c));
+  for (const y of [1.95, 2.45]) {
+    slab(CX0 + 0.3, CX1 - 0.3, ROOM.z0, ROOM.z0 + 0.25, y - 0.025, y + 0.025, woodLight);
+    for (let x = CX0 + 0.5; x < CX1 - 0.5; x += 0.25 + rand() * 0.35) {
+      const kind = rand();
+      const mat = ceramics[Math.floor(rand() * ceramics.length)];
+      if (kind < 0.4) add(new THREE.CylinderGeometry(0.09, 0.05, 0.07, 8), mat, x, y + 0.06, ROOM.z0 + 0.13);
+      else if (kind < 0.75) add(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 8), mat, x, y + 0.07, ROOM.z0 + 0.13);
+      else add(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 8), lambert("#8a7a5c", { transparent: true, opacity: 0.85 }), x, y + 0.125, ROOM.z0 + 0.13);
     }
   }
+  // a small round lamp glowing on the lower shelf
+  add(new THREE.SphereGeometry(0.09, 10, 6), new THREE.MeshBasicMaterial({ color: "#ffd88a" }), 1.3, 2.06, ROOM.z0 + 0.13, false);
   // espresso machine, grinder and register on the counter
   slab(-0.6, 0.2, -3.55, -3.2, 1.02, 1.45, lambert("#8d9298"));
   slab(-0.55, 0.15, -3.5, -3.25, 1.45, 1.5, lambert("#55595f"));
   add(new THREE.SphereGeometry(0.025, 6, 4), new THREE.MeshBasicMaterial({ color: "#7fd3a0" }), -0.45, 1.38, -3.19, false);
   add(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 8), lambert("#2b2b2e"), 0.45, 1.17, -3.35);
   add(new THREE.ConeGeometry(0.08, 0.14, 8), lambert("#7a6a55", { transparent: true, opacity: 0.8 }), 0.45, 1.38, -3.35);
-  slab(1.6, 2.0, -3.5, -3.2, 1.02, 1.22, lambert("#3c3f45"));
+  slab(1.15, 1.55, -3.5, -3.2, 1.02, 1.22, lambert("#3c3f45"));
 
   // menu boards above the back bar
   const menu = pixelTexture(96, 32, (g) => {
@@ -311,8 +469,8 @@ export function buildRoom(): Room {
     g.fillStyle = "#c98b5a";
     g.fillRect(44, 4, 8, 22);
   });
-  for (const x of [-3.0, -0.4]) {
-    add(new THREE.PlaneGeometry(2.1, 0.7), new THREE.MeshLambertMaterial({ map: menu, emissive: "#ffffff", emissiveMap: menu, emissiveIntensity: 0.15 }), x, 2.85, ROOM.z0 + 0.02, false);
+  for (const x of [-0.5]) {
+    add(new THREE.PlaneGeometry(1.5, 0.5), new THREE.MeshLambertMaterial({ map: menu }), x, 2.85, ROOM.z0 + 0.02, false);
   }
 
   // ── window bar facing the street ──
@@ -324,6 +482,27 @@ export function buildRoom(): Room {
   for (const x of [-5.4, -3.9, -2.4, 2.4, 3.9, 5.4]) {
     stool(x, 3.5);
     addSeat("window", x, 3.5, 0, 0.75, 1.07, 0.6);
+  }
+
+  // ── rugs under the two big tables ──
+  const rugTex = pixelTexture(32, 32, (g) => {
+    g.fillStyle = "#2e3a52";
+    g.fillRect(0, 0, 32, 32);
+    g.fillStyle = "#d9cfb8";
+    g.fillRect(1, 1, 30, 1);
+    g.fillRect(1, 30, 30, 1);
+    g.fillRect(1, 1, 1, 30);
+    g.fillRect(30, 1, 1, 30);
+    g.fillStyle = "#8a5a44";
+    for (let y = 6; y < 28; y += 6)
+      for (let x = 6; x < 28; x += 6) {
+        g.fillRect(x, y - 1, 1, 3);
+        g.fillRect(x - 1, y, 3, 1);
+      }
+  });
+  for (const [x, z] of [[-2.4, -0.5], [2.7, -0.5]]) {
+    const rug = add(new THREE.PlaneGeometry(2.2, 2.0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), x, 0.004, z, false);
+    rug.receiveShadow = true;
   }
 
   // ── props on tables ──
@@ -349,7 +528,7 @@ export function buildRoom(): Room {
   };
   plant(ROOM.x1 - 0.4, -3.9, 1.3);
   plant(ROOM.x1 - 0.45, 1.6, 1.0);
-  plant(ROOM.x0 + 0.4, -3.9, 1.1);
+  plant(-2.2, -4.05, 0.9);
   add(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8, 1, true), lambert("#4b4f55", { side: THREE.DoubleSide }), DOOR.x1 + 0.45, 0.25, ROOM.z1 - 0.9);
   for (let i = 0; i < 2; i++) {
     const u = add(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 4), lambert(i ? "#8a2a2a" : "#2a3a5a"), DOOR.x1 + 0.42 + i * 0.06, 0.45, ROOM.z1 - 0.9);
@@ -357,35 +536,27 @@ export function buildRoom(): Room {
   }
   obstacles.push({ x0: DOOR.x1 + 0.3, z0: ROOM.z1 - 1.05, x1: DOOR.x1 + 0.6, z1: ROOM.z1 - 0.75 });
 
-  // ── lights: red lanterns over the counter, paper shades over the tables ──
-  const lanternGeo = new THREE.LatheGeometry(
-    [[0.0, -0.24], [0.12, -0.23], [0.19, -0.15], [0.21, 0], [0.19, 0.15], [0.12, 0.23], [0.0, 0.24]].map(([x, y]) => new THREE.Vector2(x, y)),
-    12,
-  );
+  // ── lights: round paper globes on cords ──
+  const lanternGeo = new THREE.SphereGeometry(0.26, 12, 8);
   const ribs = pixelTexture(4, 16, (g) => {
     g.fillStyle = "#fff";
     g.fillRect(0, 0, 4, 16);
-    g.fillStyle = "#8a8a8a";
-    for (let y = 1; y < 16; y += 3) g.fillRect(0, y, 4, 1);
+    g.fillStyle = "#d8cfc0";
+    for (let y = 1; y < 16; y += 2) g.fillRect(0, y, 4, 1);
   });
   const lantern = (x: number, y: number, z: number, color: string, scale = 1) => {
     // hung from its cord at the ceiling, so the sway pivots there
     const hang = new THREE.Group();
     hang.position.set(x, ROOM.h, z);
-    const mat = new THREE.MeshLambertMaterial({ color, map: ribs, emissive: color, emissiveMap: ribs, emissiveIntensity: 0.9 });
+    const mat = new THREE.MeshLambertMaterial({ color, map: ribs, emissive: color, emissiveMap: ribs, emissiveIntensity: 0.75 });
     const drop = y - ROOM.h;
     const l = new THREE.Mesh(lanternGeo, mat);
     l.position.y = drop;
     l.scale.setScalar(scale);
-    const cap = new THREE.CylinderGeometry(0.1 * scale, 0.1 * scale, 0.05, 8);
-    const top = new THREE.Mesh(cap, iron);
-    top.position.y = drop + 0.25 * scale;
-    const bottom = new THREE.Mesh(cap, iron);
-    bottom.position.y = drop - 0.25 * scale;
     const cordLen = -drop - 0.25 * scale;
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, cordLen, 3), iron);
     cord.position.y = -cordLen / 2;
-    hang.add(l, top, bottom, cord);
+    hang.add(l, cord);
     group.add(hang);
     hangers.push(hang);
     const p = rand() * 10;
@@ -398,23 +569,24 @@ export function buildRoom(): Room {
     pl.position.set(x, y, z);
     group.add(pl);
   };
-  for (const x of [-3.6, -1.2, 1.2]) lantern(x, 2.35, -2.9, "#d8452e");
-  light(-2.4, 2.1, -2.6, 5, 7, "#ff9a5c");
-  light(0.6, 2.1, -2.6, 5, 7, "#ff9a5c");
-  for (const t of tables) {
-    lantern(t.x, 2.05, t.z, "#f2dcb4", 0.8);
-    light(t.x, 1.75, t.z, 3.2, 5);
+  for (const x of [-1.9, 0.9]) lantern(x, 2.4, -2.9, "#f6ead6", 0.75);
+  light(-1.6, 2.1, -2.6, 4, 7);
+  light(0.6, 2.1, -2.6, 4, 7);
+  // a few shared pendants over the floor, not one per table
+  for (const [x, z] of [[-1.1, -0.5], [1.4, 0.7], [-1.1, 1.9], [5.4, -0.45], [-4.3, -3.2]]) {
+    lantern(x, 2.25, z, "#f6ead6", 0.8);
+    light(x, 1.9, z, 3.6, 6);
   }
-  for (const z of [-0.6, 1.4]) lantern(ROOM.x0 + 0.4, 2.0, z, "#f2dcb4", 0.75);
+  for (const z of [-0.95, 1.65]) lantern(-5.75, 1.95, z, "#f6ead6", 0.65);
   // small lanterns along the window bar, so the window seats aren't silhouettes
-  for (const x of [-4.6, -3.1, 3.1, 4.6]) {
-    lantern(x, 2.2, ROOM.z1 - 0.45, "#f2dcb4", 0.6);
-    light(x, 1.9, ROOM.z1 - 0.8, 2.4, 4);
+  for (const x of [-3.9, 3.9]) {
+    lantern(x, 2.3, ROOM.z1 - 0.45, "#f6ead6", 0.55);
+    light(x, 1.9, ROOM.z1 - 0.8, 3, 5);
   }
-  light(ROOM.x0 + 0.6, 1.8, 0.4, 3, 5);
+  light(-5.6, 1.7, 0.35, 3, 5);
 
   // one soft shadow-casting light from above, so everyone sits in their own pool
-  const spot = new THREE.SpotLight("#ffcf9a", 12, 14, 1.1, 0.8, 1.2);
+  const spot = new THREE.SpotLight("#ffe2bd", 10, 14, 1.1, 0.8, 1.2);
   spot.position.set(0, ROOM.h - 0.05, 0.2);
   spot.target.position.set(0, 0, 0.2);
   spot.castShadow = true;
@@ -424,30 +596,38 @@ export function buildRoom(): Room {
   group.add(spot, spot.target);
 
   // ── noren: split curtains over the kitchen doorway and the entrance ──
-  const norenTex = (crest: boolean) =>
+  // cream canvas with a small ink mark on one panel: a tea whisk or a steaming cup
+  const norenTex = (mark: "whisk" | "cup" | null) =>
     pixelTexture(32, 48, (g) => {
-      g.fillStyle = "#1f2a4a";
+      g.fillStyle = "#ebe4d4";
       g.fillRect(0, 0, 32, 48);
-      g.fillStyle = "#162038";
-      for (let y = 0; y < 48; y += 4) g.fillRect(0, y, 32, 1);
-      if (crest) {
-        // a simple steam-over-cup crest, off-white
-        g.fillStyle = "#e9e2d0";
-        g.fillRect(9, 26, 14, 9);
-        g.fillRect(23, 28, 3, 4);
-        g.fillRect(11, 36, 10, 2);
-        for (const [x, y] of [[12, 22], [13, 19], [12, 16], [18, 21], [19, 18], [18, 15]]) g.fillRect(x, y, 2, 3);
+      g.fillStyle = "#dfd7c5";
+      for (let x = 0; x < 32; x += 3) g.fillRect(x, 0, 1, 48);
+      g.fillStyle = "#2a2a2e";
+      if (mark === "whisk") {
+        g.fillRect(14, 6, 4, 6);
+        for (let k = 0; k < 6; k++) g.fillRect(11 + k * 2, 12, 1, 10 - Math.abs(k - 2.5) * 2);
+        g.fillRect(11, 22, 11, 1);
+      } else if (mark === "cup") {
+        g.fillRect(10, 22, 12, 1);
+        g.fillRect(10, 23, 1, 7);
+        g.fillRect(21, 23, 1, 7);
+        g.fillRect(11, 30, 10, 1);
+        g.fillRect(22, 24, 3, 1);
+        g.fillRect(24, 25, 1, 3);
+        g.fillRect(22, 28, 3, 1);
+        for (const [x, y] of [[13, 18], [14, 15], [13, 12], [18, 18], [19, 15], [18, 12]]) g.fillRect(x, y, 1, 3);
       }
     });
-  const noren = (x0: number, x1: number, yTop: number, len: number, z: number, panels: number, crestAt: number) => {
+  const noren = (x0: number, x1: number, yTop: number, len: number, z: number, panels: number, markAt: number, mark: "whisk" | "cup") => {
     const w = (x1 - x0) / panels;
-    slab(x0 - 0.05, x1 + 0.05, z - 0.03, z + 0.03, yTop, yTop + 0.05, woodDark, false);
+    add(new THREE.CylinderGeometry(0.012, 0.012, x1 - x0 + 0.2, 6).rotateZ(Math.PI / 2), iron, (x0 + x1) / 2, yTop + 0.02, z, false);
     for (let i = 0; i < panels; i++) {
       const pivot = new THREE.Group();
       pivot.position.set(x0 + w * (i + 0.5), yTop, z);
       const cloth = new THREE.Mesh(
         new THREE.PlaneGeometry(w - 0.03, len).translate(0, -len / 2, 0),
-        new THREE.MeshLambertMaterial({ map: norenTex(i === crestAt), side: THREE.DoubleSide }),
+        new THREE.MeshLambertMaterial({ map: norenTex(i === markAt ? mark : null), side: THREE.DoubleSide }),
       );
       cloth.castShadow = true;
       pivot.add(cloth);
@@ -458,14 +638,27 @@ export function buildRoom(): Room {
       });
     }
   };
-  noren(3.6, 4.8, 2.28, 0.95, ROOM.z0 + 0.04, 2, 1);
-  noren(DOOR.x0, DOOR.x1, 2.28, 0.7, ROOM.z1 + 0.3, 3, 1);
+  noren(3.6, 4.8, 2.28, 0.8, ROOM.z0 + 0.04, 2, 1, "whisk");
+  noren(DOOR.x0, DOOR.x1, 2.28, 0.7, ROOM.z1 + 0.3, 3, 1, "cup");
 
   // ── outside: wet street, far buildings, a lamp and a vending machine ──
   const STREET_Z = ROOM.z1 + 2;
-  slab(-30, 30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, lambert("#2a2d33"), false);
-  add(new THREE.PlaneGeometry(60, 9).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: "#121419" }), 0, -0.14, STREET_Z + 4.5, false);
-  slab(-30, 30, STREET_Z + 9, STREET_Z + 11, -0.2, 0, lambert("#24272d"), false);
+  // dusk sky: deep blue overhead, fading through violet to a low amber glow
+  const sky = pixelTexture(2, 64, (g) => {
+    const grad = g.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0, "#1d2440");
+    grad.addColorStop(0.45, "#4a4c78");
+    grad.addColorStop(0.75, "#9a7088");
+    grad.addColorStop(0.92, "#e0a072");
+    grad.addColorStop(1, "#f0b880");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 2, 64);
+  });
+  sky.magFilter = sky.minFilter = THREE.LinearFilter;
+  add(new THREE.PlaneGeometry(160, 30).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: sky, fog: false, side: THREE.DoubleSide }), 0, 14, STREET_Z + 30, false);
+  slab(-30, 30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, lambert("#5a5a68"), false);
+  add(new THREE.PlaneGeometry(60, 9).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: "#3e3f52" }), 0, -0.14, STREET_Z + 4.5, false);
+  slab(-30, 30, STREET_Z + 9, STREET_Z + 11, -0.2, 0, lambert("#55566a"), false);
   for (let x = -28; x < 28; x += 4) slab(x, x + 2, STREET_Z + 4.45, STREET_Z + 4.55, -0.139, -0.13, lambert("#5f6370"), false);
 
   // daytime colour and a lights-only glow map, so only the windows shine
@@ -493,10 +686,10 @@ export function buildRoom(): Room {
   let seed = 21;
   while (bx < 30) {
     const w = 4 + rng(seed)() * 5;
-    const floors = 3 + Math.floor(rng(seed + 1)() * 4);
+    const floors = 1 + Math.floor(rng(seed + 1)() * 2);
     const h = floors * 2.8;
-    const tex = facade(Math.round(w / 1.2), floors, seed, ["#1b1d24", "#20232b", "#191b20"][seed % 3]);
-    add(new THREE.BoxGeometry(w - 0.2, h, 3), new THREE.MeshLambertMaterial({ map: tex.map, emissive: "#ffffff", emissiveMap: tex.glow, emissiveIntensity: 1.1, fog: false }), bx + w / 2, h / 2, STREET_Z + 12.5, false);
+    const tex = facade(Math.round(w / 1.2), floors, seed, ["#5a5670", "#64607a", "#4e4c64"][seed % 3]);
+    add(new THREE.BoxGeometry(w - 0.2, h, 3), new THREE.MeshLambertMaterial({ map: tex.map, emissive: "#ffffff", emissiveMap: tex.glow, emissiveIntensity: 1.0 }), bx + w / 2, h / 2, STREET_Z + 13.5, false);
     bx += w;
     seed += 3;
   }
