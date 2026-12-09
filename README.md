@@ -15,7 +15,7 @@ retrying in the background. To run the whole thing as one process,
 to change it, or `VITE_SERVER_URL` at build time to point the site at a server
 somewhere else).
 
-Click a free seat to sit. Drag to look around and scroll to zoom. The sound controls are top right.
+Click a free seat to sit. Press enter to chat. Drag to look around and scroll to zoom. The sound controls are top right.
 
 ## Layout
 
@@ -24,7 +24,9 @@ src/
   main.ts            hud wiring: status line, view toggle, sound mixer
   style.css          the lowercase hud
   editor.ts          the look panel
-  net.ts             the line to the server: hello, seats, looks, reconnecting
+  net.ts             the line to the server: hello, seats, looks, chat, reconnecting
+  chat.ts            the chat panel and speech bubbles
+  names.ts           your name: random to start, cleaned the same way as the server
   cafe/
     cafe.ts          scene assembly, input, seat picking, main loop
     room.ts          the café and street: furniture, seats, lights, noren
@@ -39,7 +41,9 @@ src/
     rain.ts          rain streaks
     audio.ts         synthesised rain and café ambience
 server/
-  server.mjs         one public room: who's here, who holds which seat; serves dist/
+  server.mjs         one public room: who's here, seats, chat; serves dist/
+shared/
+  tables.json        which table each seat is at (the server uses it for table chat)
 docs/
   SPEC.md            the full feature spec
   ROADMAP.md         phases and progress

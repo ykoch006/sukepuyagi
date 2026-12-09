@@ -4,6 +4,8 @@ import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
 import { Aura } from "./cafe/aura";
 import { createNet, serverUrl } from "./net";
+import { createChat } from "./chat";
+import { loadName, saveName } from "./names";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 
@@ -36,6 +38,8 @@ const showWhere = () => {
 };
 setInterval(showWhere, 15000);
 
+// set once the chat exists; the café reports its first status while it's being built
+let afterStatus = () => {};
 let cafe: ReturnType<typeof createCafe> | null = null;
 try {
   cafe = createCafe(
@@ -46,6 +50,7 @@ try {
         hint.dataset.hidden = "true";
       }
       status = s;
+      afterStatus();
       viewBtn.textContent = s.view === "seat" ? "room view" : "seat view";
       viewBtn.hidden = s.phase !== "seated";
       showWhere();
@@ -67,7 +72,14 @@ try {
   $<HTMLElement>(".failed").hidden = false;
 }
 
-if (import.meta.env.DEV) Object.assign(window, { cafe });
+if (import.meta.env.DEV) {
+  Object.assign(window, { cafe });
+  // the server groups seats into tables from shared/tables.json; it must match the room
+  import("../shared/tables.json").then(({ default: tables }) => {
+    const labels = cafe?.debug.room.seats.map((s) => s.label) ?? [];
+    if (JSON.stringify(labels) !== JSON.stringify(tables)) console.warn("shared/tables.json is out of date with the room's seats:", labels);
+  });
+}
 
 // ── your look ──
 const youBtn = $<HTMLButtonElement>('[data-action="you"]');
@@ -90,33 +102,56 @@ if (import.meta.env.DEV) Object.assign(window, { aura });
 // on your own in the café and can sit anywhere
 const home = $<HTMLElement>(".home");
 let lookNow = loadLook();
+let nameNow = loadName();
+// names of everyone here, for arrival lines
+const names = new Map<number, string>();
 const showCount = () => {
   const n = net.online ? (cafe?.peerCount ?? 0) : null;
   home.textContent = n === null ? "sukepuyagi" : n === 0 ? "sukepuyagi · just you" : `sukepuyagi · ${n + 1} here`;
 };
-const net = createNet(serverUrl(), () => lookNow, {
-  welcome: (_id, peers) => {
+const net = createNet(serverUrl(), () => lookNow, () => nameNow, {
+  welcome: (_id, peers, history) => {
     cafe?.setPeers(peers);
     cafe?.setAsk((seat) => net.seat(seat));
     // keep the seat you took while on your own, if nobody else has it
     const mine = cafe?.yourSeat ?? null;
     if (mine !== null) net.seat(mine);
+    names.clear();
+    for (const p of peers) names.set(p.id, p.name);
+    chat.clear();
+    for (const line of history) chat.add(line, false, false);
+    chat.note(peers.length ? `you're in. ${peers.length === 1 ? "one other person is" : `${peers.length} others are`} here.` : "you're in. nobody else is here yet.");
+    chat.refresh();
     showCount();
   },
   join: (p) => {
     cafe?.addPeer(p.id, p.look);
+    names.set(p.id, p.name);
+    chat.note(`${p.name} came in`);
     showCount();
   },
   leave: (id) => {
     cafe?.removePeer(id);
+    chat.dropBubble(id);
+    const name = names.get(id);
+    names.delete(id);
+    if (name) chat.note(`${name} left`);
     showCount();
   },
   look: (id, look) => cafe?.peerLook(id, look),
+  name: (id, name) => {
+    if (id === net.id) return;
+    const was = names.get(id);
+    names.set(id, name);
+    if (was) chat.note(`${was} is now ${name}`);
+  },
   seat: (id, seat) => {
     if (id === net.id) {
       if (seat !== null) cafe?.confirmSeat(seat);
     } else cafe?.peerSeat(id, seat);
   },
+  said: (line) => chat.add(line, line.id === net.id),
+  hush: () => chat.note("slow down a little"),
   deny: () => {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
@@ -124,16 +159,37 @@ const net = createNet(serverUrl(), () => lookNow, {
   offline: () => {
     cafe?.clearPeers();
     cafe?.setAsk(null);
+    names.clear();
+    chat.note("lost the connection. trying again…");
+    chat.refresh();
     showCount();
   },
-  full: () => {},
+  full: () => chat.note("the café is full right now. trying again in a bit…"),
 });
+const chat = createChat({
+  panel: $<HTMLElement>(".chat"),
+  button: $<HTMLButtonElement>('[data-action="chat"]'),
+  bubbles: $<HTMLElement>(".bubbles"),
+  headAt: (id) => cafe?.headAt(id) ?? null,
+  send: (text, scope) => net.say(text, scope),
+  seated: () => status?.phase === "seated",
+  online: () => net.online,
+});
+afterStatus = chat.refresh;
 if (import.meta.env.DEV) Object.assign(window, { net });
 
 const editor = createEditor(
   wardrobe,
   loadLook(),
   aura,
+  {
+    get: () => nameNow,
+    set: (name) => {
+      nameNow = name;
+      saveName(name);
+      net.name(name);
+    },
+  },
   (look) => {
     lookNow = look;
     cafe?.setLook(look);
@@ -153,6 +209,12 @@ const setEditing = (on: boolean) => {
 youBtn.addEventListener("click", () => setEditing(wardrobe.dataset.open !== "true"));
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);
+  else if (e.key === "Escape" && chat.isOpen) chat.open(false);
+  // enter anywhere (not in a field) opens the chat and puts you in the input
+  else if (e.key === "Enter" && !(e.target as HTMLElement).closest?.("input, button, textarea")) {
+    e.preventDefault();
+    chat.open(true);
+  }
 });
 
 viewBtn.addEventListener("click", () => cafe?.setView(cafe.view === "seat" ? "room" : "seat"));
@@ -199,5 +261,5 @@ paintMixer();
 
 // hand focus back after a hud click so the canvas keeps the keyboard
 document.addEventListener("click", (e) => {
-  if ((e.target as HTMLElement).closest(".tools, .mixer, .wardrobe")) setTimeout(() => (document.activeElement as HTMLElement | null)?.blur?.(), 0);
+  if ((e.target as HTMLElement).closest(".tools, .mixer, .wardrobe") && !(e.target as HTMLElement).closest("input")) setTimeout(() => (document.activeElement as HTMLElement | null)?.blur?.(), 0);
 });

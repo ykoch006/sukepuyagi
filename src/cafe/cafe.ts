@@ -266,6 +266,7 @@ export function createCafe(
     rig.frame({ focus: editFocus() });
   };
   const corner = new THREE.Vector3();
+  const overHead = new THREE.Vector3();
   const placeBox = () => {
     const r = canvas.getBoundingClientRect();
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -488,6 +489,15 @@ export function createCafe(
     },
     get peerCount() {
       return peers.size;
+    },
+    // just above someone's head on screen, in css pixels (null for you); null if out of view
+    headAt: (id: number | null) => {
+      const p = id === null ? you : peers.get(id);
+      if (!p) return null;
+      overHead.set(0, 1.25, 0).applyMatrix4(p.figure.root.matrixWorld).project(camera);
+      if (overHead.z > 1 || Math.abs(overHead.x) > 1.1 || Math.abs(overHead.y) > 1.1) return null;
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + ((overHead.x + 1) / 2) * r.width, y: r.top + ((1 - overHead.y) / 2) * r.height };
     },
     debug: { you, room, nav, rig, renderer, peers },
     get view() {

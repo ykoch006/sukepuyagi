@@ -4,10 +4,12 @@ import type { Appearance } from "./cafe/character";
 // choices and look changes both ways. if the server can't be reached the café
 // still works on its own; this keeps retrying quietly in the background.
 
-export type Peer = { id: number; look: Appearance; seat: number | null };
+export type Peer = { id: number; look: Appearance; name: string; seat: number | null };
+export type Scope = "room" | "table";
+export type Line = { id: number; name: string; text: string; scope: Scope; at: number };
 export type NetEvents = {
   // connected (again): everyone already here. anyone you knew before is replaced
-  welcome: (id: number, peers: Peer[]) => void;
+  welcome: (id: number, peers: Peer[], history: Line[]) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -15,6 +17,11 @@ export type NetEvents = {
   seat: (id: number, seat: number | null) => void;
   // the seat you asked for was taken first
   deny: (seat: number) => void;
+  name: (id: number, name: string) => void;
+  // someone said something (you included: that's the echo)
+  said: (line: Line) => void;
+  // you're talking too fast; that line wasn't sent
+  hush: () => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
@@ -23,7 +30,7 @@ export type NetEvents = {
 const RETRY_MIN = 1000;
 const RETRY_MAX = 30000;
 
-export function createNet(url: string, getLook: () => Appearance, on: NetEvents) {
+export function createNet(url: string, getLook: () => Appearance, getName: () => string, on: NetEvents) {
   let ws: WebSocket | null = null;
   let me: number | null = null;
   let retry = RETRY_MIN;
@@ -42,7 +49,7 @@ export function createNet(url: string, getLook: () => Appearance, on: NetEvents)
     ws = sock;
     sock.onopen = () => {
       retry = RETRY_MIN;
-      send({ t: "hello", look: getLook() });
+      send({ t: "hello", look: getLook(), name: getName() });
     };
     sock.onmessage = (e) => {
       let m: any;
@@ -53,9 +60,12 @@ export function createNet(url: string, getLook: () => Appearance, on: NetEvents)
       }
       if (m.t === "welcome") {
         me = m.id;
-        on.welcome(m.id, m.peers);
+        on.welcome(m.id, m.peers, (m.history ?? []).map((h: any) => ({ ...h, scope: "room" })));
         if (wantSeat !== null) send({ t: "seat", seat: wantSeat });
-      } else if (m.t === "join") on.join({ id: m.id, look: m.look, seat: m.seat });
+      } else if (m.t === "join") on.join({ id: m.id, look: m.look, name: m.name, seat: m.seat });
+      else if (m.t === "name") on.name(m.id, m.name);
+      else if (m.t === "said") on.said({ id: m.id, name: m.name, text: m.text, scope: m.scope, at: m.at });
+      else if (m.t === "hush") on.hush();
       else if (m.t === "leave") on.leave(m.id);
       else if (m.t === "look") on.look(m.id, m.look);
       else if (m.t === "seat") on.seat(m.id, m.seat);
@@ -88,6 +98,12 @@ export function createNet(url: string, getLook: () => Appearance, on: NetEvents)
     seat(seat: number | null) {
       wantSeat = seat;
       send({ t: "seat", seat });
+    },
+    say(text: string, scope: Scope) {
+      send({ t: "say", text, scope });
+    },
+    name(name: string) {
+      send({ t: "name", name });
     },
     look(look: Appearance) {
       send({ t: "look", look });

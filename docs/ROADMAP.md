@@ -42,7 +42,10 @@
 - [x] guards: looks checked field by field, 2 kb messages, rate limit, 4 connections per address
 - public instances (more than one room, overflow into the next)
 - extra chairs at a table, ghost overflow
-- speech bubbles, collapsible history, table chat
+- [x] chat: speech bubbles over heads, a collapsible panel of recent lines (enter opens it), last 20 room lines for newcomers
+- [x] table chat: only reaches people at your table; the server groups seats by `shared/tables.json`
+- [x] names: a random quiet two-word name, changeable in the look panel; arrivals and leavings in the log
+- [x] chat guards: 200 characters, control and invisible characters stripped, 4 lines at once then one every 2 s
 - availability status; block, mute and report
 - ghost mode
 

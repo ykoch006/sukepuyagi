@@ -1,6 +1,7 @@
 import { FACES, GLASSES, HAIR_STYLES, HATS, OUTFITS, SPECIALS, type Appearance, type SpecialId } from "./cafe/character";
 import { PRICES, RATE, type Aura } from "./cafe/aura";
 import { ACCENTS, BAG, CLOTHES, HAIRS, SKINS, saveLook, shuffleLook } from "./cafe/wardrobe";
+import { cleanName, randomName } from "./names";
 
 // the look panel: plain lowercase rows of words and swatches. every change
 // rebuilds you straight away and is kept for next time.
@@ -23,7 +24,9 @@ const ROWS: Row[] = [
   { kind: "toggles", label: "extras" },
 ];
 
-export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura, onChange: (look: Appearance) => void, onClose: () => void) {
+export type NameField = { get: () => string; set: (name: string) => void };
+
+export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura, name: NameField, onChange: (look: Appearance) => void, onClose: () => void) {
   // only wear specials you actually own
   let look: Appearance = { ...initial, specials: (initial.specials ?? []).filter((id) => aura.owned.has(id)) };
 
@@ -39,6 +42,33 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
   panel.append(lookPane, specialPane);
 
   const paints: (() => void)[] = [];
+
+  // your name, as others see it. kept when you click away or press enter;
+  // "another" picks a fresh random one
+  const nameRow = document.createElement("div");
+  nameRow.className = "wRow wName";
+  nameRow.innerHTML = `<span class="wLabel">name</span><span class="wNameField"><input type="text" maxlength="20" spellcheck="false" aria-label="your name" /><button type="button">another</button></span>`;
+  const nameInput = nameRow.querySelector("input")!;
+  const keepName = (n: string) => {
+    const clean = cleanName(n);
+    if (clean && clean !== name.get()) name.set(clean);
+    nameInput.value = name.get();
+  };
+  nameInput.addEventListener("change", () => keepName(nameInput.value));
+  nameInput.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") nameInput.blur();
+    if (e.key === "Escape") {
+      nameInput.value = name.get();
+      nameInput.blur();
+    }
+  });
+  nameRow.querySelector("button")!.addEventListener("click", () => keepName(randomName()));
+  lookPane.append(nameRow);
+  paints.push(() => {
+    if (document.activeElement !== nameInput) nameInput.value = name.get();
+  });
+
   for (const row of ROWS) {
     const el = document.createElement("div");
     el.className = "wRow";

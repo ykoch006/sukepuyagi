@@ -10,6 +10,7 @@
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
@@ -22,7 +23,16 @@ const MAX_MESSAGE = 2048;
 // a burst allowance, refilled at this rate per second
 const BURST = 12;
 const REFILL = 3;
-const MAX_SEAT = 255;
+// which table each seat belongs to, by seat id; the client checks it matches the room
+const TABLES = JSON.parse(readFileSync(new URL("../shared/tables.json", import.meta.url), "utf8"));
+const MAX_SEAT = TABLES.length - 1;
+// chat has its own, slower bucket: a few lines at once, then one every two seconds
+const SAY_BURST = 4;
+const SAY_REFILL = 0.5;
+const SAY_MAX = 200;
+// newcomers see the last few room lines, if they're recent
+const HISTORY = 20;
+const HISTORY_AGE = 30 * 60 * 1000;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -36,7 +46,13 @@ const TYPES = {
 
 const http = createServer(async (req, res) => {
   // static files from dist/, falling back to index.html
-  const path = normalize(decodeURIComponent((req.url ?? "/").split("?")[0])).replace(/^([/\\])+/, "");
+  let path;
+  try {
+    path = normalize(decodeURIComponent((req.url ?? "/").split("?")[0])).replace(/^([/\\])+/, "");
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
   const file = join(DIST, path || "index.html");
   if (!file.startsWith(DIST)) {
     res.writeHead(403).end();
@@ -61,9 +77,11 @@ http.on("upgrade", (req, socket, head) => {
 });
 
 // ── room state ──
-/** @type {Map<number, {ws: import("ws").WebSocket, ip: string, look: object | null, seat: number | null, tokens: number, at: number, alive: boolean}>} */
+/** @type {Map<number, {ws: import("ws").WebSocket, ip: string, look: object | null, name: string, seat: number | null, tokens: number, at: number, said: number, saidAt: number, alive: boolean}>} */
 const people = new Map();
 let nextId = 1;
+/** @type {{id: number, name: string, text: string, at: number}[]} */
+const history = [];
 
 const send = (ws, msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
 const others = (id, msg) => {
@@ -89,6 +107,20 @@ function cleanLook(look) {
   return out.skin && out.hair && out.coat ? out : null;
 }
 
+// names: letters, digits and single spaces, lowercase, up to 20 characters
+function cleanName(name) {
+  if (typeof name !== "string") return null;
+  const n = name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/ +/g, " ").trim().slice(0, 20).trim();
+  return n || null;
+}
+// chat lines: no control or invisible formatting characters, whitespace
+// collapsed, capped in length
+function cleanText(text) {
+  if (typeof text !== "string") return null;
+  const t = text.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, SAY_MAX).trim();
+  return t || null;
+}
+
 const seatHolder = (seat) => {
   for (const [id, p] of people) if (p.seat === seat) return id;
   return null;
@@ -105,7 +137,7 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, seat: null, tokens: BURST, at: Date.now(), alive: true };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), alive: true };
   people.set(id, me);
 
   ws.on("pong", () => (me.alive = true));
@@ -128,10 +160,12 @@ wss.on("connection", (ws, req) => {
       const look = cleanLook(msg.look);
       if (!look) return ws.close(1008, "bad look");
       me.look = look;
+      me.name = cleanName(msg.name) ?? "guest";
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, seat: p.seat });
-      send(ws, { t: "welcome", id, peers });
-      others(id, { t: "join", id, look, seat: null });
+      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat });
+      const since = Date.now() - HISTORY_AGE;
+      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since) });
+      others(id, { t: "join", id, look, name: me.name, seat: null });
       return;
     }
     if (!me.look) return;
@@ -141,6 +175,32 @@ wss.on("connection", (ws, req) => {
       if (!look) return;
       me.look = look;
       others(id, { t: "look", id, look });
+    } else if (msg.t === "name") {
+      const name = cleanName(msg.name);
+      if (!name || name === me.name) return;
+      me.name = name;
+      everyone({ t: "name", id, name });
+    } else if (msg.t === "say") {
+      me.said = Math.min(SAY_BURST, me.said + ((now - me.saidAt) / 1000) * SAY_REFILL);
+      me.saidAt = now;
+      if (me.said < 1) return send(ws, { t: "hush" });
+      const text = cleanText(msg.text);
+      if (!text) return;
+      const table = msg.scope === "table";
+      // table talk only reaches the people at your table, so you need a seat for it
+      if (table && me.seat === null) return;
+      me.said -= 1;
+      const line = { t: "said", id, name: me.name, text, scope: table ? "table" : "room", at: now };
+      const json = JSON.stringify(line);
+      for (const p of people.values()) {
+        if (!p.look || p.ws.readyState !== p.ws.OPEN) continue;
+        if (table && (p.seat === null || TABLES[p.seat] !== TABLES[me.seat])) continue;
+        p.ws.send(json);
+      }
+      if (!table) {
+        history.push({ id, name: me.name, text, at: now });
+        if (history.length > HISTORY) history.shift();
+      }
     } else if (msg.t === "seat") {
       const seat = msg.seat === null ? null : Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat <= MAX_SEAT ? msg.seat : undefined;
       if (seat === undefined || seat === me.seat) return;
