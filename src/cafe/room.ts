@@ -8,8 +8,11 @@ export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
 export const DOOR = { x0: -0.7, x1: 0.7 };
 const ALCOVE = { x0: -6.5, x1: -3.4, z0: -5.7 };
 const BAY = { x1: 7.7, z0: -1.7, z1: 0.75 };
-const GARDEN = { x0: 4.8, x1: 12, z0: -11, z1: -4.62 };
-const GDOOR = { x0: 5.3, x1: 6.1 };
+// kitchen doorway right at the end of the counter; the rest of the back wall
+// to the right is glass, with the garden door in the middle of it
+const KITCHEN = { x0: 1.95, x1: 2.85 };
+const GARDEN = { x0: 3.0, x1: 12, z0: -11, z1: -4.62 };
+const GDOOR = { x0: 4.35, x1: 5.15 };
 
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 
@@ -142,10 +145,12 @@ export function buildRoom(): Room {
 
   // back wall: open into the reading alcove on the left, kitchen doorway,
   // then glass onto the garden with a door
-  wall(ALCOVE.x1, 3.6, ROOM.z0 - T, ROOM.z0);
+  wall(ALCOVE.x1, KITCHEN.x0, ROOM.z0 - T, ROOM.z0);
+  wall(KITCHEN.x1, GARDEN.x0, ROOM.z0 - T, ROOM.z0);
   slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, 2.75, ROOM.h, plaster, false);
-  slab(3.6, 4.8, ROOM.z0 - T, ROOM.z0, 2.3, ROOM.h, plaster, false);
-  slab(3.6, 4.8, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#3a332c"), false);
+  slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.3, ROOM.h, plaster, false);
+  // the dark kitchen beyond, stopping short of the garden wall so no faces coincide
+  slab(KITCHEN.x0, KITCHEN.x1 + 0.1, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#3a332c"), false);
   // the alcove: two walls and its own floor and ceiling
   wall(ALCOVE.x0 - T, ALCOVE.x1 + T, ALCOVE.z0 - T, ALCOVE.z0);
   wall(ALCOVE.x1, ALCOVE.x1 + T, ALCOVE.z0, ROOM.z0);
@@ -153,11 +158,11 @@ export function buildRoom(): Room {
   patch(ALCOVE.x0, ALCOVE.x1, ALCOVE.z0, ROOM.z0);
   // glass to the garden
   const gardenGlass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.08, depthWrite: false });
-  for (const [x0, x1] of [[4.8, GDOOR.x0], [GDOOR.x1, ROOM.x1]]) add(new THREE.PlaneGeometry(x1 - x0, 2.6), gardenGlass, (x0 + x1) / 2, 1.4, ROOM.z0 - T / 2, false);
-  for (const x of [4.8, GDOOR.x0, GDOOR.x1, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T, ROOM.z0, 0, 2.7, iron, false);
-  slab(4.8, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.66, 2.72, iron, false);
-  slab(4.8, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, ROOM.h, plaster, false);
-  slab(4.8, GDOOR.x0, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
+  for (const [x0, x1] of [[GARDEN.x0, GDOOR.x0], [GDOOR.x1, ROOM.x1]]) add(new THREE.PlaneGeometry(x1 - x0, 2.6), gardenGlass, (x0 + x1) / 2, 1.4, ROOM.z0 - T / 2, false);
+  for (const x of [GARDEN.x0, (GARDEN.x0 + GDOOR.x0) / 2, GDOOR.x0, GDOOR.x1, (GDOOR.x1 + ROOM.x1) / 2, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T, ROOM.z0, 0, 2.7, iron, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.66, 2.72, iron, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, ROOM.h, plaster, false);
+  slab(GARDEN.x0, GDOOR.x0, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
   slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
 
   // left wall, and the right wall broken by the bay
@@ -665,7 +670,7 @@ export function buildRoom(): Room {
     light(x + fx * 0.25, 2.1, z + fz * 0.25, 2.2, 4, "#ffcf96");
   };
   sconce(ROOM.x1 - 0.01, 2.6, -Math.PI / 2);
-  sconce(3.1, ROOM.z0 + 0.01, 0);
+  sconce(ROOM.x1 - 0.01, -3.4, -Math.PI / 2);
   sconce(ALCOVE.x1 - 0.01, -5.1, -Math.PI / 2);
 
   // a floor lamp with a fabric drum shade in the reading corner
@@ -733,7 +738,7 @@ export function buildRoom(): Room {
       });
     }
   };
-  noren(3.6, 4.8, 2.28, 0.8, ROOM.z0 + 0.04, 2, 1, "whisk");
+  noren(KITCHEN.x0, KITCHEN.x1, 2.28, 0.8, ROOM.z0 + 0.04, 2, 1, "whisk");
   noren(DOOR.x0, DOOR.x1, 2.28, 0.7, ROOM.z1 + 0.3, 3, 1, "cup");
 
   // ── back garden: gravel, stepping stones, a maple, a stone lantern,
@@ -753,9 +758,11 @@ export function buildRoom(): Room {
     },
     [(GARDEN.x1 - GARDEN.x0) / 1.2, (GARDEN.z1 - GARDEN.z0) / 1.2],
   );
-  add(new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0, GARDEN.z1 - GARDEN.z0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gravel }), (GARDEN.x0 + GARDEN.x1) / 2, -0.01, (GARDEN.z0 + GARDEN.z1) / 2, false).receiveShadow = true;
+  // runs a little under the building and up to the side fence, so no gaps show
+  const GZ1 = ROOM.z0 + 0.15;
+  add(new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0, GZ1 - GARDEN.z0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gravel }), (GARDEN.x0 + GARDEN.x1) / 2, -0.01, (GARDEN.z0 + GZ1) / 2, false).receiveShadow = true;
   const stone = lambert("#8d8a84");
-  for (const [x, z, sz] of [[5.7, -5.1, 0.5], [6.3, -5.8, 0.45], [7.0, -6.4, 0.5], [7.4, -7.1, 0.42], [8.4, -7.9, 0.48], [9.2, -8.6, 0.45], [9.9, -9.2, 0.5]]) {
+  for (const [x, z, sz] of [[4.75, -5.1, 0.5], [5.3, -5.75, 0.45], [6.1, -6.2, 0.48], [7.0, -6.4, 0.5], [7.4, -7.1, 0.42], [8.4, -7.9, 0.48], [9.2, -8.6, 0.45], [9.9, -9.2, 0.5]]) {
     const m = add(new THREE.CylinderGeometry(sz / 2, sz / 2, 0.06, 7), stone, x, 0.02, z, false);
     m.rotation.y = x * 3;
     m.scale.z = 0.8;
@@ -780,7 +787,7 @@ export function buildRoom(): Room {
     slab(GARDEN.x1 - 0.08, GARDEN.x1 - 0.04, GARDEN.z0, ROOM.z0, y, y + 0.04, lambert("#5a4634"), false);
   }
   // the kitchen's outside wall closes the garden on the left
-  slab(GARDEN.x0 - 0.12, GARDEN.x0, GARDEN.z0, ROOM.z0 - T, 0, ROOM.h, plaster, false);
+  slab(GARDEN.x0 - 0.12, GARDEN.x0, GARDEN.z0, ROOM.z0 - T - 0.002, 0, ROOM.h - 0.002, plaster, false);
   obstacles.push({ x0: GARDEN.x1 - 0.1, z0: GARDEN.z0 - 2, x1: 14, z1: ROOM.z0 }, { x0: GARDEN.x0, z0: -13, x1: 14, z1: GARDEN.z0 + 0.1 }, { x0: ROOM.x1, z0: ROOM.z0 - 0.1, x1: 14, z1: ROOM.z0 });
 
   // a red maple in the middle of the garden
@@ -838,10 +845,10 @@ export function buildRoom(): Room {
   // back fence so the rain runs off there
   const SAIL_HI = 3.1;
   const SAIL_LO = 2.75;
-  const sailGeo = new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0 + 0.3, GARDEN.z1 - GARDEN.z0 + 0.3, 12, 12).rotateX(-Math.PI / 2);
+  const sailGeo = new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0 - 0.05, GARDEN.z1 - GARDEN.z0 - 0.05, 12, 12).rotateX(-Math.PI / 2);
   const sp = sailGeo.getAttribute("position");
-  const halfW = (GARDEN.x1 - GARDEN.x0 + 0.3) / 2;
-  const halfD = (GARDEN.z1 - GARDEN.z0 + 0.3) / 2;
+  const halfW = (GARDEN.x1 - GARDEN.x0 - 0.05) / 2;
+  const halfD = (GARDEN.z1 - GARDEN.z0 - 0.05) / 2;
   for (let i = 0; i < sp.count; i++) {
     const u = sp.getX(i) / halfW;
     const v = sp.getZ(i) / halfD;
@@ -855,6 +862,31 @@ export function buildRoom(): Room {
   sail.receiveShadow = true;
   // tall posts at the far corners holding it up
   for (const [x, z] of [[GARDEN.x1 - 0.1, GARDEN.z0 + 0.1], [GARDEN.x0 + 0.1, GARDEN.z0 + 0.1]]) slab(x - 0.05, x + 0.05, z - 0.05, z + 0.05, 0, SAIL_LO + 0.05, lambert("#3a2e24"), false);
+
+  // built-in bench along the kitchen's garden wall, with little tables in front
+  const BX0 = GARDEN.x0;
+  const BX1 = GARDEN.x0 + 0.5;
+  const BZ0 = -9.7;
+  const BZ1 = -5.5;
+  slab(BX0, BX1, BZ0, BZ1, 0, 0.41, lambert("#5a4634"));
+  slab(BX0 + 0.02, BX1, BZ0 + 0.02, BZ1 - 0.02, 0.41, 0.47, lambert("#3e4a52"));
+  slab(BX0, BX0 + 0.1, BZ0, BZ1, 0.47, 0.98, lambert("#5a4634"));
+  obstacles.push({ x0: BX0, z0: BZ0, x1: BX1, z1: BZ1 });
+  const cushionCols = ["#b8452e", "#c9b27a", "#4a5a6a"];
+  [-9.0, -7.6, -6.2].forEach((z, i) => {
+    // a back cushion per place, leaning on the backrest
+    const c = add(new THREE.BoxGeometry(0.1, 0.36, 0.42), lambert(cushionCols[i]), BX0 + 0.16, 0.68, z, false);
+    c.rotation.z = -0.15;
+    add(tableGeo(0.55, 0.55, TABLE_H), woodLight, BX1 + 0.5, 0, z);
+    obstacles.push({ x0: BX1 + 0.22, z0: z - 0.28, x1: BX1 + 0.78, z1: z + 0.28 });
+    tables.push({ x: BX1 + 0.5, z });
+    const seat = addSeat("garden bench", BX0 + 0.27, z, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.6);
+    // the wall is behind, so step up from the side
+    seat.stand.set(BX1 + 0.4, z + 0.62);
+  });
+  // a warm lamp on the wall over the bench
+  add(new THREE.BoxGeometry(0.08, 0.22, 0.16), new THREE.MeshLambertMaterial({ color: "#f3e6cc", emissive: "#ffd9a0", emissiveIntensity: 0.9 }), BX0 + 0.04, 1.85, -7.6, false);
+  light(BX0 + 0.4, 1.8, -7.6, 3, 5, "#ffcf96");
 
   // dark green metal bistro furniture
   const metal = lambert("#2d3a33");
