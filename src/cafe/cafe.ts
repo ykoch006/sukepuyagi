@@ -272,7 +272,7 @@ export function createCafe(canvas: HTMLCanvasElement, onStatus: (s: Status) => v
   return {
     setView,
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
-    debug: { you, room, nav },
+    debug: { you, room, nav, rig },
     get view() {
       return view;
     },

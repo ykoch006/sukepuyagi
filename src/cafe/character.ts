@@ -71,6 +71,9 @@ function faceTexture(look: Appearance) {
   return tex;
 }
 
+// where the head sits on the body; poses move it relative to this
+export const HEAD_Y = 0.84;
+
 export type Figure = {
   root: THREE.Group;
   body: THREE.Group;
@@ -84,20 +87,21 @@ export function buildFigure(look: Appearance = DEFAULT_LOOK): Figure {
   const body = new THREE.Group();
   root.add(body);
 
+  // a slim coat: narrow hem, gently fitted waist, sloping shoulders
   const profile = [
     [0, 0],
-    [0.24, 0],
-    [0.26, 0.04],
-    [0.25, 0.2],
-    [0.21, 0.38],
-    [0.15, 0.5],
-    [0.07, 0.56],
+    [0.17, 0],
+    [0.185, 0.04],
+    [0.17, 0.2],
+    [0.145, 0.34],
+    [0.13, 0.44],
+    [0.085, 0.53],
     [0, 0.57],
   ].map(([x, y]) => new THREE.Vector2(x, y));
   body.add(mesh(new THREE.LatheGeometry(profile, 20), smooth(look.coat)));
 
   if (look.bag) {
-    const bag = mesh(new THREE.CapsuleGeometry(0.06, 0.05, 4, 8), smooth(look.bag), -0.24, 0.2, 0.02);
+    const bag = mesh(new THREE.CapsuleGeometry(0.06, 0.05, 4, 8), smooth(look.bag), -0.18, 0.2, 0.03);
     bag.rotation.z = Math.PI / 2;
     body.add(bag);
   }
@@ -105,15 +109,17 @@ export function buildFigure(look: Appearance = DEFAULT_LOOK): Figure {
   const arms: THREE.Group[] = [];
   for (const side of [1, -1]) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(0.17 * side, 0.42, 0);
-    shoulder.add(mesh(new THREE.CapsuleGeometry(0.05, 0.1, 4, 8), smooth(look.coat), 0, -0.08, 0));
-    shoulder.rotation.z = 0.35 * side;
+    shoulder.position.set(0.12 * side, 0.43, 0);
+    shoulder.add(mesh(new THREE.CapsuleGeometry(0.038, 0.13, 4, 8), smooth(look.coat), 0, -0.09, 0));
+    shoulder.rotation.z = 0.25 * side;
     body.add(shoulder);
     arms.push(shoulder);
   }
 
+  body.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.14, 8), smooth(look.skin), 0, 0.6, 0));
+
   const head = new THREE.Group();
-  head.position.y = 0.8;
+  head.position.y = HEAD_Y;
   const skull = mesh(new THREE.SphereGeometry(0.29, 28, 20), new THREE.MeshLambertMaterial({ map: faceTexture(look) }));
   skull.scale.set(1, 0.94, 0.96);
   head.add(skull);
@@ -121,7 +127,7 @@ export function buildFigure(look: Appearance = DEFAULT_LOOK): Figure {
 
   // wolf cut built from flat tapered locks, overlapping in tiers like shingles
   const hair = new THREE.Group();
-  hair.position.y = 0.8;
+  hair.position.y = HEAD_Y;
   hair.add(mesh(new THREE.SphereGeometry(0.3, 24, 16, Math.PI * 1.05, Math.PI * 0.9, 0, Math.PI * 0.66), smooth(look.hair, THREE.DoubleSide)));
   const shades = [smooth(look.hair), smooth(shade(look.hair, 1.6)), smooth(shade(look.hair, 1.25))];
   const lockGeo = new Map<string, THREE.BufferGeometry>();

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { buildFigure, type Appearance, type Figure } from "./character";
+import { buildFigure, HEAD_Y, type Appearance, type Figure } from "./character";
 import type { Seat } from "./room";
 
 type State = "idle" | "walk" | "climb" | "seated" | "rise";
@@ -167,10 +167,10 @@ export class Patron {
       const s = Math.sin(this.phase);
       g.body.position.y = Math.abs(Math.cos(this.phase)) * 0.05 * amp + breathe;
       g.body.rotation.set(Math.min(0.12, this.speed * 0.022), 0, s * 0.12 * amp);
-      g.arms[0].rotation.set(-s * 0.8 * amp, 0, 0.35);
-      g.arms[1].rotation.set(s * 0.8 * amp, 0, -0.35);
+      g.arms[0].rotation.set(-s * 0.8 * amp, 0, 0.25);
+      g.arms[1].rotation.set(s * 0.8 * amp, 0, -0.25);
       g.head.rotation.set(-g.body.rotation.x * 0.7, 0, -s * 0.06 * amp + Math.sin(time * 0.7 + this.seed) * 0.02);
-      g.head.position.y = 0.8;
+      g.head.position.y = HEAD_Y;
     } else {
       g.body.position.y = breathe;
       g.body.rotation.z = 0;
