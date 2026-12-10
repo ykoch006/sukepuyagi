@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeChildren } from "./batch";
+import { skyTexture } from "./sky";
 
 // the café: a 13 x 9 m main room with a reading alcove set into the back wall,
 // a bay pushing out of the right wall, and a back garden through a glass door.
@@ -118,6 +119,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const seats: Seat[] = [];
   const obstacles: Rect[] = [];
   const machines: Machine[] = [];
+  // clock hands move, so they live outside the merged room
+  const clockGroup = new THREE.Group();
   const animated: ((time: number) => void)[] = [];
   const hangers: THREE.Object3D[] = [];
   const rand = rng(7);
@@ -299,6 +302,128 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
   slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, ROOM.h, plaster, false);
   obstacles.push({ x0: ROOM.x0, z0: ROOM.z1, x1: DOOR.x0, z1: ROOM.z1 + T }, { x0: DOOR.x1, z0: ROOM.z1, x1: ROOM.x1, z1: ROOM.z1 + T });
+
+  // ── the café's face to the street: charred-timber cladding below and above
+  // the glass, a deep wooden eave with a warm glow under it, a lit name board,
+  // paper lanterns at the door, a bench, a planter and a chalkboard out front ──
+  {
+    const OUT = ROOM.z1 + T;
+    const boards = pixelTexture(32, 8, (g) => {
+      g.fillStyle = "#2a2622";
+      g.fillRect(0, 0, 32, 8);
+      for (let x = 0; x < 32; x += 3) {
+        g.fillStyle = x % 6 ? "#332e29" : "#24201c";
+        g.fillRect(x, 0, 2, 8);
+      }
+    });
+    const clad = (x0: number, x1: number, y0: number, y1: number) => {
+      const t = boards.clone();
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set((x1 - x0) / 1.2, (y1 - y0) / 1);
+      t.needsUpdate = true;
+      slab(x0, x1, OUT, OUT + 0.025, y0, y1, new THREE.MeshLambertMaterial({ map: t }), false);
+    };
+    for (const [x0, x1] of [[ROOM.x0, DOOR.x0 - 0.1], [DOOR.x1 + 0.1, ROOM.x1]]) {
+      clad(x0, x1, 0, SILL - 0.04);
+      clad(x0, x1, HEAD, ROOM.h);
+    }
+    clad(DOOR.x0 - 0.1, DOOR.x1 + 0.1, 2.3, ROOM.h);
+    // a stone step at the door
+    slab(DOOR.x0 - 0.25, DOOR.x1 + 0.25, OUT, OUT + 0.45, -0.02, 0.08, lambert("#7a7670"), false);
+
+    // the eave: a deep timber canopy the length of the front, a dark tile edge,
+    // and a strip of warm light under it washing down the glass
+    const EAVE = 0.95;
+    slab(ROOM.x0 - 0.1, ROOM.x1 + 0.1, OUT, OUT + EAVE, ROOM.h - 0.02, ROOM.h + 0.1, lambert("#5a4230"));
+    slab(ROOM.x0 - 0.15, ROOM.x1 + 0.15, OUT + EAVE - 0.08, OUT + EAVE + 0.04, ROOM.h + 0.06, ROOM.h + 0.2, lambert("#2c3038"));
+    for (let x = ROOM.x0 + 0.4; x < ROOM.x1; x += 0.8) slab(x - 0.03, x + 0.03, OUT, OUT + EAVE, ROOM.h - 0.08, ROOM.h - 0.02, lambert("#4a3424"), false);
+    add(new THREE.BoxGeometry(ROOM.x1 - ROOM.x0 - 0.4, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: "#ffd59a" }), 0, ROOM.h - 0.035, OUT + 0.2, false);
+
+    // the name board over the eave, lit from below
+    const name = pixelTexture(160, 28, (g) => {
+      g.fillStyle = "#3a2a1e";
+      g.fillRect(0, 0, 160, 28);
+      g.fillStyle = "#5a4230";
+      g.fillRect(0, 0, 160, 2);
+      g.fillRect(0, 26, 160, 2);
+      g.fillStyle = "#f4e2b8";
+      g.font = "bold 15px monospace";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("sukepuyagi", 80, 12);
+      g.font = "7px monospace";
+      g.fillStyle = "#d8b880";
+      g.fillText("coffee · tea · tavli", 80, 22);
+    });
+    add(new THREE.PlaneGeometry(2.9, 0.52), new THREE.MeshBasicMaterial({ map: name }), 0, ROOM.h + 0.55, OUT + 0.03, false);
+    slab(-1.5, 1.5, OUT, OUT + 0.02, ROOM.h + 0.27, ROOM.h + 0.29, lambert("#2a2622"), false);
+
+    // red paper lanterns either side of the door
+    const lanternTex = pixelTexture(8, 16, (g) => {
+      g.fillStyle = "#c8402a";
+      g.fillRect(0, 0, 8, 16);
+      g.fillStyle = "#e8603a";
+      for (let y = 1; y < 16; y += 3) g.fillRect(0, y, 8, 1);
+      g.fillStyle = "#1e1a18";
+      g.fillRect(3, 5, 2, 6);
+    });
+    for (const x of [DOOR.x0 - 0.45, DOOR.x1 + 0.45]) {
+      add(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 4), iron, x, ROOM.h - 0.17, OUT + 0.45, false);
+      const l = add(new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1.35, 1), new THREE.MeshBasicMaterial({ map: lanternTex }), x, ROOM.h - 0.55, OUT + 0.45, false);
+      l.rotation.y = 0.6;
+      for (const dy of [-0.24, 0.24]) add(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10), lambert("#1e1a18"), x, ROOM.h - 0.55 + dy, OUT + 0.45, false);
+    }
+
+    // a wooden bench under the right-hand window
+    const benchWood = lambert("#7a5a3e");
+    slab(1.5, 3.6, OUT + 0.05, OUT + 0.45, 0.42, 0.47, benchWood);
+    for (const x of [1.6, 3.5]) slab(x - 0.04, x + 0.04, OUT + 0.08, OUT + 0.42, 0, 0.42, lambert("#4a3424"));
+    obstacles.push({ x0: 1.45, x1: 3.65, z0: OUT, z1: OUT + 0.5 });
+
+    // a long planter box of low shrubs and a little pine by the left of the door
+    slab(-2.45, -1.15, OUT + 0.02, OUT + 0.42, 0, 0.4, lambert("#5a4230"));
+    for (let i = 0; i < 5; i++) {
+      const sh = add(new THREE.IcosahedronGeometry(0.17, 0), lambert(i % 2 ? "#4a6e40" : "#3c5e36"), -2.3 + i * 0.26, 0.5, OUT + 0.22, false);
+      sh.scale.y = 0.75;
+    }
+    // (snow sits on top of it)
+    slab(-2.4, -1.2, OUT + 0.05, OUT + 0.39, 0.6, 0.63, lambert("#e4e6ee"), false);
+    obstacles.push({ x0: -2.5, x1: -1.1, z0: OUT, z1: OUT + 0.47 });
+
+    // the chalkboard sign out on the pavement, turned to catch people walking by
+    const chalk = pixelTexture(24, 32, (g) => {
+      g.fillStyle = "#1e2420";
+      g.fillRect(0, 0, 24, 32);
+      g.fillStyle = "#e8e4d8";
+      g.font = "6px monospace";
+      g.textAlign = "center";
+      g.fillText("today", 12, 7);
+      g.fillStyle = "#d8b880";
+      g.fillText("freddo", 12, 15);
+      g.fillStyle = "#c8e0c0";
+      g.fillText("matcha", 12, 22);
+      g.fillStyle = "#e8a8a0";
+      g.fillText("frappé", 12, 29);
+    });
+    const board = new THREE.Group();
+    board.position.set(-1.65, 0, OUT + 1.15);
+    board.rotation.y = 0.35;
+    for (const k of [-1, 1]) {
+      const leaf = new THREE.Group();
+      leaf.rotation.x = k * 0.2;
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.82, 0.03), lambert("#6a4a30"));
+      frame.position.set(0, 0.42, 0);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.7), new THREE.MeshBasicMaterial({ map: chalk }));
+      face.position.set(0, 0.44, k * 0.017);
+      if (k < 0) face.rotation.y = Math.PI;
+      leaf.add(frame, face);
+      leaf.position.z = k * 0.09;
+      board.add(leaf);
+    }
+    board.traverse((o) => (o.castShadow = true));
+    group.add(board);
+    obstacles.push({ x0: -1.95, x1: -1.35, z0: OUT + 0.85, z1: OUT + 1.45 });
+  }
 
   // pale flat ceiling over the main room
   add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), ceilingMat, 0, ROOM.h, 0, false);
@@ -691,6 +816,94 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     face.rotation.y = -Math.PI / 2;
     obstacles.push({ x0: X0, x1: X1, z0: Z0, z1: Z1 });
     machines.push({ kind: "vending", x: X0 - 0.55, z: (Z0 + Z1) / 2 });
+  }
+
+  // ── world clocks along the right wall over the vending machine: london in
+  // the middle, bigger, with tokyo, new york and athens round it. real time. ──
+  {
+    const zones: [string, string, number, number][] = [
+      // label, time zone, z, size
+      ["tokyo", "Asia/Tokyo", 1.05, 0.2],
+      ["london", "Europe/London", 1.95, 0.3],
+      ["new york", "America/New_York", 2.85, 0.2],
+      ["athens", "Europe/Athens", 3.65, 0.2],
+    ];
+    const X = ROOM.x1 - 0.03;
+    const handMat = lambert("#1e1e22");
+    const redHand = new THREE.MeshBasicMaterial({ color: "#c8402a" });
+    // each zone's offset from utc, in minutes, refreshed once a minute (summer time moves it)
+    const offsetOf = (tz: string, now: Date) => {
+      const p = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(now);
+      const get = (t: string) => Number(p.find((x) => x.type === t)?.value);
+      const local = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+      return Math.round((local - Math.floor(now.getTime() / 60000) * 60000) / 60000);
+    };
+    const clocks = zones.map(([label, tz, z, r]) => {
+      const y = 2.45;
+      const face = pixelTexture(48, 48, (g) => {
+        g.fillStyle = "#f2ede0";
+        g.beginPath();
+        g.arc(24, 24, 23, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = "#2a2622";
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          const big = i % 3 === 0;
+          g.fillRect(Math.round(24 + Math.sin(a) * 19) - (big ? 1 : 0), Math.round(24 - Math.cos(a) * 19) - (big ? 1 : 0), big ? 3 : 2, big ? 3 : 2);
+        }
+      });
+      const disc = add(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ map: face, transparent: true }), X - 0.012, y, z, false);
+      disc.rotation.y = -Math.PI / 2;
+      const rim = add(new THREE.TorusGeometry(r, 0.018, 6, 24), lambert("#3a2a1e"), X - 0.012, y, z, false);
+      rim.rotation.y = -Math.PI / 2;
+      // the name plate under it
+      const plate = pixelTexture(48, 10, (g) => {
+        g.fillStyle = "#3a2a1e";
+        g.fillRect(0, 0, 48, 10);
+        g.fillStyle = label === "london" ? "#f4d890" : "#e8e0cc";
+        g.font = "7px monospace";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(label, 24, 5.5);
+      });
+      const tag = add(new THREE.PlaneGeometry(0.42, 0.09), new THREE.MeshBasicMaterial({ map: plate }), X - 0.012, y - r - 0.11, z, false);
+      tag.rotation.y = -Math.PI / 2;
+      // hands turn about the wall's normal (x), in their own group kept out of the merge
+      const hands = new THREE.Group();
+      hands.position.set(X - 0.03, y, z);
+      const hand = (len: number, w: number, mat: THREE.Material, dx: number) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.006, len, w).translate(0, len / 2 - len * 0.12, 0), mat);
+        const pivot = new THREE.Group();
+        pivot.position.x = -dx;
+        pivot.add(m);
+        hands.add(pivot);
+        return pivot;
+      };
+      const h = hand(r * 0.55, 0.026, handMat, 0);
+      const m = hand(r * 0.8, 0.018, handMat, 0.004);
+      const sec = hand(r * 0.85, 0.008, redHand, 0.008);
+      clockGroup.add(hands);
+      return { tz, h, m, sec, off: 0 };
+    });
+    let lastMin = -1;
+    animated.push(() => {
+      const now = new Date();
+      const min = Math.floor(now.getTime() / 60000);
+      if (min !== lastMin) {
+        lastMin = min;
+        for (const c of clocks) c.off = offsetOf(c.tz, now);
+      }
+      for (const c of clocks) {
+        const t = (now.getTime() / 1000 + c.off * 60) % 86400;
+        const hrs = (t / 3600) % 12;
+        const mins = (t / 60) % 60;
+        const secs = Math.floor(t % 60);
+        // facing -x, so a clockwise turn seen from the room is +x rotation
+        c.h.rotation.x = (hrs / 12) * Math.PI * 2;
+        c.m.rotation.x = (mins / 60) * Math.PI * 2;
+        c.sec.rotation.x = (secs / 60) * Math.PI * 2;
+      }
+    });
   }
 
   // menu boards above the back bar
@@ -1150,23 +1363,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const GROUND_H = 3.2;
   const FLOOR_H = 2.8;
 
-  // dusk sky, seen in the gaps between roofs
-  const sky = pixelTexture(2, 64, (g) => {
-    const grad = g.createLinearGradient(0, 0, 0, 64);
-    // the cylinder runs from 30 m below the horizon to 270 m above it, so the
-    // skyline sits 90% of the way down: the glow goes just above that
-    grad.addColorStop(0, "#1a2044");
-    grad.addColorStop(0.42, "#3a3c6e");
-    grad.addColorStop(0.58, "#6a5a8c");
-    grad.addColorStop(0.7, "#b47490");
-    grad.addColorStop(0.8, "#e88c7a");
-    grad.addColorStop(0.88, "#f6b07a");
-    grad.addColorStop(0.92, "#fac890");
-    grad.addColorStop(1, "#7a6074");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 2, 64);
-  });
-  sky.magFilter = sky.minFilter = THREE.LinearFilter;
+  // the sky, following the time of day in the uk (see sky.ts)
+  const sky = skyTexture;
   add(new THREE.CylinderGeometry(560, 560, 300, 32, 1, true), new THREE.MeshBasicMaterial({ map: sky, fog: false, side: THREE.BackSide }), -120, 120, 40, false);
 
   // paving outside the café, the lane with white edge lines, gutter covers
@@ -1856,6 +2054,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // hundreds of draw calls become a few dozen. animated parts live in their own
   // sub-groups and seat pick boxes are invisible, so both stay as they are.
   mergeChildren(group);
+  group.add(clockGroup);
 
   return {
     group,
