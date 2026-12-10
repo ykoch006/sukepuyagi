@@ -12,11 +12,12 @@ import { stored } from "./os/store";
 import { icon } from "./os/icons";
 import { applyTheme } from "./os/themes";
 import { createSfx } from "./os/sounds";
+import { createDesktop } from "./os/desktop";
 import { reduceMotion, settings } from "./os/settings";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "calculator" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "calculator" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -91,8 +92,26 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   };
 
   // ── the apps and their windows ──
-  const ctx: AppCtx = { vault, timer, open: (id) => wins.open(id) };
-  function lazy(id: AppId, title: string, size: AppDef["size"], min: AppDef["min"], load: () => Promise<(b: HTMLElement, c: AppCtx) => void>): AppDef {
+  // an app can be opened at one of its things (files → a note); the app takes
+  // it once it's mounted
+  const takers = new Map<string, (arg: string) => void>();
+  const waiting = new Map<string, string>();
+  const ctx: AppCtx = {
+    vault,
+    timer,
+    open: async (id, arg) => {
+      if (arg !== undefined) waiting.set(id, arg);
+      await wins.open(id);
+      const take = takers.get(id);
+      const a = waiting.get(id);
+      if (take && a !== undefined) {
+        waiting.delete(id);
+        take(a);
+      }
+    },
+  };
+  type Mount = (b: HTMLElement, c: AppCtx) => void | { take?: (arg: string) => void };
+  function lazy(id: AppId, title: string, size: AppDef["size"], min: AppDef["min"], load: () => Promise<Mount>): AppDef {
     return {
       id,
       title,
@@ -104,7 +123,8 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
         try {
           const mount = await load();
           b.replaceChildren();
-          mount(b, ctx);
+          const api = mount(b, ctx);
+          if (api && api.take) takers.set(id, api.take);
         } catch {
           // a new version went up and the old file's gone: a reload fixes it
           b.replaceChildren(el("p", "appEmpty", "couldn't open this. reload the page to try again."));
@@ -120,6 +140,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     lazy("tasks", "tasks", { w: 0.6, h: 0.78 }, { w: 320, h: 240 }, () => import("./apps/tasks").then((m) => m.mountTasks)),
     lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),
     lazy("calendar", "calendar", { w: 0.76, h: 0.84 }, { w: 340, h: 300 }, () => import("./apps/calendar").then((m) => m.mountCalendar)),
+    lazy("files", "files", { w: 0.72, h: 0.76 }, { w: 340, h: 240 }, () => import("./apps/files").then((m) => m.mountFiles)),
     lazy("calculator", "calculator", { w: 0.46, h: 0.66 }, { w: 260, h: 300 }, () => import("./apps/calculator").then((m) => m.mountCalculator)),
     { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
     { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
@@ -149,33 +170,15 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   });
   narrow.addEventListener("change", () => wins.placeAll());
 
-  // ── desktop icons: double-click (or a tap) opens ──
-  const icons = q<HTMLElement>(".deskIcons");
+  // ── desktop icons and folders (os/desktop.ts) ──
   const coarse = matchMedia("(pointer: coarse)");
-  for (const app of APPS.filter((a) => a.desktop)) {
-    const li = el("li");
-    const b = el("button", "deskIcon");
-    b.type = "button";
-    b.dataset.app = app.id;
-    const img = el("img");
-    img.src = icon(app.id);
-    img.alt = "";
-    b.append(img, el("span", "", app.title));
-    b.addEventListener("click", () => {
-      for (const o of icons.querySelectorAll(".deskIcon")) o.removeAttribute("aria-selected");
-      b.setAttribute("aria-selected", "true");
-      if (coarse.matches) wins.open(app.id);
-    });
-    b.addEventListener("dblclick", () => wins.open(app.id));
-    b.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") wins.open(app.id);
-    });
-    li.append(b);
-    icons.append(li);
-  }
-  // a click on the empty desktop clears the selection
-  desktop.addEventListener("pointerdown", (e) => {
-    if (e.target === desktop || e.target === icons) for (const o of icons.querySelectorAll(".deskIcon")) o.removeAttribute("aria-selected");
+  const desk2 = createDesktop({
+    desktop,
+    list: q<HTMLElement>(".deskIcons"),
+    apps: APPS.filter((a) => a.desktop).map((a) => ({ id: a.id, title: a.title })),
+    vault,
+    wins,
+    coarse: () => coarse.matches,
   });
 
   // ── the taskbar ──
@@ -205,6 +208,14 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     li.append(b);
     startMenu.append(li);
   }
+  const folderItem = el("li", "menuSep");
+  folderItem.append(
+    button("menuItem", "new folder", () => {
+      menu(false);
+      desk2.newFolder();
+    }),
+  );
+  startMenu.append(folderItem);
   const closeItem = el("li", "menuSep");
   closeItem.append(button("menuItem", "close the laptop", () => open(false)));
   startMenu.append(closeItem);
@@ -216,8 +227,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     const t = wins.top();
     tasks.replaceChildren(
       ...wins.order.map((id) => {
-        const app = APPS.find((a) => a.id === id)!;
-        const b = button("task", app.title, () => (wins.top() === id ? wins.minimise(id) : wins.focus(id)));
+        const b = button("task", wins.title(id), () => (wins.top() === id ? wins.minimise(id) : wins.focus(id)));
         const img = el("img");
         img.src = icon(id);
         img.alt = "";
@@ -226,7 +236,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
         return b;
       }),
     );
-    for (const b of icons.querySelectorAll<HTMLElement>(".deskIcon")) b.dataset.open = String(wins.isOpen(b.dataset.app!));
+    for (const b of desktop.querySelectorAll<HTMLElement>(".deskIcon")) b.dataset.open = String(wins.isOpen(b.dataset.app ?? `folder:${b.dataset.folder}`));
   }
   const setFull = (on: boolean) => {
     full = on;

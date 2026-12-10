@@ -37,14 +37,17 @@ export type DeskState = {
   opened: number;
 };
 
+// known: the apps' ids. a folder's window (folder:…) is kept too; if the folder's
+// gone by the time the laptop opens, its window is dropped then
+const knownId = (known: string[], id: string) => known.includes(id) || /^folder:[a-z0-9-]{6,40}$/.test(id);
 export function cleanDesk(raw: Record<string, unknown>, known: string[]): Partial<DeskState> {
   const wins: Record<string, WinState> = {};
   if (raw.wins && typeof raw.wins === "object")
     for (const [id, w] of Object.entries(raw.wins as Record<string, any>)) {
       const rect = validFrac(w?.rect);
-      if (known.includes(id) && rect) wins[id] = { rect, min: w.min === true, max: w.max === true };
+      if (knownId(known, id) && rect) wins[id] = { rect, min: w.min === true, max: w.max === true };
     }
-  const order = Array.isArray(raw.order) ? [...new Set(raw.order.filter((id): id is string => typeof id === "string" && known.includes(id) && !!wins[id]))] : [];
+  const order = Array.isArray(raw.order) ? [...new Set(raw.order.filter((id): id is string => typeof id === "string" && knownId(known, id) && !!wins[id]))] : [];
   return { wins, order, opened: typeof raw.opened === "number" ? raw.opened : 0 };
 }
 
@@ -283,6 +286,9 @@ export function createWindows({ desk, apps, state, sfx, narrow, onLayout, onChan
     },
     // the laptop opened: put back the windows that were open, as they were
     async restore() {
+      // windows of things that are gone (a deleted folder) aren't reopened
+      const gone = st().order.filter((id) => !defs.has(id));
+      if (gone.length) state.update({ order: st().order.filter((id) => defs.has(id)) });
       for (const id of st().order) {
         const def = defs.get(id);
         if (!def) continue;
@@ -306,5 +312,23 @@ export function createWindows({ desk, apps, state, sfx, narrow, onLayout, onChan
     // the slot to put the youtube screen in, when music is in front
     frame: (id: string) => frames.get(id) ?? null,
     placeAll,
+    // a window made after the start (a folder's), or one changing its title
+    add(def: AppDef) {
+      defs.set(def.id, def);
+      const f = frames.get(def.id);
+      if (f) {
+        f.querySelector(".winTitle")!.textContent = def.title;
+        f.setAttribute("aria-label", def.title);
+      }
+    },
+    // a window that can't come back (its folder was deleted)
+    remove(id: string) {
+      close(id);
+      frames.get(id)?.remove();
+      frames.delete(id);
+      mounted.delete(id);
+      defs.delete(id);
+    },
+    title: (id: string) => defs.get(id)?.title ?? id,
   };
 }

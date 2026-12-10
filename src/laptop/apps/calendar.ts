@@ -132,4 +132,13 @@ export function mountCalendar(body: HTMLElement, { vault, open: openApp }: AppCt
   events.onChange(paint);
   tasks.onChange(paint);
   paint();
+  return {
+    take(d: string) {
+      if (!isDay(d)) return;
+      year = fromDay(d).getFullYear();
+      month = fromDay(d).getMonth();
+      picked = d;
+      paint();
+    },
+  };
 }

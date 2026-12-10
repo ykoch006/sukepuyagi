@@ -170,6 +170,39 @@ const ICONS: Record<string, string[]> = {
     "..kssssssssssk",
     "..kkkkkkkkkkkk",
   ],
+  files: [
+    "",
+    "..kkkkkkkkkkkk",
+    "..kssssssssssk",
+    "..kskkkkkkkksk",
+    "..kskwwwwwwksk",
+    "..kssssssssssk",
+    "..kssssssssssk",
+    "..kskkkkkkkksk",
+    "..kskwwwwwwksk",
+    "..kssssssssssk",
+    "..kssssssssssk",
+    "..kskkkkkkkksk",
+    "..kskwwwwwwksk",
+    "..kssssssssssk",
+    "..kkkkkkkkkkkk",
+  ],
+  folder: [
+    "",
+    "",
+    ".kkkkk",
+    "kyyyyyk",
+    "kyyyyyykkkkkkkk",
+    "kyyyyyyyyyyyyyk",
+    "kcccccccccccccck",
+    "kyyyyyyyyyyyyyyk",
+    "kyyyyyyyyyyyyyyk",
+    "kyyyyyyyyyyyyyyk",
+    "kyyyyyyyyyyyyyyk",
+    "kyyyyyyyyyyyyyyk",
+    "kyyyyyyyyyyyyyyk",
+    "kkkkkkkkkkkkkkkk",
+  ],
   cafe: [
     "",
     "....m..m",
@@ -191,6 +224,7 @@ const cache = new Map<string, string>();
 
 // a data url for the icon (a plain square if there isn't one by that name)
 export function icon(id: string): string {
+  if (id.startsWith("folder:")) id = "folder";
   const hit = cache.get(id);
   if (hit) return hit;
   const rows = ICONS[id] ?? ["", ".kkkkkkkkkkkkkk", ...Array(12).fill(".kwwwwwwwwwwwwk"), ".kkkkkkkkkkkkkk"];

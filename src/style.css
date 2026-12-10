@@ -656,6 +656,16 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
 .deskIcon:focus-visible { outline: none; border-color: var(--os-icon-text, #fff) !important; }
 .ytCorner { position: absolute; right: 14px; bottom: 14px; width: 220px; height: 200px; pointer-events: none; }
 
+.deskIcon[data-dragging="true"] { opacity: 0.4; }
+.deskIcon[data-drop="true"] span, .folderBody[data-drop="true"] { outline: 2px dashed var(--os-accent); outline-offset: 2px; }
+.deskRename { width: 64px; font: inherit; padding: 0 2px; color: #000; background: #fff; border: 1px solid #000; text-align: center; }
+.deskGhost { position: absolute; z-index: 1000; pointer-events: none; opacity: 0.8; }
+.deskGhost img { width: 32px; height: 32px; }
+.folderBody { padding: 8px; overflow-y: auto; align-content: start; }
+.folderView { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 4px; align-content: flex-start; }
+.folderBody .deskIcon { color: var(--os-text) !important; text-shadow: none; }
+.ctxMenu { position: absolute; z-index: 1001; margin: 0; padding: 3px; list-style: none; min-width: 150px; background: var(--os-face); border: var(--os-border); box-shadow: var(--os-edge); color: var(--os-text); }
+
 /* ── windows ── */
 .win {
   position: absolute;
@@ -874,6 +884,27 @@ textarea.appField { resize: none; line-height: 1.5; }
 .calcHistory li { padding: 2px 0; }
 .osToasts { position: absolute; right: 10px; bottom: 10px; z-index: 900; display: grid; gap: 6px; justify-items: end; pointer-events: none; }
 .osToast { pointer-events: auto; max-width: 260px; padding: 6px 10px !important; text-align: left; background: var(--os-face) !important; border: var(--os-border) !important; box-shadow: var(--os-edge); color: var(--os-text); }
+.filesApp { padding: 8px 10px 4px; gap: 8px; grid-template-columns: minmax(130px, 26%) 1fr; grid-template-rows: 1fr auto; overflow: hidden; }
+.filesApp > .appStatus { grid-column: 1 / -1; }
+.filesSide { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; min-height: 0; border-right: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); padding-right: 6px; }
+.filesPlace { display: flex !important; align-items: center; gap: 6px; padding: 3px 6px !important; text-align: left; }
+.filesPlace[data-depth="1"] { padding-left: 22px !important; }
+.filesPlace img { width: 16px; height: 16px; flex: none; }
+.filesPlace span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filesPlace[aria-pressed="true"] { background: var(--os-select) !important; color: #fff; }
+.filesMain { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
+.filesHead { display: flex; gap: 8px; align-items: center; }
+.filesWhere { flex: 1; color: var(--os-mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filesList { flex: 1; min-height: 0; overflow: auto; background: var(--os-field); border: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); }
+.filesTable { width: 100%; border-collapse: collapse; }
+.filesTable th { position: sticky; top: 0; text-align: left; font-weight: normal; color: var(--os-mute); background: var(--os-face); padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); }
+.filesTable td { padding: 3px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.filesRow { cursor: default; }
+.filesRow:focus-visible { outline: 1px dotted var(--os-accent); outline-offset: -1px; }
+.filesRow[aria-selected="true"] { background: var(--os-select); color: #fff; }
+.filesName { display: flex; align-items: center; gap: 6px; }
+.filesName img { width: 16px; height: 16px; flex: none; }
+.filesSize { color: var(--os-mute); text-align: right; font-variant-numeric: tabular-nums; }
 .setDanger[data-sure="true"] { background: #a2412c !important; color: #fff; }
 
 /* ── settings ── */
@@ -958,6 +989,9 @@ textarea.appField { resize: none; line-height: 1.5; }
   .task { font-size: 0; gap: 0; padding: 0 6px !important; flex: none; }
   .startBtn { padding: 0 6px !important; }
   .winBody.setApp { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .filesApp { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .filesSide { flex-direction: row; overflow-x: auto; border-right: 0; padding: 0; }
+  .filesTable td:nth-child(2), .filesTable th:nth-child(2) { display: none; }
   .split { grid-template-columns: 1fr; grid-template-rows: minmax(110px, 32%) 1fr auto; }
   .calBody, .calcBody { grid-template-columns: 1fr; overflow-y: auto; }
   .taskAdd { grid-template-columns: 1fr 1fr; }
