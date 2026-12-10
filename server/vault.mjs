@@ -14,6 +14,8 @@ export const KINDS = {
   event: 2_000,
   calc: 4_000,
   pref: 8_000,
+  // each browser's own day-by-day counts (statsdata.ts): 180 days of them
+  stat: 24_000,
 };
 // how many live items of one kind an account can have
 export const PER_KIND = 2_000;

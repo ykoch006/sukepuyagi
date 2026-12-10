@@ -17,7 +17,7 @@ import { reduceMotion, settings } from "./os/settings";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "calculator" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -141,6 +141,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),
     lazy("calendar", "calendar", { w: 0.76, h: 0.84 }, { w: 340, h: 300 }, () => import("./apps/calendar").then((m) => m.mountCalendar)),
     lazy("files", "files", { w: 0.72, h: 0.76 }, { w: 340, h: 240 }, () => import("./apps/files").then((m) => m.mountFiles)),
+    lazy("stats", "stats", { w: 0.64, h: 0.8 }, { w: 320, h: 300 }, () => import("./apps/stats").then((m) => m.mountStats)),
     lazy("calculator", "calculator", { w: 0.46, h: 0.66 }, { w: 260, h: 300 }, () => import("./apps/calculator").then((m) => m.mountCalculator)),
     { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
     { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
@@ -369,10 +370,24 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     check("chime when time's up", "chime"),
   );
   const tFace = el("div", "tFace");
-  tFace.append(tPhase, tTime, tRounds, tKeys);
+  // what this focus is for: said back when it ends ("focus done: …")
+  const tGoal = el("input", "appField tGoal");
+  tGoal.placeholder = "what's this focus for?";
+  tGoal.maxLength = 120;
+  tGoal.setAttribute("aria-label", "goal for this focus");
+  tGoal.addEventListener("change", () => {
+    timer.setTask(tGoal.value);
+    paintTimer();
+  });
+  tGoal.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") tGoal.blur();
+  });
+  tFace.append(tPhase, tTime, tRounds, tKeys, tGoal);
   timerApp.append(tFace, tSet);
   function paintTimer() {
     tPhase.textContent = timer.task ? `${PHASE_NAME[timer.phase]} · ${timer.task}` : PHASE_NAME[timer.phase];
+    if (document.activeElement !== tGoal) tGoal.value = timer.task ?? "";
+    tGoal.hidden = timer.phase !== "focus";
     tTime.textContent = clock(timer.left);
     tStart.textContent = timer.running ? "pause" : timer.left < timer.total - 1 ? "resume" : "start";
     const n = timer.settings.rounds;

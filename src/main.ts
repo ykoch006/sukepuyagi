@@ -14,6 +14,7 @@ import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
 import { createVault } from "./laptop/os/vault";
 import { startReminders } from "./laptop/os/reminders";
+import { startStats } from "./laptop/os/stats";
 import { frameRates, reduceMotion, settings } from "./laptop/os/settings";
 import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
@@ -699,9 +700,12 @@ const chime = (up: boolean) => {
     o.stop(t + 2.3);
   });
 };
-timer.onEnd = (ended, next) => {
+timer.onEnd = (ended, next, task) => {
   if (timer.settings.chime) chime(next === "focus");
-  chat.note(ended === "focus" ? "time for a break" : "back to it");
+  if (ended === "focus") stats.session();
+  const say = ended === "focus" ? (task ? `focus done: ${task}. time for a break` : "time for a break") : "back to it";
+  chat.note(say);
+  if (laptop.isOpen) laptop.notify(say);
 };
 const laptopEl = $<HTMLElement>(".laptop");
 let laptopReady: ReturnType<typeof createLaptop> | null = null;
@@ -741,6 +745,7 @@ const laptop = createLaptop({
   signedIn: () => aura.server,
 });
 laptopReady = laptop;
+const stats = startStats(vault, { seated: () => !!cafe?.seated, focusing: () => timer.running && timer.phase === "focus" });
 startReminders(vault, (text) => {
   chat.note(text);
   if (laptop.isOpen) laptop.notify(text);

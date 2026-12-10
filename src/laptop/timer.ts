@@ -29,7 +29,8 @@ export class Pomodoro {
   settings = load(SETTINGS, DEFAULTS);
   private state: State;
   // a phase ended: what it was, and what's next
-  onEnd: ((ended: Phase, next: Phase) => void) | null = null;
+  // task: what the focus that ended was for, if anything
+  onEnd: ((ended: Phase, next: Phase, task: string | null) => void) | null = null;
 
   constructor() {
     this.state = load<State>(STATE, { phase: "focus", round: 1, endsAt: null, left: this.length("focus") });
@@ -84,6 +85,11 @@ export class Pomodoro {
     this.state = { ...this.state, phase: "focus", endsAt: null, left: this.length("focus"), task: task.slice(0, 120) };
     this.start();
   }
+  // what this focus (or the next one) is for, without starting it
+  setTask(task: string) {
+    this.state = { ...this.state, task: task.trim().slice(0, 120) || null };
+    this.store();
+  }
   // the task this focus is for, if one was picked
   get task() {
     return this.state.phase === "focus" ? (this.state.task ?? null) : null;
@@ -109,6 +115,7 @@ export class Pomodoro {
   private advance(ended: boolean) {
     const s = this.state;
     const from = s.phase;
+    const task = from === "focus" ? (s.task ?? null) : null;
     let next: Phase;
     if (from === "focus") next = s.round >= this.settings.rounds ? "long" : "short";
     else {
@@ -121,7 +128,7 @@ export class Pomodoro {
     s.left = this.length(next);
     s.endsAt = ended && this.settings.autoStart ? Date.now() + s.left * 1000 : null;
     this.store();
-    if (ended) this.onEnd?.(from, next);
+    if (ended) this.onEnd?.(from, next, task);
   }
 
   private store() {

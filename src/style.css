@@ -905,6 +905,25 @@ textarea.appField { resize: none; line-height: 1.5; }
 .filesName { display: flex; align-items: center; gap: 6px; }
 .filesName img { width: 16px; height: 16px; flex: none; }
 .filesSize { color: var(--os-mute); text-align: right; font-variant-numeric: tabular-nums; }
+.tGoal { margin-top: 10px; width: 100%; text-align: center; }
+.statsApp { position: relative; padding: 8px 10px 4px; gap: 8px; grid-template-rows: auto auto auto auto; align-content: start; overflow-y: auto; }
+.statTiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+.statTile { display: grid; padding: 6px 8px; background: var(--os-field); border: 1px solid color-mix(in srgb, var(--os-text) 14%, transparent); }
+.statTile strong { font-size: 1.35em; font-weight: normal; font-variant-numeric: tabular-nums; }
+.statTile span { color: var(--os-mute); font-size: 0.9em; }
+.statCharts { display: grid; gap: 10px; align-content: start; }
+.statFig { margin: 0; }
+.statFig figcaption { color: var(--os-mute); margin-bottom: 2px; }
+.statChart { width: 100%; height: auto; display: block; overflow: visible; }
+.statBar { fill: var(--os-accent); }
+.statGrid { stroke: color-mix(in srgb, var(--os-text) 10%, transparent); stroke-width: 1; }
+.statBase { stroke: color-mix(in srgb, var(--os-text) 35%, transparent); stroke-width: 1; }
+.statAxis { fill: var(--os-mute); font-size: 9px; font-family: inherit; }
+.statHit { fill: transparent; outline: none; }
+.statHit:hover, .statHit:focus-visible { fill: color-mix(in srgb, var(--os-text) 7%, transparent); }
+.statTip { position: absolute; z-index: 5; transform: translate(-50%, -100%); padding: 2px 6px; white-space: nowrap; pointer-events: none; background: var(--os-face); color: var(--os-text); border: var(--os-border); box-shadow: var(--os-edge); }
+.statTable td, .statTable th { text-align: right; }
+.statTable td:first-child, .statTable th:first-child { text-align: left; }
 .setDanger[data-sure="true"] { background: #a2412c !important; color: #fff; }
 
 /* ── settings ── */
