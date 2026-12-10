@@ -10,6 +10,8 @@ export type AppCtx = {
   // bring another app forward (tasks → timer, calendar → tasks)
   // optionally at one of its things: a note's id, a journal day
   open: (id: string, arg?: string) => void;
+  // the apps on the desktop, for things that list them (the terminal)
+  apps: () => { id: string; title: string }[];
 };
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {

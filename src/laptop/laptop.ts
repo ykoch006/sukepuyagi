@@ -17,7 +17,7 @@ import { reduceMotion, settings } from "./os/settings";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "pet" | "terminal" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -99,6 +99,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   const ctx: AppCtx = {
     vault,
     timer,
+    apps: () => APPS.filter((a) => a.desktop).map((a) => ({ id: a.id, title: a.title })),
     open: async (id, arg) => {
       if (arg !== undefined) waiting.set(id, arg);
       await wins.open(id);
@@ -148,6 +149,8 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     lazy("minesweeper", "minesweeper", { w: 0.6, h: 0.8 }, { w: 300, h: 340 }, () => import("./apps/games/minesweeper").then((m) => m.mountMinesweeper)),
     lazy("chess", "chess", { w: 0.6, h: 0.9 }, { w: 300, h: 380 }, () => import("./apps/games/board").then((m) => m.mountChess)),
     lazy("reversi", "reversi", { w: 0.56, h: 0.88 }, { w: 300, h: 360 }, () => import("./apps/games/board").then((m) => m.mountReversi)),
+    lazy("pet", "pet", { w: 0.5, h: 0.72 }, { w: 280, h: 320 }, () => import("./apps/pet/pet").then((m) => m.mountPet)),
+    lazy("terminal", "terminal", { w: 0.66, h: 0.7 }, { w: 300, h: 220 }, () => import("./apps/terminal/terminal").then((m) => m.mountTerminal)),
     { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
     {
       id: "settings",

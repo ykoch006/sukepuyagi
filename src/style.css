@@ -964,6 +964,25 @@ textarea.appField { resize: none; line-height: 1.5; }
 .revApp .sq[data-disc]:not([data-disc=""])::before { content: ""; width: 78%; height: 78%; border-radius: 50%; }
 .revApp .sq[data-disc="dark"]::before { background: #15151b; box-shadow: inset 0 -2px 0 #000; }
 .revApp .sq[data-disc="light"]::before { background: #f2ead8; box-shadow: inset 0 -2px 0 #c9bfa8; }
+.petApp { padding: 10px; gap: 10px; grid-template-rows: 1fr auto auto auto; overflow: auto; }
+.petStage { display: grid; place-content: center; text-align: center; gap: 8px; min-height: 120px; background: radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--os-accent) 18%, transparent), transparent 70%); }
+.petFace { font-size: 2.2em; white-space: pre; font-family: ui-monospace, monospace; animation: petBob 2.4s ease-in-out infinite; }
+.petFace[data-mood="sleepy"] { animation-duration: 5s; opacity: 0.8; }
+@keyframes petBob { 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .petFace { animation: none; } }
+.petLine { margin: 0; }
+.petBars { display: grid; gap: 4px; }
+.petBar { display: grid; grid-template-columns: 5em 1fr; align-items: center; gap: 8px; }
+.petBar meter { width: 100%; height: 10px; accent-color: var(--os-accent); }
+.petActs { justify-content: center; }
+.termApp { padding: 0; gap: 0; grid-template-rows: 1fr auto; background: #0c0d0c; color: #b8e6b0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.95em; }
+.termScreen { overflow-y: auto; padding: 6px 8px 0; min-height: 0; }
+.termLine { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; }
+.termMute { color: #6f8f6a; }
+.termEcho { color: #e6f5e1; }
+.termRow { display: flex; padding: 2px 8px 6px; }
+.termPrompt { white-space: pre; color: #7fd3a0; }
+.laptop .termInput { flex: 1; min-width: 0; background: transparent; border: 0; color: inherit; font: inherit; outline: none; padding: 0; caret-color: #7fd3a0; }
 .promoPick { justify-content: center; }
 .setDanger[data-sure="true"] { background: #a2412c !important; color: #fff; }
 
