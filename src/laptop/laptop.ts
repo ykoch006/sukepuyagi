@@ -17,7 +17,7 @@ import { reduceMotion, settings } from "./os/settings";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -144,6 +144,10 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     lazy("stats", "stats", { w: 0.64, h: 0.8 }, { w: 320, h: 300 }, () => import("./apps/stats").then((m) => m.mountStats)),
     lazy("calculator", "calculator", { w: 0.46, h: 0.66 }, { w: 260, h: 300 }, () => import("./apps/calculator").then((m) => m.mountCalculator)),
     { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
+    lazy("solitaire", "solitaire", { w: 0.78, h: 0.86 }, { w: 360, h: 340 }, () => import("./apps/games/solitaire").then((m) => m.mountSolitaire)),
+    lazy("minesweeper", "minesweeper", { w: 0.6, h: 0.8 }, { w: 300, h: 340 }, () => import("./apps/games/minesweeper").then((m) => m.mountMinesweeper)),
+    lazy("chess", "chess", { w: 0.6, h: 0.9 }, { w: 300, h: 380 }, () => import("./apps/games/board").then((m) => m.mountChess)),
+    lazy("reversi", "reversi", { w: 0.56, h: 0.88 }, { w: 300, h: 360 }, () => import("./apps/games/board").then((m) => m.mountReversi)),
     { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
     {
       id: "settings",
