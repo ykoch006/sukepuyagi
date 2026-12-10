@@ -132,6 +132,38 @@ most every few seconds and checked against the account on the server. The
 apps don't change when that arrives. The two backends merge by last write per
 key; that rule is worked out in phase B.
 
+#### how it was built (phase B)
+
+Settings and the desktop layout still stay in the browser. The apps' data
+goes through `src/laptop/os/vault.ts` instead:
+
+- **Items.** Every note, task, journal day, event, and the calculator's
+  history is one item: a kind, a random id, and a body that only the app
+  reads. Each app checks what it reads back, since storage can hold anything.
+- **Guests.** Items are kept in `localStorage` under `sukepuyagi.vault.guest.*`.
+- **Accounts.** Items are kept on the server in an `items` table keyed by
+  (account, kind, id). The server gives every change it accepts the account's
+  next revision number. A device asks for everything after the last revision
+  it saw, so a deletion travels as a body of `null`. The last change to reach
+  the server wins. Unsent edits in a browser aren't overwritten by a pull.
+- **The account comes only from the connection.** An `account` or `owner`
+  field in a message is ignored, and guests are turned down.
+- **Limits.** Only known kinds are kept. An item's size is capped by kind
+  (32 kB for a note) and an account's by total (2 MB). There's a cap of 2,000
+  live items of one kind, at most 25 items in a put, and pulls are paged at
+  about 200 kB. Puts and pulls have their own rate limit by count and by
+  bytes. Only a put may be bigger than the old 2 kB message limit (48 kB);
+  anything else that big still closes the connection.
+- **This browser's copy.** It's named by a hash the server sends (`you.key`),
+  which says nothing about the account. The first sign-in in a browser moves
+  the guest's items into the account. Signing out sends what's waiting first
+  (for up to 4 s), then removes the account's copy. Deleting the account or
+  "delete everything" removes the server's rows too.
+- **Markdown preview.** It builds elements with `textContent` and never uses
+  `innerHTML`. Links open only `http:` and `https:` pages, in a new tab with
+  `noopener noreferrer`.
+- **The calculator.** It parses sums itself and never calls `eval`.
+
 ### settings
 
 The settings app gathers what's currently scattered, without taking
@@ -207,15 +239,30 @@ account all stay where they are.
 
 | criterion | status |
 |---|---|
-| notes: create, rename, delete, folders, search, autosave, markdown preview, export .txt and .md | ⬜ |
-| tasks: add, edit, complete, optional due date, categories, today view, done history, "focus on this" starts the pomodoro | ⬜ |
-| journal: one entry a day, browse, search, optional mood, export; never leaves your account | ⬜ |
-| calendar: month and day views, personal events, deadlines, reminders while the café is open | ⬜ |
-| calculator: buttons and keyboard, history | ⬜ |
+| notes: create, rename, delete, folders, search, autosave, markdown preview, export .txt and .md | ✅ |
+| tasks: add, edit, complete, optional due date, categories, today view, done history, "focus on this" starts the pomodoro | ✅ |
+| journal: one entry a day, browse, search, optional mood, export; never leaves your account | ✅ |
+| calendar: month and day views, personal events, deadlines, reminders while the café is open | ✅ (a month grid with the chosen day beside it, rather than a separate day view) |
+| calculator: buttons and keyboard, history | ✅ |
 | focus: per-session goals, a table focus session (opt-in, server-timed), optional "focusing" status 🔗 regulars B | ⬜ |
 | statistics: time in the café, focus time, sessions, visits, aura earned, daily and weekly charts; private | ⬜ (needs a visits table) |
 | files: a folder view over notes, journal, photos, mixtapes, postcards, exports | ⬜ |
-| synced for accounts across devices; local for guests; export and delete everything | ⬜ |
+| synced for accounts across devices; local for guests; export and delete everything | ✅ server and store with node tests; in the browser: guest things moved in on sign-in, a second session saw them and added one, it arrived after "come back here", an edit made just before signing out arrived, signing out wiped the browser's copy, signing back in restored it, export and delete everything (on the server too) · 🟡 real discord sign-in, turso, and two real devices not tried |
+
+#### phase B note (2026-12-10)
+
+- tests: `test/vault.test.mjs` covers the item checks, the store (revisions,
+  deletes, accounts kept apart, room per account, per-kind caps, paging,
+  account deletion) and the socket (guests refused, owner fields ignored,
+  sizes, rate limit, forget). `test/apps.test.mjs` covers the calculator,
+  markdown and dates.
+- in the browser: every app as a guest; reminders appear in a notice on the
+  laptop, because the chat is shut while the laptop is open; the phone layout.
+- size: first load +3.9 kB gzipped (vault, reminders, icons) and +1.4 kB of
+  styles; each app is a 1.5 to 2.6 kB chunk, fetched when first opened.
+- left for later in this phase: focus goals and table sessions (they wait on
+  regulars phase B for statuses), statistics (they need a visits table), and
+  the files view.
 
 ### phase C: social 🔗 regulars B and C
 

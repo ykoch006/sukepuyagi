@@ -52,7 +52,8 @@
 
 ## laptop update (plan and acceptance criteria in docs/LAPTOP_UPDATE.md)
 - [x] phase A: desktop foundation. windows, taskbar, icons, themes, fullscreen, shortcuts, remembered layout, settings with frame-rate caps and low power
-- [ ] phase B: productivity (notes, tasks, journal, calendar, calculator, focus, stats, files)
+- [x] phase B, first part: notes, tasks, journal, calendar with reminders, calculator; private data kept with your account; export and delete everything
+- [ ] phase B, the rest: focus goals and table sessions, statistics, the files view
 - [ ] phase C: social (mail, postcards, guestbook, sessions, noticeboard); waits on the regulars update, phases B and C
 - [ ] phase D: creative (photo mode and album, mixtapes, paint, webring, receipts)
 - [ ] phase E: games (solitaire, minesweeper, chess, reversi, pet, terminal)
