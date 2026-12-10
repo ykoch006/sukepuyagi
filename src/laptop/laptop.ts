@@ -13,8 +13,10 @@ import { icon } from "./os/icons";
 import { applyTheme } from "./os/themes";
 import { createSfx } from "./os/sounds";
 import { reduceMotion, settings } from "./os/settings";
+import type { Vault } from "./os/vault";
+import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "calculator" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -31,6 +33,8 @@ type Options = {
   // an app came to the front or changed size (canvases repaint)
   onShow: (app: AppId) => void;
   audio: () => AudioContext | null;
+  // the laptop's private things (os/vault.ts)
+  vault: Vault;
   // for settings › account
   openAccount: () => void;
   signedIn: () => boolean;
@@ -49,7 +53,7 @@ const button = (cls: string, text: string, onClick: () => void) => {
   return b;
 };
 
-export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, openAccount, signedIn }: Options) {
+export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, vault, openAccount, signedIn }: Options) {
   const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
   const display = q<HTMLElement>(".display");
   const desktop = q<HTMLElement>(".desktop");
@@ -87,9 +91,36 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   };
 
   // ── the apps and their windows ──
+  const ctx: AppCtx = { vault, timer, open: (id) => wins.open(id) };
+  function lazy(id: AppId, title: string, size: AppDef["size"], min: AppDef["min"], load: () => Promise<(b: HTMLElement, c: AppCtx) => void>): AppDef {
+    return {
+      id,
+      title,
+      size,
+      min,
+      desktop: true,
+      mount: async (b) => {
+        b.append(el("p", "appEmpty", "opening…"));
+        try {
+          const mount = await load();
+          b.replaceChildren();
+          mount(b, ctx);
+        } catch {
+          // a new version went up and the old file's gone: a reload fixes it
+          b.replaceChildren(el("p", "appEmpty", "couldn't open this. reload the page to try again."));
+        }
+      },
+    };
+  }
   const APPS: AppDef[] = [
     { id: "music", title: "music", size: { w: 0.78, h: 0.8 }, min: { w: 320, h: 220 }, body: body("music"), desktop: true },
     { id: "timer", title: "timer", size: { w: 0.6, h: 0.62 }, min: { w: 280, h: 200 }, body: body("timer"), desktop: true, onShow: () => paintTimer() },
+    // the everyday ones: each fetched the first time it's opened
+    lazy("notes", "notes", { w: 0.74, h: 0.8 }, { w: 340, h: 240 }, () => import("./apps/notes").then((m) => m.mountNotes)),
+    lazy("tasks", "tasks", { w: 0.6, h: 0.78 }, { w: 320, h: 240 }, () => import("./apps/tasks").then((m) => m.mountTasks)),
+    lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),
+    lazy("calendar", "calendar", { w: 0.76, h: 0.84 }, { w: 340, h: 300 }, () => import("./apps/calendar").then((m) => m.mountCalendar)),
+    lazy("calculator", "calculator", { w: 0.46, h: 0.66 }, { w: 260, h: 300 }, () => import("./apps/calculator").then((m) => m.mountCalculator)),
     { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
     { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
     {
@@ -101,7 +132,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
       // only fetched the first time it's opened
       mount: async (b) => {
         const { mountSettings } = await import("./os/settingsApp");
-        mountSettings(b, { openAccount, signedIn });
+        mountSettings(b, { openAccount, signedIn, vault });
       },
     },
   ];
@@ -240,8 +271,9 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
     const front = wins.top();
     const desktopApps = APPS.filter((a) => a.desktop);
-    const n = /^Digit([1-9])$/.exec(e.code);
-    if (n && desktopApps[+n[1] - 1]) wins.open(desktopApps[+n[1] - 1].id);
+    const n = /^Digit([0-9])$/.exec(e.code);
+    const at = n ? (n[1] === "0" ? 9 : +n[1] - 1) : -1;
+    if (n && desktopApps[at]) wins.open(desktopApps[at].id);
     else if (e.code === "KeyW" && front) wins.close(front);
     else if (e.code === "KeyM" && front) wins.minimise(front);
     else if (e.code === "Period") wins.cycle();
@@ -330,7 +362,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   tFace.append(tPhase, tTime, tRounds, tKeys);
   timerApp.append(tFace, tSet);
   function paintTimer() {
-    tPhase.textContent = PHASE_NAME[timer.phase];
+    tPhase.textContent = timer.task ? `${PHASE_NAME[timer.phase]} · ${timer.task}` : PHASE_NAME[timer.phase];
     tTime.textContent = clock(timer.left);
     tStart.textContent = timer.running ? "pause" : timer.left < timer.total - 1 ? "resume" : "start";
     const n = timer.settings.rounds;
@@ -429,8 +461,22 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   paintTasks();
   tick();
 
+  // a notice in the desktop's corner (reminders), gone after a while or a click
+  const toasts = el("div", "osToasts");
+  toasts.setAttribute("role", "status");
+  toasts.setAttribute("aria-live", "polite");
+  desktop.append(toasts);
+  const notify = (text: string) => {
+    const t = button("osToast", text, () => t.remove());
+    toasts.append(t);
+    while (toasts.children.length > 3) toasts.firstElementChild?.remove();
+    sfx("open");
+    window.setTimeout(() => t.remove(), 12_000);
+  };
+
   return {
     open,
+    notify,
     get isOpen() {
       return isOpen;
     },

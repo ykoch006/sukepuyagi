@@ -60,7 +60,7 @@ export { frameRates } from "./rates";
 export const reduceMotion = (s: Settings) => s.motion === "reduce" || (s.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 export const SHORTCUTS: [string, string][] = [
-  ["alt + 1…9", "open the desktop's apps, in order"],
+  ["alt + 1…9, 0", "open the desktop's apps, in order"],
   ["alt + w", "close the front window"],
   ["alt + m", "minimise the front window"],
   ["alt + .", "bring the next window forward"],

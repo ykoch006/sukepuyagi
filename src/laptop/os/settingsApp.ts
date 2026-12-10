@@ -4,11 +4,14 @@
 
 import { BG_FPS, FPS, FULL_FPS, MOTION, SHORTCUTS, TEXT, settings, type Settings } from "./settings";
 import { THEMES } from "./themes";
+import type { Vault } from "./vault";
+import { careful, download } from "../apps/ui";
 
 type Ctx = {
   // the account tab in the look panel ("you")
   openAccount: () => void;
   signedIn: () => boolean;
+  vault: Vault;
 };
 
 type Cat = "appearance" | "desktop" | "graphics" | "accessibility" | "controls" | "account";
@@ -92,11 +95,32 @@ export function mountSettings(body: HTMLElement, ctx: Ctx) {
       const go = el("button", "setOpt", "open the account tab");
       go.type = "button";
       go.addEventListener("click", ctx.openAccount);
+      const v = ctx.vault;
+      const done = el("p", "setAside");
+      const exp = el("button", "setOpt", "export everything (.json)");
+      exp.type = "button";
+      exp.addEventListener("click", () => {
+        const data = { from: "sukepuyagi laptop", at: new Date().toISOString(), ...v.exportAll() };
+        download(`laptop-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data, null, 2), "application/json");
+      });
+      const wipe = careful(
+        "delete everything",
+        () => {
+          done.textContent = v.forgetAll() ? "gone: notes, tasks, journal, calendar and the calculator's history." : "the café's server can't be reached right now, so nothing was deleted. try again when it's back.";
+        },
+        "setOpt setDanger",
+      );
       return [
-        el("p", "", ctx.signedIn() ? "signed in. your look, name and aura are kept on the café's server." : "you're a guest. everything here is kept in this browser."),
-        el("p", "setAside", "these settings and the desktop's layout stay in this browser either way."),
+        el("p", "", v.signedIn ? "signed in. your look, name and aura, and the laptop's notes, tasks, journal, calendar and calculator, are kept with your account on the café's server. only you can get them back." : "you're a guest. the laptop's notes, tasks, journal and calendar are kept in this browser only. sign in to keep them with an account; they'll move across."),
+        el("p", "setAside", "settings and the desktop's layout stay in this browser either way. signing out removes the account's copy from this browser."),
         go,
-      ];
+        el("h3", "setHead", "your things"),
+        el("div", "setOpts"),
+        done,
+      ].map((e) => {
+        if (e.classList.contains("setOpts")) e.append(exp, wipe);
+        return e;
+      });
     },
   };
 

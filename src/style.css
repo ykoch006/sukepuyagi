@@ -771,6 +771,111 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
 .laptop[data-motion="less"], .laptop[data-motion="less"] .lid, .laptop[data-motion="less"] .base { transition: none !important; }
 .stage[data-motion="less"] * { scroll-behavior: auto !important; }
 
+/* ── the everyday apps (notes, tasks, journal, calendar, calculator) ── */
+.winBody > .appEmpty { padding: 14px; }
+.notesApp, .tasksApp, .journalApp, .calendarApp, .calcApp { padding: 8px 10px 4px; gap: 8px; align-content: start; overflow: hidden; }
+.split { grid-template-columns: minmax(150px, 30%) 1fr; grid-template-rows: 1fr auto; }
+.splitSide { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.splitMain { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
+.split > .appStatus { grid-column: 1 / -1; }
+.appField {
+  font: inherit;
+  color: var(--os-text);
+  background: var(--os-field);
+  border: 1px solid color-mix(in srgb, var(--os-text) 28%, transparent);
+  padding: 3px 6px;
+  min-width: 0;
+  border-radius: 0;
+}
+.appField:focus-visible { outline: 1px solid var(--os-accent); outline-offset: 0; }
+select.appField option { background: var(--os-face); color: var(--os-text); }
+textarea.appField { resize: none; line-height: 1.5; }
+.appBtn { padding: 2px 8px !important; box-shadow: var(--os-button); background: var(--os-face) !important; white-space: nowrap; }
+.appBtn:hover { filter: brightness(1.12); }
+.appBtn[aria-pressed="true"] { background: var(--os-select) !important; color: #fff; }
+.appBtn[data-sure="true"] { background: #a2412c !important; color: #fff; }
+.appTools, .appTabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.appList { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; border: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); background: var(--os-field); }
+.appItem { display: grid !important; width: 100%; text-align: left; padding: 4px 6px !important; gap: 1px; }
+.appItem[aria-current="true"] { background: var(--os-select) !important; color: #fff; }
+.appItem[aria-current="true"] .appItemMeta { color: inherit; opacity: 0.8; }
+.appItemTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appItemMeta { color: var(--os-mute); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appEmpty { color: var(--os-mute); padding: 6px; margin: 0; list-style: none; }
+.appNote { margin: 0; color: #d9534f; }
+.appNote:empty { display: none; }
+.appAside { margin: 0; color: var(--os-mute); font-size: 0.95em; font-weight: normal; }
+.appStatus { margin: 0; padding: 2px 0; color: var(--os-mute); font-size: 0.9em; }
+.appStatus[data-status="full"], .appStatus[data-status="too big"] { color: #d9534f; }
+.appCheck { display: flex; align-items: center; gap: 4px; }
+.linkish { text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+
+.noteEditor { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.noteHead { display: grid; grid-template-columns: 1fr minmax(80px, 30%); gap: 6px; }
+.noteTitle { font-weight: bold; }
+.noteText { flex: 1; min-height: 80px; }
+.notePreview { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px; background: var(--os-field); border: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); line-height: 1.5; }
+.notePreview h3, .notePreview h4, .notePreview h5 { margin: 0.6em 0 0.3em; color: var(--os-accent); }
+.notePreview p, .notePreview ul, .notePreview ol, .notePreview pre, .notePreview blockquote { margin: 0 0 0.6em; }
+.notePreview blockquote { padding-left: 8px; border-left: 2px solid var(--os-mute); color: var(--os-mute); }
+.notePreview pre, .notePreview code { font-family: ui-monospace, Consolas, monospace; background: color-mix(in srgb, var(--os-text) 8%, transparent); }
+.notePreview pre { padding: 6px; white-space: pre-wrap; }
+.notePreview a { color: var(--os-accent); }
+
+.tasksApp { grid-template-rows: auto auto 1fr auto; }
+.taskAdd, .taskEdit { display: grid; grid-template-columns: 1fr auto minmax(70px, 22%) auto; gap: 4px; }
+.taskEdit { grid-template-columns: 1fr auto minmax(60px, 20%) auto auto; flex: 1; }
+.taskHead { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.taskList { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.taskRow { display: flex; align-items: center; gap: 8px; padding: 4px 2px; border-bottom: 1px solid color-mix(in srgb, var(--os-text) 10%, transparent); }
+.taskTitle { flex: 1; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.taskRow[data-done="true"] .taskTitle { text-decoration: line-through; color: var(--os-mute); }
+.taskRow .appItemMeta[data-late="true"] { color: #d9534f; }
+.taskActs { display: flex; gap: 4px; flex: none; }
+
+.journalNav { display: flex; align-items: center; gap: 6px; }
+.journalDay { margin: 0; font-size: 1em; flex: 1; text-align: center; }
+.journalText { flex: 1; min-height: 100px; }
+
+.calendarApp { grid-template-rows: auto 1fr auto; }
+.calHead { display: flex; align-items: center; gap: 6px; }
+.calMonth { margin: 0; flex: 1; text-align: center; font-size: 1.05em; }
+.calBody { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; min-height: 0; }
+.calGrid { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: minmax(28px, 1fr); gap: 2px; min-height: 0; }
+.calWeekday { text-align: center; color: var(--os-mute); font-size: 0.85em; align-self: end; }
+.calCell { position: relative; display: grid !important; place-items: start; padding: 2px 4px !important; background: var(--os-field) !important; border: 1px solid color-mix(in srgb, var(--os-text) 12%, transparent) !important; font-variant-numeric: tabular-nums; }
+.calCell[data-out="true"] { color: var(--os-mute); opacity: 0.6; }
+.calCell[data-today="true"] { color: var(--os-accent); font-weight: bold; }
+.calCell[aria-pressed="true"] { outline: 2px solid var(--os-accent); outline-offset: -2px; }
+.calDots { position: absolute; right: 3px; bottom: 3px; display: flex; gap: 2px; }
+.calDot { width: 5px; height: 5px; background: var(--os-accent); }
+.calDot.calTask { background: var(--os-mute); }
+.calDay { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+.calDayName { margin: 0; font-size: 1em; }
+.calList { list-style: none; margin: 0; padding: 0; }
+.calItem { display: grid; grid-template-columns: 52px 1fr auto auto; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--os-text) 10%, transparent); }
+.calItem[data-deadline="true"] .calTime { color: #d9534f; }
+.calTime { color: var(--os-mute); font-variant-numeric: tabular-nums; }
+.calTitle { overflow-wrap: anywhere; }
+.calAdd { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.calAdd > :first-child { grid-column: 1 / -1; }
+
+.calcApp { grid-template-rows: 1fr auto; outline: none; }
+.calcBody { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(110px, 40%); gap: 10px; min-height: 0; }
+.calcScreen { padding: 6px 8px; background: var(--os-field); border: 1px solid color-mix(in srgb, var(--os-text) 25%, transparent); text-align: right; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.calcSum { color: var(--os-mute); min-height: 1.3em; overflow-wrap: anywhere; }
+.calcOut { display: block; font-size: 1.9em; overflow-wrap: anywhere; }
+.calcKeys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.calcKey { padding: 7px 0 !important; box-shadow: var(--os-button); background: var(--os-face) !important; font-size: 1.1em !important; }
+.calcKey[data-k="="] { background: var(--os-select) !important; color: #fff; }
+.calcKey:active { filter: brightness(0.85); }
+.calcSide { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.calcHistory { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; font-variant-numeric: tabular-nums; }
+.calcHistory li { padding: 2px 0; }
+.osToasts { position: absolute; right: 10px; bottom: 10px; z-index: 900; display: grid; gap: 6px; justify-items: end; pointer-events: none; }
+.osToast { pointer-events: auto; max-width: 260px; padding: 6px 10px !important; text-align: left; background: var(--os-face) !important; border: var(--os-border) !important; box-shadow: var(--os-edge); color: var(--os-text); }
+.setDanger[data-sure="true"] { background: #a2412c !important; color: #fff; }
+
 /* ── settings ── */
 .winBody.setApp { display: grid; grid-template-columns: 130px 1fr; min-height: 0; }
 .setSide { display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; border-right: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); overflow-y: auto; }
@@ -850,9 +955,13 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   .laptop { --w: 96vw; }
   .deskIcons { flex-direction: row; inset: 10px 10px auto 10px; }
   .tray .fullBtn { display: none; }
-  .task { font-size: 0; gap: 0; padding: 0 6px !important; }
+  .task { font-size: 0; gap: 0; padding: 0 6px !important; flex: none; }
   .startBtn { padding: 0 6px !important; }
   .winBody.setApp { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .split { grid-template-columns: 1fr; grid-template-rows: minmax(110px, 32%) 1fr auto; }
+  .calBody, .calcBody { grid-template-columns: 1fr; overflow-y: auto; }
+  .taskAdd { grid-template-columns: 1fr 1fr; }
+  .taskAdd > :first-child { grid-column: 1 / -1; }
   .setSide { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid color-mix(in srgb, var(--os-text) 18%, transparent); }
   .lid { aspect-ratio: auto; height: calc(100vh - 120px); padding: 8px 8px 10px; }
   .musicApp, .timerApp { grid-template-columns: 1fr; }
