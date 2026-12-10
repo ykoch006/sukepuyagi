@@ -633,22 +633,30 @@ export function createCafe(
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
 
-  let overCat = false;
+  // something to click that isn't a seat: the cat, the pegboard, the record shelf
+  let overThing: string | null = null;
   const updateHover = (time: number) => {
-    const cattish = !!pointer && !down && onCat(pointer.x, pointer.y);
-    if (cattish !== overCat) {
-      overCat = cattish;
-      if (cattish) {
+    let thing: string | null = null;
+    if (pointer && !down) {
+      if (onCat(pointer.x, pointer.y)) thing = `${cat.name} · give it a pet`;
+      else {
+        const b = boardAt(pointer.x, pointer.y);
+        if (b) thing = b === "notes" ? "the pegboard · read and leave notes" : "records played lately";
+      }
+    }
+    if (thing !== overThing) {
+      overThing = thing;
+      if (thing) {
         hovered = null;
         canvas.style.cursor = "pointer";
-        onHover(`${cat.name} · give it a pet`);
+        onHover(thing);
         marker.visible = false;
         return;
       }
       canvas.style.cursor = "";
       onHover(null);
     }
-    if (cattish) return;
+    if (thing) return;
     const s = pointer && !down ? seatAt(pointer.x, pointer.y) : null;
     if (s !== hovered) {
       hovered = s;
