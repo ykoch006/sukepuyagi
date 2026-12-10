@@ -1,31 +1,7 @@
 // the car models from the drive game, copied as they are (the drive game itself
 // is left alone). the café only uses the looks, not the handling.
 import * as THREE from "three";
-// the drive game's handling numbers (from its physics.ts); the models use the
-// wheel sizes and spacing, and halfW/halfL give the footprint for bumping
-export type Spec = {
-  name: string;
-  engine: number;
-  vmax: number;
-  revMax: number;
-  brake: number;
-  grip: number;
-  offGrip: number;
-  handbrakeGrip: number;
-  handbrakeYaw: number;
-  steer: number;
-  steerFalloff: number;
-  momentum: number;
-  wheelbase: number;
-  track: number;
-  wheelR: number;
-  radius: number;
-  circleOff: number;
-  halfW: number;
-  halfL: number;
-  camDist: number;
-  camHeight: number;
-};
+import type { Spec } from "./physics";
 import { add, box, buildTruck, mat, plateMaterial, rbox, type Model } from "./truck";
 
 export type Kind = "truck" | "ae86" | "evo" | "miata" | "turbo";
