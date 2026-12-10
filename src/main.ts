@@ -176,6 +176,9 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     openShutter();
     setMusic(m, false);
     cafe?.setPeers(peers);
+    for (const p of peers) if (p.act) cafe?.peerAct(p.id, p.act);
+    // back after a drop: still painting
+    if (mural?.isOpen) net.act(mural.colour);
     cafe?.setAsk((seat) => net.seat(seat));
     // keep the seat you took while on your own, if nobody else has it
     const mine = cafe?.yourSeat ?? null;
@@ -228,6 +231,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   paint: (st) => mural.add(st),
   unpaint: (by, g) => mural.remove(by, g),
   muraltrim: (n) => mural.trim(n),
+  act: (id, paint) => cafe?.peerAct(id, paint),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
@@ -274,7 +278,28 @@ const mural = createMural({
   surface: () => cafe?.surfaces().mural ?? null,
   near: () => !!cafe?.nearMural,
   note: (t) => chat.note(t),
+  // you at the wall, brush in hand: shown on you here, and to everyone (at
+  // most about once a second as the colour changes)
+  painting: (c) => {
+    cafe?.setPainting(c);
+    paintWant = c;
+    if (!paintTimer) {
+      net.act(c);
+      paintSent = c;
+      paintTimer = window.setTimeout(function again() {
+        paintTimer = 0;
+        if (paintWant !== paintSent) {
+          net.act(paintWant);
+          paintSent = paintWant;
+          paintTimer = window.setTimeout(again, 900);
+        }
+      }, 900);
+    }
+  },
 });
+let paintWant: string | null = null;
+let paintSent: string | null = null;
+let paintTimer = 0;
 if (cafe) cafe.onBoard = (w) => (w === "mural" ? mural.open() : corner.show(w));
 const chat = createChat({
   panel: $<HTMLElement>(".chat"),

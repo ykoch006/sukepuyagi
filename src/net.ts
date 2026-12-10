@@ -8,7 +8,7 @@ import type { Appearance } from "./cafe/character";
 
 export type Spot = { x: number; z: number; yaw: number };
 // pos: where they're standing, if they're walking about rather than seated
-export type Peer = { id: number; look: Appearance; name: string; seat: number | null; pos?: Spot | null };
+export type Peer = { id: number; look: Appearance; name: string; seat: number | null; pos?: Spot | null; act?: string | null };
 export type Scope = "room" | "table";
 export type Line = { id: number; name: string; text: string; scope: Scope; at: number };
 // a song in the café's queue: one of the café's own tapes, or a youtube video.
@@ -59,6 +59,8 @@ export type NetEvents = {
   paint: (stroke: MuralStroke) => void;
   unpaint: (by: number, g: number | null) => void;
   muraltrim: (n: number) => void;
+  // someone started or stopped painting the mural (with this colour)
+  act: (id: number, paint: string | null) => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
@@ -127,6 +129,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "paint" && m.stroke && Array.isArray(m.stroke.p)) on.paint(m.stroke);
       else if (m.t === "unpaint" && Number.isInteger(m.by)) on.unpaint(m.by, m.all ? null : Number(m.g));
       else if (m.t === "muraltrim" && Number.isInteger(m.n)) on.muraltrim(m.n);
+      else if (m.t === "act" && Number.isInteger(m.id)) on.act(m.id, typeof m.paint === "string" ? m.paint : null);
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
@@ -207,6 +210,10 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     paint(stroke: Omit<MuralStroke, "by">) {
       send({ t: "paint", stroke });
+    },
+    // painting the mural with this colour, or (null) not
+    act(paint: string | null) {
+      send({ t: "act", paint });
     },
     // take back one of your gestures, or (null) all of them
     unpaint(g: number | null) {

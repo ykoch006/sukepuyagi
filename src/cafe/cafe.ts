@@ -810,6 +810,14 @@ export function createCafe(
     set onPet(fn: () => void) {
       onPet = fn;
     },
+    // painting the mural, with this colour (null: stopped): you, or someone else
+    setPainting(colour: string | null) {
+      you.painting = colour;
+    },
+    peerAct(id: number, colour: string | null) {
+      const p = peers.get(id);
+      if (p) p.painting = colour;
+    },
     // clicking the pegboard or the record shelf
     set onBoard(fn: (which: "notes" | "records" | "mural") => void) {
       onBoard = fn;

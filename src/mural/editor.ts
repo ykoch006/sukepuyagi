@@ -13,6 +13,8 @@ type Options = {
   // whether you're by the tatami room (the button shows then)
   near: () => boolean;
   note: (text: string) => void;
+  // painting now, with this colour on the brush (null: put the brush down)
+  painting?: (colour: string | null) => void;
 };
 type Shape = "free" | "line" | "rect" | "ellipse";
 type Ref = { id: number; url: string; el: HTMLImageElement; thumb: HTMLButtonElement; x: number; y: number; w: number; ratio: number; opacity: number; shown: boolean };
@@ -275,6 +277,7 @@ export function createMural(o: Options) {
     if (!/^#[0-9a-f]{6}$/i.test(c)) return;
     colour = c.toLowerCase();
     if (BRUSHES[brush] === "eraser") brush = 0;
+    if (isOpen()) o.painting?.(colour);
     syncUi();
   };
   const useColour = () => {
@@ -844,12 +847,14 @@ export function createMural(o: Options) {
   const open = () => {
     root.dataset.open = "true";
     button?.setAttribute("aria-expanded", "true");
+    o.painting?.(colour);
     requestAnimationFrame(fit);
     syncUi();
   };
   function close() {
     root.dataset.open = "false";
     button?.setAttribute("aria-expanded", "false");
+    o.painting?.(null);
     drag = null;
     stroke = null;
     showWet();
@@ -866,6 +871,9 @@ export function createMural(o: Options) {
     close,
     get isOpen() {
       return isOpen();
+    },
+    get colour() {
+      return colour;
     },
     // everything on the wall, as the server has it (on arrival)
     setAll(strokes: MuralStroke[]) {

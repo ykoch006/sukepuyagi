@@ -1,6 +1,11 @@
 import * as THREE from "three";
 import { buildFigure, HEAD_Y, type Appearance, type Figure } from "./character";
 import type { Seat } from "./room";
+import { paintKit, type PaintKit } from "./painting";
+
+// the middle of the mural wall in the tatami room, to face while painting
+const MURAL = { x: -6.5, z: 0.35 };
+const tipAt = new THREE.Vector3();
 
 type State = "idle" | "walk" | "climb" | "seated" | "rise";
 type Activity = "type" | "rest" | "glance" | "sip";
@@ -42,6 +47,9 @@ export class Patron {
   private grace = 0;
 
   look: Appearance;
+  // at the mural wall with this colour on the brush (null: not painting)
+  painting: string | null = null;
+  private kit: PaintKit | null = null;
 
   constructor(look: Appearance, seed = Math.random() * 1000) {
     this.look = look;
@@ -54,6 +62,8 @@ export class Patron {
   setLook(look: Appearance) {
     this.look = look;
     const old = this.figure;
+    // the brush and palette move over to the new figure, not away with the old
+    this.kit?.hide();
     const next = buildFigure(look);
     next.root.scale.copy(old.root.scale);
     old.root.parent?.add(next.root);
@@ -247,6 +257,43 @@ export class Patron {
     this.phase += dt * (2.2 + this.speed * 1.55);
   }
 
+  // painting: turned to the wall, the brush arm dabbing in little circles, the
+  // palette held up in the other hand, and a palette bubble overhead
+  private paintPose(time: number) {
+    const g = this.figure;
+    const k = (this.kit ??= paintKit());
+    k.setColour(this.painting!);
+    if (this.state === "idle") {
+      this.yaw = lerpAngle(this.yaw, Math.atan2(MURAL.x - this.x, MURAL.z - this.z), 0.08);
+      g.root.rotation.y = this.yaw;
+    }
+    const dab = time * 4.5 + this.seed;
+    const r = g.arms[1];
+    const l = g.arms[0];
+    r.rotation.set(-2.0 + Math.sin(dab) * 0.28, Math.cos(dab) * 0.15, -0.35 + Math.cos(dab) * 0.22);
+    l.rotation.set(-1.15, 0, 0.45);
+    g.head.rotation.x = -0.12 + Math.sin(time * 1.1 + this.seed) * 0.05;
+    g.head.rotation.y = Math.sin(dab) * 0.08;
+    g.body.rotation.z = Math.sin(dab * 0.5) * 0.035;
+    if (k.brush.parent !== r) {
+      r.add(k.brush);
+      k.brush.position.set(0, -0.2, 0.02);
+    }
+    if (k.palette.parent !== l) {
+      l.add(k.palette);
+      k.palette.position.set(0, -0.21, 0.04);
+      k.palette.rotation.set(1.15, 0, -0.45);
+    }
+    if (k.emote.parent !== g.root) g.root.add(k.emote);
+    k.emote.position.set(0, 1.45 + Math.sin(time * 2.4 + this.seed) * 0.03, 0);
+    // a fleck of paint off the tip now and then
+    k.brush.updateWorldMatrix(true, false);
+    tipAt.set(0, -0.2, 0);
+    k.brush.localToWorld(tipAt);
+    g.root.worldToLocal(tipAt);
+    k.fleck(g.root, tipAt, time);
+  }
+
   // seated idle: bursts of typing, a pause to rest, a look round the room, a sip
   private work(dt: number) {
     this.activityLeft -= dt;
@@ -332,6 +379,8 @@ export class Patron {
       g.arms[0].rotation.z += (splay - g.arms[0].rotation.z) * e;
       g.arms[1].rotation.z += (-splay - g.arms[1].rotation.z) * e;
     }
+    if (this.painting && (this.state === "idle" || this.state === "seated")) this.paintPose(time);
+    else if (this.kit) this.kit.hide();
     g.hair.position.y = g.head.position.y;
     g.hair.rotation.x = g.head.rotation.x + Math.sin(time * 1.3 + this.seed) * 0.02;
     g.hair.rotation.y = g.head.rotation.y;

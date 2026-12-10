@@ -414,7 +414,7 @@ wss.on("connection", (ws, req) => {
       me.look = look;
       me.name = cleanName(msg.name) ?? "guest";
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null });
+      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
       const since = Date.now() - HISTORY_AGE;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
       send(ws, notesState());
@@ -543,6 +543,12 @@ wss.on("connection", (ws, req) => {
       if (i < 0) return;
       notes.splice(i, 1);
       everyone(notesState());
+    } else if (msg.t === "act") {
+      // what you're up to, for others to see: painting the mural (with this colour), or nothing
+      const act = typeof msg.paint === "string" && /^#[0-9a-f]{6}$/i.test(msg.paint) ? msg.paint.toLowerCase() : null;
+      if (act === (me.act ?? null)) return;
+      me.act = act;
+      others(id, { t: "act", id, paint: act });
     } else if (msg.t === "unpaint") {
       // take back your own: one gesture, or everything you've painted
       const all = msg.all === true;
