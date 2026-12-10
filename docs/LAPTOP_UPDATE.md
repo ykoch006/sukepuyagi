@@ -289,12 +289,12 @@ table games don't survive a reconnect yet.
 | criterion | status |
 |---|---|
 | regulars app: friends, familiar faces, requests, availability, join a friend, ask for a seat, privacy | 🟡 friends, requests (ask someone here; accept, turn down, cancel, remove), block (they can't ask again), a status and message seen by friends only, which table a friend is at, ghost mode decided on the server; `test/friends.test.mjs` covers the store and the socket · familiar faces (20+ minutes at the same table in the last 60 days, never while invisible), join a friend (a free seat at their table), ask to sit with them first (they say yes or not now; one ask per two minutes) ✅ · not tried with real discord accounts |
-| mail: friends only, offline delivery, inbox, sent and archived, unread dot, mail off, block and report | ⬜ |
-| postcards: a design, an album photo, a message, a stamp; sent to a friend, collected | ⬜ (needs D's photo mode) |
+| mail: friends only, offline delivery, inbox, sent and archived, unread dot, mail off, block and report | ✅ kept in the store (`mail`), friends only and never across a block (checked on the server), 40 a day, 300 in an inbox; read, archive, delete (each side its own), reply, mail off, report · `test/social.test.mjs` · not tried in a browser |
+| postcards: a design, an album photo, a message, a stamp; sent to a friend, collected | 🟡 six original designs, six stamps, 280 characters, sent as mail and collected under "postcards" · an album photo waits for photo mode (D) |
 | profiles: edit yours; view others within their privacy settings | 🔗 |
-| guestbook: the pegboard in a window: read, write, pinned drawings, report | ⬜ |
+| guestbook: the pegboard in a window: read, write, pinned drawings, report | ✅ the pegboard's notes: read, write with a colour, take yours down, report (signed in); admins can take any down · not tried in a browser |
 | sessions: public rooms, private rooms, invite, join, occupancy | 🔗 instances (not built) |
-| noticeboard: announcements written by admins only, events with reminders | ⬜ |
+| noticeboard: announcements written by admins only, events with reminders | ✅ admins (role `admin` on the account, checked on the server) post and take down; an event goes in your calendar with a reminder; admins look at reports and close them here · not tried in a browser |
 | language exchange: speak, learning, open to practise; discovery respects block and privacy | 🔗 |
 
 ### phase D: creative

@@ -20,6 +20,9 @@ export const SESSION_DAYS = 60;
 export const FRIENDS_MAX = 200;
 // minutes at the same table before someone counts as a familiar face
 export const FAMILIAR_MIN = 20;
+// letters and postcards sent a day, and kept in one inbox
+export const MAIL_DAY = 40;
+export const MAIL_BOX = 300;
 
 const SCHEMA = `
 create table if not exists accounts (
@@ -107,6 +110,42 @@ create table if not exists together (
   primary key (account_id, other_id)
 );
 create index if not exists together_other on together(other_id);
+-- mail between friends: letters and postcards. one row, two sides: each
+-- side can hide it; when both have, it goes
+create table if not exists mail (
+  id integer primary key autoincrement,
+  from_id text not null references accounts(id) on delete cascade,
+  to_id text not null references accounts(id) on delete cascade,
+  kind text not null,
+  body text not null,
+  card text,
+  at integer not null,
+  read_at integer,
+  archived integer not null default 0,
+  to_hidden integer not null default 0,
+  from_hidden integer not null default 0
+);
+create index if not exists mail_to on mail(to_id, at);
+create index if not exists mail_from on mail(from_id, at);
+-- the noticeboard: written by admins only
+create table if not exists notices (
+  id integer primary key autoincrement,
+  title text not null,
+  body text not null,
+  event_at integer,
+  at integer not null,
+  by_id text
+);
+-- reports for admins: what was reported, as it was then
+create table if not exists reports (
+  id integer primary key autoincrement,
+  reporter_id text not null references accounts(id) on delete cascade,
+  kind text not null,
+  about_id text,
+  snapshot text not null,
+  at integer not null,
+  done integer not null default 0
+);
 create table if not exists item_revs (
   account_id text primary key references accounts(id) on delete cascade,
   rev integer not null default 0
@@ -228,6 +267,8 @@ export async function openStore(where, authToken) {
           ...OWN_TABLES.map((t) => ({ sql: `delete from ${t} where account_id = ?`, args: [id] })),
           { sql: "delete from friends where account_id = ? or other_id = ?", args: [id, id] },
           { sql: "delete from together where account_id = ? or other_id = ?", args: [id, id] },
+          { sql: "delete from mail where from_id = ? or to_id = ?", args: [id, id] },
+          { sql: "delete from reports where reporter_id = ?", args: [id] },
           { sql: "delete from accounts where id = ?", args: [id] },
         ],
         "write",
@@ -438,6 +479,94 @@ export async function openStore(where, authToken) {
         limit,
       );
       return rows.map((r) => ({ id: r.other_id, name: r.name ?? "someone", publicId: r.public_id, minutes: r.minutes, at: r.last_at }));
+    },
+
+    // ── mail ──
+    // sends a letter or postcard; the caller checks friendship and blocks.
+    // returns the new id, or why not
+    async sendMail(from, to, kind, body, card, now = Date.now()) {
+      const sent = (await one("select count(*) as n from mail where from_id = ? and at > ?", from, now - 86400_000)).n;
+      if (Number(sent) >= MAIL_DAY) return { why: "slow" };
+      const held = (await one("select count(*) as n from mail where to_id = ? and to_hidden = 0", to)).n;
+      if (Number(held) >= MAIL_BOX) return { why: "theirsfull" };
+      const r = await run("insert into mail (from_id, to_id, kind, body, card, at) values (?, ?, ?, ?, ?, ?)", from, to, kind, body, card ? JSON.stringify(card) : null, now);
+      return { id: Number(r.lastInsertRowid) };
+    },
+    async mailbox(id) {
+      const rows = await all(
+        `select m.*, pf.name as from_name, pf.public_id as from_pid, pt.name as to_name, pt.public_id as to_pid from mail m
+         join profiles pf on pf.account_id = m.from_id join profiles pt on pt.account_id = m.to_id
+         where (m.to_id = ? and m.to_hidden = 0) or (m.from_id = ? and m.from_hidden = 0) order by m.at desc limit 400`,
+        id,
+        id,
+      );
+      return rows.map((r) => ({
+        id: Number(r.id),
+        mine: r.from_id === id,
+        kind: r.kind,
+        body: r.body,
+        card: parse(r.card, null),
+        at: r.at,
+        read: !!r.read_at,
+        archived: !!r.archived,
+        from: { name: r.from_name ?? "someone", publicId: r.from_pid },
+        to: { name: r.to_name ?? "someone", publicId: r.to_pid },
+      }));
+    },
+    // the recipient: read, archived; either side: hidden (gone when both have)
+    async markMail(id, mailId, what) {
+      if (what === "read") await run("update mail set read_at = coalesce(read_at, ?) where id = ? and to_id = ?", Date.now(), mailId, id);
+      else if (what === "archive" || what === "unarchive") await run("update mail set archived = ? where id = ? and to_id = ?", what === "archive" ? 1 : 0, mailId, id);
+      else if (what === "delete") {
+        await run("update mail set to_hidden = 1 where id = ? and to_id = ?", mailId, id);
+        await run("update mail set from_hidden = 1 where id = ? and from_id = ?", mailId, id);
+        await run("delete from mail where id = ? and to_hidden = 1 and from_hidden = 1", mailId);
+      }
+    },
+    // one letter, only for someone it was sent to (for reporting)
+    mailFor(id, mailId) {
+      return one("select id, from_id, body, card, kind from mail where id = ? and to_id = ?", mailId, id);
+    },
+    async mailOff(id) {
+      return !!parse((await one("select data from prefs where account_id = ?", id))?.data, {}).mailOff;
+    },
+    async setMailOff(id, off) {
+      const data = parse((await one("select data from prefs where account_id = ?", id))?.data, {});
+      data.mailOff = !!off;
+      await run("update prefs set data = ? where account_id = ?", JSON.stringify(data), id);
+    },
+
+    // ── the noticeboard and reports ──
+    notices(limit = 30) {
+      return all("select id, title, body, event_at, at from notices order by at desc limit ?", limit).then((r) =>
+        r.map((n) => ({ id: Number(n.id), title: n.title, body: n.body, eventAt: n.event_at ?? null, at: n.at })),
+      );
+    },
+    addNotice(by, title, body, eventAt, now = Date.now()) {
+      return run("insert into notices (title, body, event_at, at, by_id) values (?, ?, ?, ?, ?)", title, body, eventAt ?? null, now, by);
+    },
+    removeNotice(id) {
+      return run("delete from notices where id = ?", id);
+    },
+    async report(reporter, kind, aboutId, snapshot, now = Date.now()) {
+      // a few a day each, and the same thing once
+      const n = (await one("select count(*) as n from reports where reporter_id = ? and at > ?", reporter, now - 86400_000)).n;
+      if (Number(n) >= 10) return false;
+      const text = JSON.stringify(snapshot);
+      if (await one("select 1 from reports where reporter_id = ? and snapshot = ?", reporter, text)) return true;
+      await run("insert into reports (reporter_id, kind, about_id, snapshot, at) values (?, ?, ?, ?, ?)", reporter, kind, aboutId ?? null, text, now);
+      return true;
+    },
+    reports() {
+      return all("select id, kind, about_id, snapshot, at from reports where done = 0 order by at limit 100").then((r) =>
+        r.map((x) => ({ id: Number(x.id), kind: x.kind, about: x.about_id, snapshot: parse(x.snapshot, null), at: x.at })),
+      );
+    },
+    closeReport(id) {
+      return run("update reports set done = 1 where id = ?", id);
+    },
+    setRole(id, role) {
+      return run("update accounts set role = ? where id = ?", role, id);
     },
 
     async itemsUsed(id) {

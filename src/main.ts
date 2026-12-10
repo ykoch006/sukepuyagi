@@ -7,6 +7,7 @@ import { Aura } from "./cafe/aura";
 import { createTavli } from "./tavli/board";
 import { tableGame } from "./laptop/os/tablegame";
 import { friends } from "./laptop/os/friends";
+import { social } from "./laptop/os/social";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -257,7 +258,23 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   },
   said: (line) => chat.add(line, line.id === net.id),
   hush: (about) => (about === "notes" ? corner.hush() : chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little")),
-  notes: (list) => corner.setNotes(list),
+  notes: (list) => {
+    corner.setNotes(list);
+    social.notes(list);
+  },
+  social: (m) => {
+    if (m.t === "mailbox") social.mailbox(m);
+    else if (m.t === "notices") social.notices(m.notices);
+    else if (m.t === "reports") social.reports(m.reports);
+    else if (m.t === "mailno") social.refused(String(m.why ?? ""));
+    else if (m.t === "mailsent") social.say("sent.");
+    else if (m.t === "reported") social.say("reported. an admin will look at it.");
+    else if (m.t === "newmail") {
+      const line = `${m.kind === "card" ? "a postcard" : "a letter"} from ${m.from}. it's in mail on your laptop.`;
+      chat.note(line);
+      if (laptop.isOpen) laptop.notify(line);
+    }
+  },
   pages: (all) => corner.setPages(all),
   ink: (table, st) => corner.ink(table, st),
   page: (table, strokes) => corner.page(table, strokes),
@@ -318,6 +335,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     chat.note("the café is full right now. trying again in a bit…");
   },
   account: (you, can, why) => {
+    social.setAdmin(!!(you as { admin?: boolean } | null)?.admin);
     accountPane.set({ you, can, online: true, ...(why === "expired" ? { note: "that sign-in didn't go through. try again." } : why === "forget" ? { note: "you were signed out." } : {}) });
     const fresh = signingIn;
     signingIn = false;
@@ -491,6 +509,8 @@ const myId = () => net.id ?? 0;
 tableGame.send = (m) => net.tgame(m);
 tableGame.me = myId;
 friends.sendAsk = (m) => net.friend(m);
+social.send = (m) => net.raw(m);
+social.me = myId;
 friends.sendStatus = (st) => net.status(st);
 friends.here = () => [...names].filter(([pid]) => pid !== net.id).map(([pid, name]) => ({ id: pid, name }));
 friends.signedIn = () => aura.server;
