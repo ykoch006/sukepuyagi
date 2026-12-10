@@ -101,6 +101,7 @@ try {
     () => net.seat(null),
   );
   cafe.setLook(withKit(loadLook()));
+  cafe.onPet = () => chat.note(["mochi purrs.", "mochi leans into it.", "mochi blinks slowly at you.", "mochi headbutts your hand."][Math.floor(Math.random() * 4)]);
   cafe.setScreenTint(wallpaperTint(kit.wallpaper));
 } catch {
   $<HTMLElement>(".failed").hidden = false;
