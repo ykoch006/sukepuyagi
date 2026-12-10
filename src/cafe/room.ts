@@ -8,6 +8,7 @@ import { buildCountry, type Country } from "./country";
 
 // how high the barista stands behind the counter
 export const BARISTA_STEP = 0.45;
+export type Machine = { kind: "coffee" | "vending"; x: number; z: number };
 export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
 export const DOOR = { x0: -0.7, x1: 0.7 };
 const ALCOVE = { x0: -6.5, x1: -3.4, z0: -5.7 };
@@ -52,6 +53,8 @@ export type Room = {
   garden: Rect;
   entrance: THREE.Vector2;
   barista: THREE.Vector3;
+  // machines you can get a drink from, and where you stand to use them
+  machines: Machine[];
   update: (time: number, eye: THREE.Vector3) => void;
   // send a car down the lane now (for testing)
   sendCar: () => void;
@@ -118,6 +121,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const group = new THREE.Group();
   const seats: Seat[] = [];
   const obstacles: Rect[] = [];
+  const machines: Machine[] = [];
   const animated: ((time: number) => void)[] = [];
   const hangers: THREE.Object3D[] = [];
   const rand = rng(7);
@@ -594,13 +598,104 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   }
   // a small round lamp glowing on the lower shelf
   add(new THREE.SphereGeometry(0.09, 10, 6), new THREE.MeshBasicMaterial({ color: "#ffd88a" }), 1.3, 2.06, ROOM.z0 + 0.13, false);
-  // espresso machine, grinder and register on the counter
-  slab(-0.6, 0.2, -3.55, -3.2, 1.02, 1.45, lambert("#8d9298"));
-  slab(-0.55, 0.15, -3.5, -3.25, 1.45, 1.5, lambert("#55595f"));
-  add(new THREE.SphereGeometry(0.025, 6, 4), new THREE.MeshBasicMaterial({ color: "#7fd3a0" }), -0.45, 1.38, -3.19, false);
+  // espresso machine, grinder and register on the counter. the machine: a
+  // steel body, two group heads with portafilters, a steam wand, a drip tray,
+  // pressure gauges, and cups warming on top
+  {
+    const steel = lambert("#a8adb4");
+    const dark = lambert("#2b2b2e");
+    // (its working side faces the barista, behind the counter; customers see its back)
+    slab(-0.65, 0.25, -3.5, -3.15, 1.02, 1.05, dark);
+    slab(-0.62, 0.22, -3.38, -3.1, 1.05, 1.48, steel);
+    slab(-0.64, 0.24, -3.39, -3.08, 1.48, 1.51, lambert("#6e7278"));
+    // drip tray
+    slab(-0.58, 0.18, -3.53, -3.38, 1.05, 1.08, dark);
+    // group heads and portafilters with black handles
+    for (const x of [-0.38, -0.02]) {
+      add(new THREE.CylinderGeometry(0.045, 0.05, 0.06, 10), steel, x, 1.3, -3.42);
+      add(new THREE.CylinderGeometry(0.05, 0.04, 0.035, 10), lambert("#7a7e84"), x, 1.255, -3.44);
+      slab(x - 0.015, x + 0.015, -3.58, -3.46, 1.24, 1.265, dark);
+    }
+    // steam wand
+    add(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), steel, 0.15, 1.22, -3.42);
+    // gauges
+    for (const x of [-0.38, -0.02]) add(new THREE.CircleGeometry(0.035, 12).rotateY(Math.PI), new THREE.MeshBasicMaterial({ color: "#eae6d8" }), x, 1.42, -3.384, false);
+    // cups on top
+    for (const x of [-0.5, -0.38, -0.26, 0.05]) add(new THREE.CylinderGeometry(0.03, 0.025, 0.05, 8), lambert("#efe9dc"), x, 1.535, -3.24);
+    add(new THREE.SphereGeometry(0.018, 6, 4), new THREE.MeshBasicMaterial({ color: "#7fd3a0" }), -0.55, 1.36, -3.384, false);
+  }
   add(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 8), lambert("#2b2b2e"), 0.45, 1.17, -3.35);
   add(new THREE.ConeGeometry(0.08, 0.14, 8), lambert("#7a6a55", { transparent: true, opacity: 0.8 }), 0.45, 1.38, -3.35);
   slab(1.15, 1.55, -3.5, -3.2, 1.02, 1.22, lambert("#3c3f45"));
+
+  // ── a self-serve coffee machine on a cabinet by the garden glass ──
+  {
+    const X0 = 3.1;
+    const X1 = 3.9;
+    const Z0 = ROOM.z0;
+    const Z1 = ROOM.z0 + 0.5;
+    slab(X0, X1, Z0, Z1, 0, 0.82, wood);
+    slab(X0 - 0.02, X1 + 0.02, Z0, Z1 + 0.02, 0.82, 0.86, woodLight);
+    const black = lambert("#1e1f22");
+    slab(3.22, 3.78, Z0 + 0.05, Z1 - 0.05, 0.86, 1.62, black);
+    // a lit panel, the cup bay with its spout, the drip grate
+    const panel = pixelTexture(16, 12, (g) => {
+      g.fillStyle = "#101418";
+      g.fillRect(0, 0, 16, 12);
+      g.fillStyle = "#6fc8e8";
+      g.fillRect(2, 2, 12, 3);
+      g.fillStyle = "#e8c27a";
+      for (let i = 0; i < 4; i++) g.fillRect(2 + i * 3, 7, 2, 2);
+      g.fillStyle = "#e8e6de";
+      g.fillRect(2, 10, 12, 1);
+    });
+    add(new THREE.PlaneGeometry(0.4, 0.3), new THREE.MeshBasicMaterial({ map: panel }), 3.5, 1.42, Z1 - 0.045, false);
+    slab(3.33, 3.67, Z1 - 0.12, Z1 - 0.045, 0.9, 1.18, lambert("#0c0c0e"), false);
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.05, 8), lambert("#9aa0a6"), 3.5, 1.15, Z1 - 0.09);
+    slab(3.33, 3.67, Z1 - 0.14, Z1 - 0.04, 0.86, 0.89, lambert("#6e7278"));
+    // a stack of paper cups and a jar of stirrers beside it
+    for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(0.04, 0.032, 0.09, 8), lambert("#e8e2d2"), 3.85 - 0.02, 0.905 + i * 0.03, Z0 + 0.25);
+    add(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 8), lambert("#8a7a5c", { transparent: true, opacity: 0.8 }), 3.16, 0.91, Z0 + 0.3);
+    obstacles.push({ x0: X0, x1: X1, z0: Z0, z1: Z1 });
+    machines.push({ kind: "coffee", x: 3.5, z: Z1 + 0.55 });
+  }
+
+  // ── a drinks vending machine against the right wall by the window ──
+  {
+    const X1 = ROOM.x1;
+    const X0 = X1 - 0.72;
+    const Z0 = 2.3;
+    const Z1 = 3.25;
+    slab(X0, X1, Z0, Z1, 0, 1.86, lambert("#d4d8de"));
+    slab(X0 - 0.01, X1, Z0, Z1, 0, 0.1, lambert("#2a2c30"));
+    // the front: rows of cans behind glass, lit, the price strip, the slot and the drop
+    const front = pixelTexture(24, 48, (g) => {
+      g.fillStyle = "#eef3f6";
+      g.fillRect(0, 0, 24, 48);
+      g.fillStyle = "#1f4f9a";
+      g.fillRect(0, 0, 24, 5);
+      const cans = ["#1f4f9a", "#c8c8cc", "#c8302a", "#e2b33a", "#3f8a4a", "#d87a2a", "#2b2b2e"];
+      for (let row = 0; row < 4; row++) {
+        const y = 7 + row * 7;
+        for (let i = 0; i < 6; i++) {
+          g.fillStyle = cans[(i + row * 2) % cans.length];
+          g.fillRect(2 + i * 3.5, y, 2, 4);
+        }
+        g.fillStyle = "#2a2c30";
+        g.fillRect(1, y + 5, 22, 1);
+        g.fillStyle = "#e05a4a";
+        for (let i = 0; i < 6; i++) g.fillRect(2 + i * 3.5, y + 5, 1, 1);
+      }
+      g.fillStyle = "#2a2c30";
+      g.fillRect(3, 38, 18, 6);
+      g.fillStyle = "#c8ccd0";
+      g.fillRect(19, 34, 3, 2);
+    });
+    const face = add(new THREE.PlaneGeometry(Z1 - Z0 - 0.08, 1.7), new THREE.MeshBasicMaterial({ map: front }), X0 - 0.005, 0.95, (Z0 + Z1) / 2, false);
+    face.rotation.y = -Math.PI / 2;
+    obstacles.push({ x0: X0, x1: X1, z0: Z0, z1: Z1 });
+    machines.push({ kind: "vending", x: X0 - 0.55, z: (Z0 + Z1) / 2 });
+  }
 
   // menu boards above the back bar
   const menu = pixelTexture(96, 32, (g) => {
@@ -1806,6 +1901,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     garden: GARDEN,
     entrance: new THREE.Vector2(0, ROOM.z1 + 1.2),
     barista: new THREE.Vector3(-1.4, BARISTA_STEP, -4.05),
+    machines,
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

@@ -640,6 +640,14 @@ const orderBtn = $<HTMLButtonElement>('[data-action="order"]');
 const menuList = $<HTMLUListElement>(".menuList");
 const menuNote = $<HTMLElement>(".menuNote");
 const menuFinish = $<HTMLButtonElement>(".menuFinish");
+const menuTitle = $<HTMLElement>(".menuHead span");
+// what each place serves, and how it hands it over
+const STATIONS: Record<"counter" | "coffee" | "vending", { title: string; items: DrinkId[]; button: string; making: (n: string) => string; done: (n: string) => string }> = {
+  counter: { title: "menu", items: MENU.map((m) => m.id), button: "order", making: (n) => `the barista is making your ${n}…`, done: (n) => `here's your ${n}.` },
+  coffee: { title: "coffee machine", items: ["latte", "cappuccino"], button: "coffee", making: (n) => `the machine grinds and pours your ${n}…`, done: (n) => `your ${n} is ready.` },
+  vending: { title: "vending machine", items: ["mr-brown", "diet-coke"], button: "vending", making: () => `clunk…`, done: (n) => `a cold ${n} drops out.` },
+};
+const stationNow = () => STATIONS[cafe?.station ?? "counter"];
 const wearDrink = (d: DrinkId | null) => {
   drink = d;
   cafe?.setLook(withKit(lookNow));
@@ -647,7 +655,10 @@ const wearDrink = (d: DrinkId | null) => {
 };
 const paintMenu = () => {
   const busy = !!cafe?.making;
+  const here = STATIONS[cafe?.station ?? "counter"];
+  menuTitle.textContent = here.title;
   for (const b of menuList.querySelectorAll<HTMLButtonElement>("button")) {
+    b.closest("li")!.hidden = !here.items.includes(b.dataset.drink as DrinkId);
     b.disabled = busy;
     b.setAttribute("aria-pressed", String(b.dataset.drink === drink));
   }
@@ -663,13 +674,14 @@ for (const item of MENU) {
   small.textContent = item.note;
   b.append(small);
   b.addEventListener("click", () => {
+    const here = stationNow();
     if (!cafe?.order(() => {
       wearDrink(item.id);
-      menuNote.textContent = `here's your ${item.name}.`;
+      menuNote.textContent = here.done(item.name);
       paintMenu();
     }))
       return;
-    menuNote.textContent = `the barista is making your ${item.name}…`;
+    menuNote.textContent = here.making(item.name);
     paintMenu();
   });
   li.append(b);
@@ -724,8 +736,10 @@ window.addEventListener("keydown", (e) => {
 // the order button shows up by the counter; walk away and the menu closes
 setInterval(() => {
   paintDrive();
-  const near = !!cafe?.nearCounter;
+  const near = !!cafe?.station;
   orderBtn.hidden = !near;
+  if (near) orderBtn.textContent = stationNow().button;
+  if (near && menu.dataset.open === "true" && !cafe?.making) paintMenu();
   if (!near && menu.dataset.open === "true" && !cafe?.making) openMenu(false);
 }, 250);
 window.addEventListener("keydown", (e) => {
