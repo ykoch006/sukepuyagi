@@ -27,8 +27,8 @@ const REFILL = 3;
 // walking about sends positions often, so those have their own, roomier allowance
 const POS_BURST = 20;
 const POS_REFILL = 12;
-// the town and the countryside west of it
-const POS_LIMIT = 400;
+// the town round the café
+const POS_LIMIT = 80;
 // which table each seat belongs to, by seat id; the client checks it matches the room
 const TABLES = JSON.parse(readFileSync(new URL("../shared/tables.json", import.meta.url), "utf8"));
 const MAX_SEAT = TABLES.length - 1;
@@ -295,9 +295,6 @@ wss.on("connection", (ws, req) => {
       const { x, z, yaw } = msg;
       if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || Math.abs(x) > POS_LIMIT || Math.abs(z) > POS_LIMIT) return;
       me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 };
-      // driving one of the car park's cars (one driver per car)
-      const car = msg.car;
-      if (Number.isInteger(car) && car >= 0 && car < 12 && ![...people.entries()].some(([pid, p]) => pid !== id && p.pos?.car === car)) me.pos.car = car;
       others(id, { t: "pos", id, ...me.pos });
       return;
     }

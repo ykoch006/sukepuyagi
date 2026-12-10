@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { mergeChildren } from "./batch";
-import { buildCountry, type Country } from "./country";
 
 // the café: a 13 x 9 m main room with a reading alcove set into the back wall,
 // a bay pushing out of the right wall, and a back garden through a glass door.
@@ -67,9 +66,6 @@ export type Town = {
   solid: Rect[];
   // car park spaces, nose in
   spaces: Space[];
-  // the town's edges, and the country out west
-  walls: Rect[];
-  country: Country;
 };
 
 // pale oak furniture, cream plaster, grey tile, black steel window frames
@@ -1632,13 +1628,13 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   slab(TOWN.eastIn, TOWN.eastIn + SIDE, FAR_Z, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
   slab(TOWN.x1 - SIDE, TOWN.x1, FAR_Z, TOWN.z1, -0.06, 0.1, pave, false);
   slab(TOWN.westIn - SIDE, TOWN.westIn, FAR_Z, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
-  slab(TOWN.x0, TOWN.x0 + SIDE, FAR_Z, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
+  slab(TOWN.x0, TOWN.x0 + SIDE, FAR_Z, TOWN.z1, -0.06, 0.1, pave, false);
   slab(TOWN.westIn - SIDE, TOWN.eastIn + SIDE, TOWN.backIn, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
   slab(TOWN.x0, TOWN.x1, TOWN.z1 - SIDE, TOWN.z1, -0.06, 0.1, pave, false);
   const white = lambert("#d8d6cc");
   // the wide roads take the drive game's look: pale edges, darker wheel tracks,
   // a lighter middle, shaded across (no painted lines)
-  const driveRoad = (along: "x" | "z", c: number, half: number, a0: number, a1: number) => {
+  const wideRoad = (along: "x" | "z", c: number, half: number, a0: number, a1: number) => {
     const across = [-1, -0.55, 0, 0.55, 1];
     const shades = ["#c4c9d1", "#6f747d", "#959aa3", "#6f747d", "#c4c9d1"].map((h) => new THREE.Color(h));
     const verts: number[] = [];
@@ -1672,9 +1668,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
   const roadsLayer = new THREE.Group();
   group.add(roadsLayer);
-  driveRoad("z", eastX, ROAD / 2, FAR_Z, TOWN.backIn + SIDE);
-  driveRoad("z", westX, ROAD / 2, FAR_Z, TOWN.backIn + SIDE);
-  driveRoad("x", backZ, ROAD / 2, TOWN.x0, TOWN.x1 - SIDE);
+  wideRoad("z", eastX, ROAD / 2, FAR_Z, TOWN.backIn + SIDE);
+  wideRoad("z", westX, ROAD / 2, FAR_Z, TOWN.backIn + SIDE);
+  wideRoad("x", backZ, ROAD / 2, TOWN.x0 + SIDE, TOWN.x1 - SIDE);
 
   // buildings along a stretch of road, in varied widths and heights
   const shops: Shop[] = ["door", "shop", "shutter", "izakaya", "door", "shutter"];
@@ -1707,9 +1703,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   row(FAR_Z + 6, TOWN.backIn - 7, TOWN.westIn, "-x", 6);
   // outside the loop
   row(ROOM.z1 + T - 0.01, TOWN.z1 + 6, TOWN.x1, "-x");
-  // (with a gap where the back road heads out into the country)
-  row(ROOM.z1 + T - 0.01, TOWN.backIn + SIDE, TOWN.x0, "+x");
-  row(TOWN.z1 - SIDE, TOWN.z1 + 6, TOWN.x0, "+x");
+  row(ROOM.z1 + T - 0.01, TOWN.z1 + 6, TOWN.x0, "+x");
   row(TOWN.x0 - 7, TOWN.x1 + 7, TOWN.z1, "-z");
   // the ends of the café's own row
   row(TOWN.x0, -29, ROOM.z1 + T, "+z", 8);
@@ -1766,7 +1760,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   for (const k of [-1, 1]) slab(HW_X0, HW_X1, backZ + k * HW_HALF - 0.25, backZ + k * HW_HALF + 0.25, HW_Y, HW_Y + 1.1, hwConcrete, false);
   ground(HW_X0, HW_X1, backZ - 0.07, backZ + 0.07, white).position.y = HW_Y + 0.01;
   const pillars: Rect[] = [];
-  for (let x = Math.ceil(TOWN.x0 / 14) * 14; x <= TOWN.x1 + 30; x += 14) {
+  for (let x = Math.ceil((TOWN.x0 - 30) / 14) * 14; x <= TOWN.x1 + 30; x += 14) {
     add(new THREE.BoxGeometry(1.3, HW_Y - 0.9, 1.3), hwConcrete, x, (HW_Y - 0.9) / 2, backZ, false);
     // a hammerhead cap under the deck
     add(new THREE.BoxGeometry(1.6, 0.7, HW_HALF * 1.6), hwConcrete, x, HW_Y - 1.2, backZ, false);
@@ -1836,7 +1830,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       { x0: TOWN.x0, x1: TOWN.x1, z0: ROOM.z1 + T + 0.1, z1: FAR_Z },
       { x0: TOWN.eastIn + SIDE, x1: TOWN.x1 - SIDE, z0: STREET_Z, z1: TOWN.z1 - SIDE },
       { x0: TOWN.x0 + SIDE, x1: TOWN.westIn - SIDE, z0: STREET_Z, z1: TOWN.z1 - SIDE },
-      { x0: TOWN.x0 - 0.5, x1: TOWN.x1 - SIDE, z0: TOWN.backIn + SIDE, z1: TOWN.z1 - SIDE },
+      { x0: TOWN.x0 + SIDE, x1: TOWN.x1 - SIDE, z0: TOWN.backIn + SIDE, z1: TOWN.z1 - SIDE },
       { x0: LOT.x0, x1: LOT.x1, z0: LOT.z0, z1: lotZ1 + 0.2 },
     ],
     // telegraph poles on the pavements, and the lot's sign
@@ -1847,8 +1841,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       ...pillars,
     ],
     spaces,
-    walls: [],
-    country: null as unknown as Country,
   };
   // and on foot: the pavements, the roads and the car park are open; the blocks are not
   obstacles.push(
@@ -1865,22 +1857,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // sub-groups and seat pick boxes are invisible, so both stay as they are.
   mergeChildren(group);
 
-  // the countryside past the west end of town (its own group: instanced and
-  // vertex-coloured, so it stays out of the merge)
-  const country: Country = buildCountry({ x: TOWN.x0, z: backZ }, ROAD, { y: HW_Y, half: HW_HALF, z: backZ });
-  group.add(country.group);
-  town.country = country;
-  // the edges of town for a car: solid all round but for the road out west
-  town.walls = [
-    { x0: TOWN.x0 - 8, x1: TOWN.x0, z0: -40, z1: TOWN.backIn + SIDE },
-    { x0: TOWN.x0 - 8, x1: TOWN.x0, z0: TOWN.z1 - SIDE, z1: TOWN.z1 + 40 },
-    { x0: TOWN.x1, x1: TOWN.x1 + 8, z0: -40, z1: TOWN.z1 + 40 },
-    { x0: TOWN.x0 - 8, x1: TOWN.x1 + 8, z0: TOWN.z1, z1: TOWN.z1 + 8 },
-    // and beyond the town's west edge, keep the country from leading round behind it
-    { x0: TOWN.x0 - 6, x1: 400, z0: -400, z1: -40 },
-    { x0: TOWN.x0 - 6, x1: 400, z0: TOWN.z1 + 40, z1: 400 },
-  ];
-
   return {
     group,
     seats,
@@ -1888,8 +1864,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     navBounds: { x0: TOWN.x0, x1: TOWN.x1, z0: GARDEN.z0, z1: TOWN.z1 },
     town,
     cameraBoxes: [
-      // the countryside, up to the mountains
-      new THREE.Box3(new THREE.Vector3(-360, -2, -150), new THREE.Vector3(TOWN.x0 + 0.5, 60, 245)),
       // outdoors: over the street and the roads, and the car park
       new THREE.Box3(new THREE.Vector3(TOWN.x0 - 6, 0.35, ROOM.z1 + T + 0.15), new THREE.Vector3(TOWN.x1 + 6, 30, TOWN.z1 + 6)),
       new THREE.Box3(new THREE.Vector3(LOT.x0 + 0.1, 0.35, LOT.z0 + 0.1), new THREE.Vector3(LOT.x1 - 0.1, 14, ROOM.z1 + T + 0.5)),
