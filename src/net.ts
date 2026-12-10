@@ -4,7 +4,9 @@ import type { Appearance } from "./cafe/character";
 // choices and look changes both ways. if the server can't be reached the café
 // still works on its own; this keeps retrying quietly in the background.
 
-export type Peer = { id: number; look: Appearance; name: string; seat: number | null };
+export type Spot = { x: number; z: number; yaw: number };
+// pos: where they're standing, if they're walking about rather than seated
+export type Peer = { id: number; look: Appearance; name: string; seat: number | null; pos?: Spot | null };
 export type Scope = "room" | "table";
 export type Line = { id: number; name: string; text: string; scope: Scope; at: number };
 // a song in the café's queue: one of the café's own tapes, or a youtube video.
@@ -19,6 +21,7 @@ export type NetEvents = {
   welcome: (id: number, peers: Peer[], history: Line[], music: MusicState) => void;
   music: (music: MusicState) => void;
   found: (q: string, items: Video[], error?: string) => void;
+  pos: (id: number, at: Spot) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -88,6 +91,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "said") on.said({ id: m.id, name: m.name, text: m.text, scope: m.scope, at: m.at });
       else if (m.t === "hush") on.hush(m.about === "queue" ? "queue" : "say");
       else if (m.t === "music") on.music(toMusic(m));
+      else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
       else if (m.t === "look") on.look(m.id, m.look);
@@ -142,6 +146,9 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     queue(kind: Song["kind"], id: string) {
       send({ t: "queue", kind, id });
+    },
+    pos(at: Spot) {
+      send({ t: "pos", ...at });
     },
     find(q: string) {
       send({ t: "find", q });

@@ -10,7 +10,8 @@ import { loadLook } from "./wardrobe";
 
 export type ViewMode = "room" | "seat";
 export type Status = {
-  phase: "arriving" | "walking" | "seated";
+  // about: on your feet, walking around by hand
+  phase: "arriving" | "walking" | "seated" | "about";
   seat: string | null;
   view: ViewMode;
 };
@@ -104,6 +105,10 @@ export function createCafe(
   onBox: (box: { left: number; top: number; width: number; height: number } | null) => void = () => {},
   // you clicked your own laptop
   onLaptop: () => void = () => {},
+  // walking by hand: where you are now (sent a few times a second while you move)
+  onMove: (x: number, z: number, yaw: number) => void = () => {},
+  // you got up from your seat by walking off
+  onLeaveSeat: () => void = () => {},
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
   renderer.setPixelRatio(1);
@@ -275,12 +280,61 @@ export function createCafe(
   scene.add(marker);
   let hovered: Seat | null = null;
 
+  // ── walking by hand: wasd or the arrow keys, relative to the camera ──
+  const held = new Set<string>();
+  const KEYS: Record<string, [number, number]> = {
+    KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
+    KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+  };
+  let movable = true;
+  let roamed = false;
+  let sentAt = 0;
+  let following = false;
+  const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable]");
+  const keyDown = (e: KeyboardEvent) => {
+    if (!(e.code in KEYS) || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    held.add(e.code);
+    if (movable) e.preventDefault();
+  };
+  const keyUp = (e: KeyboardEvent) => held.delete(e.code);
+  const blur = () => held.clear();
+  window.addEventListener("keydown", keyDown);
+  window.addEventListener("keyup", keyUp);
+  window.addEventListener("blur", blur);
+  const walkByHand = (dt: number) => {
+    let ix = 0;
+    let iz = 0;
+    if (movable) for (const k of held) [ix, iz] = [ix + KEYS[k][0], iz + KEYS[k][1]];
+    const moving = ix !== 0 || iz !== 0;
+    if (!moving && !you.walkingByHand) return;
+    if (moving && you.seat) {
+      // walking off: the seat's free again
+      taken.delete(you.seat.id);
+      setLaptop(you, null, false);
+      wasSeated = false;
+      onLeaveSeat();
+    }
+    const yaw = rig.view.yaw;
+    // the camera looks along -(sin yaw, cos yaw); right is a quarter turn from that
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    you.steer(fx * iz + -fz * ix, fz * iz + fx * ix, dt, nav.walkable);
+    if (!you.walkingByHand && moving) return; // still getting up
+    roamed = true;
+    following = true;
+    const now = performance.now();
+    if (!moving || now - sentAt > 100) {
+      sentAt = now;
+      onMove(you.x, you.z, you.yaw);
+    }
+  };
+
   // ── state ──
   let view: ViewMode = "room";
   let wasSeated = false;
   let lastStatus = "";
   const status = () => {
-    const phase: Status["phase"] = you.state === "seated" ? "seated" : you.seat ? "walking" : "arriving";
+    const phase: Status["phase"] = you.state === "seated" ? "seated" : you.seat ? "walking" : roamed ? "about" : "arriving";
     const s: Status = { phase, seat: you.seat?.label ?? null, view };
     const key = JSON.stringify(s);
     if (key === lastStatus) return;
@@ -299,6 +353,7 @@ export function createCafe(
   };
   const goSit = (seat: Seat) => {
     if (you.seat === seat) return;
+    following = false;
     const holder = taken.get(seat.id);
     if (holder && holder !== you) return;
     if (you.seat) taken.delete(you.seat.id);
@@ -537,6 +592,9 @@ export function createCafe(
     for (const r of rains) r.update(Math.min(dt, 0.1));
     rig.update(Math.min(dt, 0.25));
     room.update(clock, camera.position);
+    walkByHand(Math.min(dt, 0.1));
+    // the camera keeps you in view while you walk about
+    if (following && !editing && you.seat === null) rig.frame({ focus: new THREE.Vector3(you.x, you.y + 0.8, you.z) });
     updateHover(clock);
     status();
     // the room is still; only redraw shadows while someone is moving, plus now and then
@@ -586,10 +644,14 @@ export function createCafe(
       return you.seat?.id ?? null;
     },
     // replace everyone with the server's list; if one of them has your seat, you get up
-    setPeers: (list: { id: number; look: Appearance; seat: number | null }[]) => {
+    setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number } | null }[]) => {
       for (const id of [...peers.keys()]) removePeer(id, false);
       if (you.seat && list.some((p) => p.seat === you.seat!.id)) standUp();
-      for (const p of list) addPeer(p.id, p.look, p.seat, false);
+      for (const p of list) {
+        addPeer(p.id, p.look, p.seat, false);
+        // standing somewhere, not in a seat: put them there
+        if (p.seat === null && p.pos) peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw);
+      }
     },
     addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
     removePeer: (id: number) => removePeer(id),
@@ -604,6 +666,19 @@ export function createCafe(
       for (const id of [...peers.keys()]) removePeer(id, false);
     },
     peerIds: () => [...peers.keys()],
+    // keys move you only while nothing else wants them (laptop, wardrobe)
+    setMovable: (on: boolean) => {
+      movable = on;
+      if (!on) held.clear();
+    },
+    // someone walking about by hand
+    peerPos: (id: number, x: number, z: number, yaw: number) => {
+      const p = peers.get(id);
+      if (!p) return;
+      if (p.seat) freeSeatOf(p);
+      setLaptop(p, null, false);
+      p.follow(x, z, yaw);
+    },
     get peerCount() {
       return peers.size;
     },
@@ -629,6 +704,9 @@ export function createCafe(
       canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("wheel", wheel);
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("blur", blur);
       look.dispose();
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;

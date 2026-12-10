@@ -37,6 +37,7 @@ const showWhere = () => {
   if (!status) return;
   if (status.phase === "arriving") where.textContent = "at the door";
   else if (status.phase === "walking") where.textContent = `heading to the ${status.seat}`;
+  else if (status.phase === "about") where.textContent = "on your feet";
   else {
     const mins = Math.floor((performance.now() - seatedAt) / 60000);
     const time = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
@@ -84,6 +85,8 @@ try {
       box.style.height = `${Math.round(r.height)}px`;
     },
     () => openLaptop(true),
+    (x, z, yaw) => net.pos({ x, z, yaw }),
+    () => net.seat(null),
   );
   cafe.setLook(withKit(loadLook()));
   cafe.setScreenTint(wallpaperTint(kit.wallpaper));
@@ -201,6 +204,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   hush: (about) => chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little"),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
+  pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
   deny: () => {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
@@ -525,6 +529,7 @@ const laptop = createLaptop({
       chat.open(false);
     }
     cafe?.focusLaptop(on);
+    cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
   },
   onLayout: () => placeScreen(),
 });
@@ -574,6 +579,7 @@ const editor = createEditor(
 );
 const setEditing = (on: boolean) => {
   editor.open(on);
+  cafe?.setMovable(!on && !laptop.isOpen);
   youBtn.setAttribute("aria-expanded", String(on));
   if (on) {
     mixer.dataset.open = "false";

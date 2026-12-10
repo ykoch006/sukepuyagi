@@ -142,5 +142,11 @@ export function createNav(bounds: Rect, obstacles: Rect[]) {
     return out.slice(1);
   };
 
-  return { find };
+  // can someone stand here? (inside the floor, clear of furniture)
+  const walkable = (x: number, z: number) => {
+    if (x < bounds.x0 || x > bounds.x1 || z < bounds.z0 || z > bounds.z1) return false;
+    return !blocked[cellOf(new THREE.Vector2(x, z))];
+  };
+
+  return { find, walkable };
 }

@@ -23,6 +23,10 @@ const MAX_MESSAGE = 2048;
 // a burst allowance, refilled at this rate per second
 const BURST = 12;
 const REFILL = 3;
+// walking about sends positions often, so those have their own, roomier allowance
+const POS_BURST = 20;
+const POS_REFILL = 12;
+const POS_LIMIT = 60;
 // which table each seat belongs to, by seat id; the client checks it matches the room
 const TABLES = JSON.parse(readFileSync(new URL("../shared/tables.json", import.meta.url), "utf8"));
 const MAX_SEAT = TABLES.length - 1;
@@ -213,23 +217,35 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), alive: true };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true };
   people.set(id, me);
 
   ws.on("pong", () => (me.alive = true));
   ws.on("message", (data, binary) => {
-    // rate limit: a token bucket per connection; floods get cut off
     const now = Date.now();
-    me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
-    me.at = now;
-    if (--me.tokens < 0) return ws.close(1008, "slow down");
     if (binary) return;
     let msg;
     try {
       msg = JSON.parse(String(data));
     } catch {
+      msg = null;
+    }
+    // walking positions: a separate bucket, and extras are just dropped
+    if (msg?.t === "pos") {
+      me.moves = Math.min(POS_BURST, me.moves + ((now - me.movedAt) / 1000) * POS_REFILL);
+      me.movedAt = now;
+      if (me.moves < 1 || !me.look) return;
+      me.moves -= 1;
+      const { x, z, yaw } = msg;
+      if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || Math.abs(x) > POS_LIMIT || Math.abs(z) > POS_LIMIT) return;
+      me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 };
+      others(id, { t: "pos", id, ...me.pos });
       return;
     }
+    // everything else: a token bucket per connection; floods get cut off
+    me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
+    me.at = now;
+    if (--me.tokens < 0) return ws.close(1008, "slow down");
     if (!msg || typeof msg !== "object") return;
 
     if (msg.t === "hello" && !me.look) {
@@ -238,7 +254,7 @@ wss.on("connection", (ws, req) => {
       me.look = look;
       me.name = cleanName(msg.name) ?? "guest";
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat });
+      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null });
       const since = Date.now() - HISTORY_AGE;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
       others(id, { t: "join", id, look, name: me.name, seat: null });
@@ -320,6 +336,7 @@ wss.on("connection", (ws, req) => {
       const holder = seat === null ? null : seatHolder(seat);
       if (holder !== null && holder !== id) return send(ws, { t: "deny", seat });
       me.seat = seat;
+      if (seat !== null) me.pos = null;
       // the mover hears it too: that's their go-ahead to walk
       everyone({ t: "seat", id, seat });
     }
