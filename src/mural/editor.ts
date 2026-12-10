@@ -84,6 +84,7 @@ export function createMural(o: Options) {
       <section>
         <label class="mwRange"><small>size</small><input type="range" class="mwSize" min="1" max="160" value="12" /><span class="mwSizeV">12</span></label>
         <label class="mwRange"><small>opacity</small><input type="range" class="mwAlpha" min="5" max="100" value="100" /><span class="mwAlphaV">100%</span></label>
+        <label class="mwRange" title="smooths out shaky lines: the brush trails behind the pointer on a string"><small>stabilizer</small><input type="range" class="mwStab" min="0" max="10" value="0" /><span class="mwStabV">off</span></label>
         <canvas class="mwSample" width="240" height="56"></canvas>
       </section>
       <section class="mwRefSide">
@@ -106,7 +107,7 @@ export function createMural(o: Options) {
           </div>
         </div>
       </section>
-      <p class="mwKeys">keys: 1–7 brushes · e eraser · i eyedropper · [ ] size · space drag to move · scroll to zoom · ctrl z undo</p>
+      <p class="mwKeys">keys: 1–7 brushes · e eraser · i eyedropper · [ ] size · , . stabilizer · space drag to move · scroll to zoom · ctrl z undo</p>
     </aside>`;
   document.body.append(root);
   const $ = <T extends Element>(sel: string) => root.querySelector(sel) as T;
@@ -232,15 +233,17 @@ export function createMural(o: Options) {
   let colour: string = typeof saved.colour === "string" ? saved.colour : "#c8402a";
   let size: number = Number.isInteger(saved.size) ? saved.size : 12;
   let alpha: number = Number.isInteger(saved.alpha) ? saved.alpha : 100;
+  let stab: number = Number.isInteger(saved.stab) ? saved.stab : 0;
   let recent: string[] = Array.isArray(saved.recent) ? saved.recent.slice(0, 8) : [];
   let shape: Shape = "free";
   let tool: "paint" | "pick" | "hand" = "paint";
-  const save = () => localStorage.setItem("mural", JSON.stringify({ brush, colour, size, alpha, recent, hang }));
+  const save = () => localStorage.setItem("mural", JSON.stringify({ brush, colour, size, alpha, stab, recent, hang }));
 
   const picker = $<HTMLInputElement>(".mwPicker");
   const hex = $<HTMLInputElement>(".mwHex");
   const sizeIn = $<HTMLInputElement>(".mwSize");
   const alphaIn = $<HTMLInputElement>(".mwAlpha");
+  const stabIn = $<HTMLInputElement>(".mwStab");
   const sample = $<HTMLCanvasElement>(".mwSample");
   const recentBox = $<HTMLDivElement>(".mwRecent");
 
@@ -263,6 +266,8 @@ export function createMural(o: Options) {
     $<HTMLElement>(".mwSizeV").textContent = String(size);
     alphaIn.value = String(alpha);
     $<HTMLElement>(".mwAlphaV").textContent = `${alpha}%`;
+    stabIn.value = String(stab);
+    $<HTMLElement>(".mwStabV").textContent = stab ? String(stab) : "off";
     recentBox.innerHTML = recent.map((c) => `<button type="button" data-colour="${c}" style="background:${c}" title="${c}"></button>`).join("");
     paintSample();
     placeCursor();
@@ -310,6 +315,10 @@ export function createMural(o: Options) {
   hex.addEventListener("blur", () => (hex.value = colour));
   sizeIn.addEventListener("input", () => {
     size = Number(sizeIn.value);
+    syncUi();
+  });
+  stabIn.addEventListener("input", () => {
+    stab = Number(stabIn.value);
     syncUi();
   });
   alphaIn.addEventListener("input", () => {
@@ -375,7 +384,7 @@ export function createMural(o: Options) {
   let space = false;
   let panning = false;
   let drag: { kind: "pan" | "paint" | "ref"; id: number; x: number; y: number; ox: number; oy: number } | null = null;
-  let stroke: { g: number; s: number; pts: number[]; from: number; at: number; sent: boolean; start: { x: number; y: number }; end: { x: number; y: number } } | null = null;
+  let stroke: { g: number; s: number; pts: number[]; from: number; at: number; sent: boolean; sm: { x: number; y: number }; raw: { x: number; y: number }; start: { x: number; y: number }; end: { x: number; y: number } } | null = null;
   const live = () => alpha === 100 && BRUSHES[brush] !== "marker";
 
   const send = (pts: number[], gesture: number) => {
@@ -430,6 +439,17 @@ export function createMural(o: Options) {
     if (!stroke) return;
     const p = shape === "free" ? stroke.pts.slice(stroke.from) : shapePoints(stroke.start, stroke.end, shiftHeld);
     if (p.length >= 2) drawMuralStroke(wg, { b: brush, c: colour, w: size, a: alpha, s: stroke.s, p });
+    if (stab && shape === "free") {
+      wg.save();
+      wg.strokeStyle = "rgba(40, 40, 40, 0.45)";
+      wg.lineWidth = 1 / z;
+      wg.setLineDash([4 / z, 3 / z]);
+      wg.beginPath();
+      wg.moveTo(stroke.sm.x, stroke.sm.y);
+      wg.lineTo(stroke.raw.x, stroke.raw.y);
+      wg.stroke();
+      wg.restore();
+    }
   };
   // send what's been painted so far (keeping the last point to carry on from)
   const flush = (end: boolean) => {
@@ -469,7 +489,7 @@ export function createMural(o: Options) {
     }
     drag = { kind: "paint", id: e.pointerId, x: p.x, y: p.y, ox: 0, oy: 0 };
     H().redo.length = 0;
-    stroke = { g: nextG++, s: Math.floor(Math.random() * 2 ** 31), pts: [p.x, p.y], from: 0, at: performance.now(), sent: false, start: p, end: p };
+    stroke = { g: nextG++, s: Math.floor(Math.random() * 2 ** 31), pts: [p.x, p.y], from: 0, at: performance.now(), sent: false, sm: { ...p }, raw: { ...p }, start: p, end: p };
     shiftHeld = e.shiftKey;
     showWet();
   });
@@ -499,8 +519,15 @@ export function createMural(o: Options) {
     }
     // every sample the pointer gave, not just the last of the frame
     const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
+    // the stabilizer: the brush follows the pointer on a weighted string, so
+    // the shake in a hand-drawn line smooths out
+    const follow = 1 / (1 + stab * stab * 0.6);
     for (const ev of events.length ? events : [e]) {
-      const q = wallAt(ev);
+      const raw = wallAt(ev);
+      stroke.raw = raw;
+      stroke.sm.x += (raw.x - stroke.sm.x) * follow;
+      stroke.sm.y += (raw.y - stroke.sm.y) * follow;
+      const q = stab ? { ...stroke.sm } : raw;
       const lx = stroke.pts[stroke.pts.length - 2];
       const ly = stroke.pts[stroke.pts.length - 1];
       if (Math.hypot(q.x - lx, q.y - ly) < Math.max(1.2, size * 0.06)) continue;
@@ -522,8 +549,19 @@ export function createMural(o: Options) {
       return;
     }
     if (d.kind !== "paint" || !stroke) return;
-    if (shape === "free") flush(true);
-    else {
+    if (shape === "free") {
+      // let go: the brush catches up with where the pointer ended
+      if (stab) {
+        const a = { ...stroke.sm };
+        const b = stroke.raw;
+        const n = Math.min(12, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
+        for (let i = 1; i <= n; i++) {
+          const t = 1 - Math.pow(1 - i / n, 2);
+          stroke.pts.push(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        }
+      }
+      flush(true);
+    } else {
       const p = shapePoints(stroke.start, stroke.end, e.shiftKey);
       if (Math.hypot(stroke.end.x - stroke.start.x, stroke.end.y - stroke.start.y) > 1) {
         send(p, stroke.g);
@@ -800,6 +838,8 @@ export function createMural(o: Options) {
     else if (k === "r") shape = "rect";
     else if (k === "o") shape = "ellipse";
     else if (k === "f") return fit();
+    else if (k === ",") stab = Math.max(0, stab - 1);
+    else if (k === ".") stab = Math.min(10, stab + 1);
     else if (k === "[") size = Math.max(1, size - Math.max(1, Math.round(size * 0.15)));
     else if (k === "]") size = Math.min(160, size + Math.max(1, Math.round(size * 0.15)));
     else return;
