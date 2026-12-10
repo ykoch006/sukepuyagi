@@ -15,7 +15,11 @@ const KITCHEN = { x0: 1.95, x1: 2.85 };
 const GARDEN = { x0: 3.0, x1: 12, z0: -11, z1: -4.62 };
 // outside: a coin car park beside the café, and a loop of roads round the block across the lane
 const LOT = { x0: 14.6, x1: 30, z0: -4.3 };
-const TOWN = { x0: -32, x1: 38, z1: 46, westIn: -27.5, eastIn: 33.5, backIn: 41.5 };
+// past the lane the roads open up: two lanes each way, a pavement either side
+const SIDE = 1.6;
+const ROAD = 10;
+const WIDE = ROAD + 2 * SIDE;
+const TOWN = { x0: -27.5 - WIDE, x1: 33.5 + WIDE, z1: 41.5 + WIDE, westIn: -27.5, eastIn: 33.5, backIn: 41.5 };
 const GDOOR = { x0: 4.35, x1: 5.15 };
 
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
@@ -1503,21 +1507,53 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const kerb = lambert("#5a5a66");
   const ground = (x0: number, x1: number, z0: number, z1: number, mat: THREE.Material) =>
     add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), mat, (x0 + x1) / 2, -0.055, (z0 + z1) / 2, false);
-  // the lane carries on past both ends of the row, then roads run up both sides and along the back
+  // the lane carries on past both ends of the row to the wide roads either side
   ground(30, TOWN.x1, STREET_Z, FAR_Z, asphalt);
   ground(TOWN.x0, -30, STREET_Z, FAR_Z, asphalt);
   slab(30, TOWN.x1, ROOM.z1 + T, STREET_Z, -0.2, -0.02, kerb, false);
   slab(TOWN.x0, -30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, kerb, false);
+  // the wide roads: asphalt across the lot, raised pavements along both edges
+  const eastX = TOWN.eastIn + SIDE + ROAD / 2;
+  const westX = TOWN.westIn - SIDE - ROAD / 2;
+  const backZ = TOWN.backIn + SIDE + ROAD / 2;
   ground(TOWN.eastIn, TOWN.x1, FAR_Z, TOWN.z1, asphalt);
   ground(TOWN.x0, TOWN.westIn, FAR_Z, TOWN.z1, asphalt);
   ground(TOWN.westIn, TOWN.eastIn, TOWN.backIn, TOWN.z1, asphalt);
-  // dashed centre lines down the new roads
-  const dash = lambert("#c8c4b4");
-  for (let z = FAR_Z + 1; z < TOWN.backIn - 1; z += 3) {
-    ground((TOWN.eastIn + TOWN.x1) / 2 - 0.06, (TOWN.eastIn + TOWN.x1) / 2 + 0.06, z, z + 1.5, dash);
-    ground((TOWN.x0 + TOWN.westIn) / 2 - 0.06, (TOWN.x0 + TOWN.westIn) / 2 + 0.06, z, z + 1.5, dash);
+  const pave = lambert("#6a6a74");
+  slab(TOWN.eastIn, TOWN.eastIn + SIDE, FAR_Z, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
+  slab(TOWN.x1 - SIDE, TOWN.x1, FAR_Z, TOWN.z1, -0.06, 0.1, pave, false);
+  slab(TOWN.westIn - SIDE, TOWN.westIn, FAR_Z, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
+  slab(TOWN.x0, TOWN.x0 + SIDE, FAR_Z, TOWN.z1, -0.06, 0.1, pave, false);
+  slab(TOWN.westIn - SIDE, TOWN.eastIn + SIDE, TOWN.backIn, TOWN.backIn + SIDE, -0.06, 0.1, pave, false);
+  slab(TOWN.x0, TOWN.x1, TOWN.z1 - SIDE, TOWN.z1, -0.06, 0.1, pave, false);
+  // japanese markings: solid white edges, dashed white between lanes, yellow down the middle
+  const white = lambert("#d8d6cc");
+  const yellow = lambert("#d8a83a");
+  const mark = (along: "x" | "z", c: number, off: number, a0: number, a1: number, mat: THREE.Material, dashed = false, w = 0.14) => {
+    const step = dashed ? 8 : a1 - a0;
+    const len = dashed ? 5 : a1 - a0;
+    for (let a = a0; a < a1 - 0.5; a += step) {
+      const e = Math.min(a1, a + len);
+      if (along === "z") ground(c + off - w / 2, c + off + w / 2, a, e, mat);
+      else ground(a, e, c + off - w / 2, c + off + w / 2, mat);
+    }
+  };
+  const markings = (along: "x" | "z", c: number, a0: number, a1: number, median: number) => {
+    for (const k of [-1, 1]) {
+      mark(along, c, k * (ROAD / 2 - 0.3), a0, a1, white);
+      mark(along, c, k * (ROAD / 4 + median / 4), a0, a1, white, true);
+      mark(along, c, k * (median / 2 + 0.15), a0, a1, yellow);
+    }
+  };
+  markings("z", eastX, FAR_Z + 5, TOWN.backIn + SIDE, 0);
+  markings("z", westX, FAR_Z + 5, TOWN.backIn + SIDE, 0);
+  // the back road has the expressway's pillars down its middle
+  markings("x", backZ, TOWN.x0 + SIDE, TOWN.x1 - SIDE, 1.6);
+  // zebra crossings and stop lines where the wide roads meet the lane
+  for (const cx of [eastX, westX]) {
+    for (let x = cx - ROAD / 2 + 0.6; x < cx + ROAD / 2 - 0.5; x += 0.9) ground(x, x + 0.45, FAR_Z + 1.2, FAR_Z + 3.8, white);
+    ground(cx - ROAD / 2 + 0.3, cx, FAR_Z + 4.4, FAR_Z + 4.75, white);
   }
-  for (let x = TOWN.westIn + 1; x < TOWN.eastIn - 1; x += 3) ground(x, x + 1.5, (TOWN.backIn + TOWN.z1) / 2 - 0.06, (TOWN.backIn + TOWN.z1) / 2 + 0.06, dash);
 
   // buildings along a stretch of road, in varied widths and heights
   const shops: Shop[] = ["door", "shop", "shutter", "izakaya", "door", "shutter"];
@@ -1556,7 +1592,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   row(TOWN.x0, -29, ROOM.z1 + T, "+z", 8);
   row(LOT.x1, TOWN.x1, ROOM.z1 + T, "+z", 8);
   // round the corners a couple more lamps
-  for (const [x, z] of [[TOWN.eastIn - 0.3, 26], [TOWN.westIn + 0.3, 26], [3, TOWN.backIn - 0.3]] as const) {
+  for (const [x, z] of [[TOWN.eastIn + 0.6, 26], [TOWN.westIn - 0.6, 26], [3, TOWN.backIn + 0.6]] as const) {
     add(new THREE.CylinderGeometry(0.1, 0.13, 5, 7), concrete, x, 2.5, z, false);
     add(new THREE.BoxGeometry(0.3, 0.1, 0.3), new THREE.MeshBasicMaterial({ color: "#e4f4ea" }), x, 5, z, false);
     light(x, 4.6, z, 14, 14, "#b8e6cc");
@@ -1570,7 +1606,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const bayW = (LOT.x1 - LOT.x0 - 0.4) / lots;
   const bayD = 5;
   const spaces: Space[] = [];
-  const white = lambert("#d8d6cc");
   for (let i = 0; i <= lots; i++) {
     const x = LOT.x0 + 0.2 + i * bayW;
     add(new THREE.PlaneGeometry(0.1, bayD).rotateX(-Math.PI / 2), white, x, -0.05, LOT.z0 + bayD / 2, false);
@@ -1595,12 +1630,92 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   add(new THREE.BoxGeometry(0.7, 0.7, 0.05), new THREE.MeshLambertMaterial({ map: pSign, emissive: "#ffffff", emissiveMap: pSign, emissiveIntensity: 0.5 }), LOT.x0 + 0.5, 2.7, lotZ1 - 0.4, false);
   light((LOT.x0 + LOT.x1) / 2, 3.6, LOT.z0 + 3, 18, 14, "#f4e8c8");
 
+
+  // ── the expressway: an elevated deck on pillars over the back road, sodium lamps, traffic ──
+  const HW_Y = 7.4;
+  const HW_HALF = 5.2;
+  const HW_X0 = -105;
+  const HW_X1 = 105;
+  const hwConcrete = lambert("#8a8a90");
+  const hwUnder = lambert("#4a4a52");
+  slab(HW_X0, HW_X1, backZ - HW_HALF, backZ + HW_HALF, HW_Y - 0.9, HW_Y - 0.25, hwUnder, false);
+  slab(HW_X0, HW_X1, backZ - HW_HALF, backZ + HW_HALF, HW_Y - 0.25, HW_Y, hwConcrete, false);
+  for (const k of [-1, 1]) slab(HW_X0, HW_X1, backZ + k * HW_HALF - 0.25, backZ + k * HW_HALF + 0.25, HW_Y, HW_Y + 1.1, hwConcrete, false);
+  ground(HW_X0, HW_X1, backZ - 0.07, backZ + 0.07, white).position.y = HW_Y + 0.01;
+  const pillars: Rect[] = [];
+  for (let x = Math.ceil((TOWN.x0 - 30) / 14) * 14; x <= TOWN.x1 + 30; x += 14) {
+    add(new THREE.BoxGeometry(1.3, HW_Y - 0.9, 1.3), hwConcrete, x, (HW_Y - 0.9) / 2, backZ, false);
+    // a hammerhead cap under the deck
+    add(new THREE.BoxGeometry(1.6, 0.7, HW_HALF * 1.6), hwConcrete, x, HW_Y - 1.2, backZ, false);
+    pillars.push({ x0: x - 0.75, x1: x + 0.75, z0: backZ - 0.75, z1: backZ + 0.75 });
+  }
+  // orange sodium lamps along the barrier, curving out over the lanes
+  const sodium = new THREE.MeshBasicMaterial({ color: "#ffb054" });
+  for (let x = HW_X0 + 6; x < HW_X1; x += 18) {
+    for (const k of [-1, 1]) {
+      const z = backZ + k * HW_HALF;
+      add(new THREE.CylinderGeometry(0.07, 0.09, 4, 6), hwUnder, x + (k > 0 ? 9 : 0), HW_Y + 2, z, false);
+      add(new THREE.BoxGeometry(0.1, 0.1, 1.6), hwUnder, x + (k > 0 ? 9 : 0), HW_Y + 4, z - k * 0.8, false);
+      add(new THREE.BoxGeometry(0.4, 0.12, 0.25), sodium, x + (k > 0 ? 9 : 0), HW_Y + 3.95, z - k * 1.55, false);
+    }
+  }
+  light(0, HW_Y + 3.5, backZ, 12, 22, "#ffb054");
+  light(0, HW_Y - 1.4, backZ + 3, 8, 14, "#ffb054");
+  // green direction signs on a gantry, one each way
+  const signTexFor = (seed: number) =>
+    pixelTexture(48, 16, (g) => {
+      g.fillStyle = "#1f6a3c";
+      g.fillRect(0, 0, 48, 16);
+      g.fillStyle = "#f2f2ea";
+      g.fillRect(1, 1, 46, 1);
+      g.fillRect(1, 14, 46, 1);
+      const r = rng(seed);
+      for (let x = 4; x < 30; x += 6) glyph(g, x, 4, 5, r);
+      g.fillRect(36, 7, 8, 2);
+      g.fillRect(41, 5, 2, 6);
+    });
+  for (const [x, k] of [[-18, 1], [24, -1]] as const) {
+    for (const z of [backZ - HW_HALF + 0.3, backZ + HW_HALF - 0.3]) add(new THREE.BoxGeometry(0.18, 4.6, 0.18), hwUnder, x, HW_Y + 2.3, z, false);
+    add(new THREE.BoxGeometry(0.16, 0.2, HW_HALF * 2 - 0.6), hwUnder, x, HW_Y + 4.5, backZ, false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.4), new THREE.MeshLambertMaterial({ map: signTexFor(4100 + x), emissive: "#ffffff", emissiveMap: signTexFor(4100 + x), emissiveIntensity: 0.35 }));
+    sign.position.set(x - k * 0.1, HW_Y + 3.7, backZ + k * 2.4);
+    sign.rotation.y = k > 0 ? -Math.PI / 2 : Math.PI / 2;
+    group.add(sign);
+  }
+  // traffic up on the deck: head and tail lights sweeping by, keeping left
+  const hwTraffic = new THREE.Group();
+  group.add(hwTraffic);
+  const hwCars = [...Array(10).keys()].map((i) => {
+    const c = new THREE.Group();
+    const dir = i % 2 ? 1 : -1;
+    c.add(new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 1.6), lambert(["#2a2c34", "#c8c6be", "#3a4458", "#6a2a24"][i % 4])));
+    c.children[0].position.y = 0.75;
+    for (const z of [-0.55, 0.55]) {
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.3), new THREE.MeshBasicMaterial({ color: "#fff4dc" }));
+      h.position.set(1.82, 0.8, z);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.3), new THREE.MeshBasicMaterial({ color: "#ff3a2a" }));
+      t.position.set(-1.82, 0.85, z);
+      c.add(h, t);
+    }
+    c.rotation.y = dir > 0 ? 0 : Math.PI;
+    c.position.set(0, HW_Y, backZ - dir * (i % 4 < 2 ? 1.4 : 3.6));
+    hwTraffic.add(c);
+    return { c, dir, speed: 16 + (i * 7) % 9, start: i * 37 };
+  });
+  animated.push((t) => {
+    const run = HW_X1 - HW_X0;
+    for (const h of hwCars) {
+      const along = (t * h.speed + h.start) % run;
+      h.c.position.x = h.dir > 0 ? HW_X0 + along : HW_X1 - along;
+    }
+  });
+
   const town: Town = {
     drivable: [
       { x0: TOWN.x0, x1: TOWN.x1, z0: ROOM.z1 + T + 0.1, z1: FAR_Z },
-      { x0: TOWN.eastIn, x1: TOWN.x1, z0: ROOM.z1 + T + 0.1, z1: TOWN.z1 },
-      { x0: TOWN.x0, x1: TOWN.westIn, z0: ROOM.z1 + T + 0.1, z1: TOWN.z1 },
-      { x0: TOWN.x0, x1: TOWN.x1, z0: TOWN.backIn, z1: TOWN.z1 },
+      { x0: TOWN.eastIn + SIDE, x1: TOWN.x1 - SIDE, z0: STREET_Z, z1: TOWN.z1 - SIDE },
+      { x0: TOWN.x0 + SIDE, x1: TOWN.westIn - SIDE, z0: STREET_Z, z1: TOWN.z1 - SIDE },
+      { x0: TOWN.x0 + SIDE, x1: TOWN.x1 - SIDE, z0: TOWN.backIn + SIDE, z1: TOWN.z1 - SIDE },
       { x0: LOT.x0, x1: LOT.x1, z0: LOT.z0, z1: lotZ1 + 0.2 },
     ],
     // telegraph poles on the pavements, and the lot's sign
@@ -1608,6 +1723,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       ...nearPoles.map((x) => ({ x0: x - 0.2, x1: x + 0.2, z0: STREET_Z - 0.45, z1: STREET_Z - 0.05 })),
       ...farPoles.map((x) => ({ x0: x - 0.2, x1: x + 0.2, z0: FAR_Z - 0.45, z1: FAR_Z - 0.05 })),
       { x0: LOT.x0 + 0.35, x1: LOT.x0 + 0.65, z0: lotZ1 - 0.55, z1: lotZ1 - 0.25 },
+      ...pillars,
     ],
     spaces,
   };

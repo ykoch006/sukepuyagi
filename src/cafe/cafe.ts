@@ -28,6 +28,8 @@ const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
 // on foot outside you cover ground faster: it's a long way round the block
 const OUTDOOR_PACE = 2.6;
+// how far past the road the chase camera may hang (over the pavement)
+const SIDEWALK = 1.6;
 
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
@@ -426,6 +428,19 @@ export function createCafe(
       onMove(car.x, car.z, car.yaw, i);
     }
   };
+  // the chase camera comes in closer rather than sit inside a building behind you
+  const CHASE = 7;
+  const chaseDist = (car: Car) => {
+    const bx = -Math.sin(car.yaw);
+    const bz = -Math.cos(car.yaw);
+    for (let t = 1.5; t <= CHASE; t += 0.25) {
+      const x = car.x + bx * t;
+      const z = car.z + bz * t;
+      if (room.obstacles.some((o) => o.x1 - o.x0 > 1 && o.z1 - o.z0 > 1 && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1)) return Math.max(2.6, t - 0.6);
+      if (!room.town.drivable.some((r) => x > r.x0 - SIDEWALK && x < r.x1 + SIDEWALK && z > r.z0 - SIDEWALK && z < r.z1 + SIDEWALK)) return Math.max(2.6, t - 0.6);
+    }
+    return CHASE;
+  };
   // someone else's car glides to where they say it is
   const movePeerCars = (dt: number) => {
     const k = 1 - Math.exp(-dt * 10);
@@ -815,7 +830,7 @@ export function createCafe(
       // in small steps, so a slow frame doesn't slow the car or skip through walls
       for (let left = Math.min(dt, 0.25); left > 1e-4; left -= 0.03) drive(Math.min(0.03, left));
       // a chase camera, behind and a little above
-      if (!editing) rig.frame({ focus: new THREE.Vector3(driving.car.x, 1.1, driving.car.z), yaw: driving.car.yaw + Math.PI, pitch: 0.28, dist: 7 });
+      if (!editing) rig.frame({ focus: new THREE.Vector3(driving.car.x, 1.1, driving.car.z), yaw: driving.car.yaw + Math.PI, pitch: 0.28, dist: chaseDist(driving.car) });
     } else walkByHand(Math.min(dt, 0.1));
     movePeerCars(Math.min(dt, 0.1));
     // the camera keeps you in view while you walk about
