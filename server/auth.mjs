@@ -43,7 +43,7 @@ const cookie = (req, name) => {
  *   clientId?: string, clientSecret?: string,
  *   publicUrl?: string,             // where this server is reached from outside, for discord's redirect
  *   sites: (origin: string) => boolean, // may we send people back to this origin?
- *   store: { accountForDiscord: (id: string) => { id: string, fresh: boolean } },
+ *   store: { accountForDiscord: (id: string) => Promise<{ id: string, fresh: boolean }> },
  *   fetch?: typeof fetch,
  *   now?: () => number,
  * }} opts
@@ -125,7 +125,7 @@ export function createAuth({ clientId, clientSecret, publicUrl, sites, store, fe
       if (!me.ok) throw new Error(`me ${me.status}`);
       const user = await me.json();
       if (typeof user?.id !== "string" || !/^\d{5,25}$/.test(user.id)) throw new Error("no user id");
-      const acct = store.accountForDiscord(user.id);
+      const acct = await store.accountForDiscord(user.id);
       const once = randomBytes(24).toString("base64url");
       codes.set(once, { account: acct.id, fresh: acct.fresh, at: now() });
       cap(codes);

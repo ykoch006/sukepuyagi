@@ -35,12 +35,22 @@ carries over (capped), and the plan for the rest of the regulars update.
 | variable | what it's for |
 |---|---|
 | `PORT` | port to listen on (default 8787) |
-| `DB_PATH` | the sqlite file (default `data/sukepuyagi.db`). **It must be on a persistent disk**, or every restart wipes accounts. Render's free plan has none |
+| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | a hosted Turso database (`libsql://…`). This keeps accounts on free hosting. When set, `DB_PATH` is ignored |
+| `DB_PATH` | otherwise, a local sqlite file (default `data/sukepuyagi.db`). It only lasts if it's on a persistent disk. Render's free plan has none |
 | `SITE_URL` | the site's origin, or several separated by commas. Sockets from other pages are refused, and sign-in only returns here. Unset, any page may connect, and the server warns about it |
 | `PUBLIC_URL` | this server as the internet reaches it, e.g. `https://sukepuyagi.onrender.com`. Used for discord's redirect |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | from the discord developer portal. Without them, sign-in is hidden |
 | `TRUST_PROXY_HOPS` | how many proxies add to `x-forwarded-for` (render: 1). Unset, the first entry is used as before, and a client can spoof it |
 | `YOUTUBE_API_KEY` | for youtube search in the music app |
+
+### keeping accounts for free with turso (manual)
+
+1. Make a free account at https://turso.tech and install their CLI.
+2. Run `turso db create sukepuyagi`. Then `turso db show sukepuyagi --url`
+   gives the `libsql://…` address, and `turso db tokens create sukepuyagi`
+   gives a token.
+3. Set `DATABASE_URL` and `DATABASE_AUTH_TOKEN` on the server, in the host's
+   dashboard and never in the repo. The tables are created on first start.
 
 ### setting up discord sign-in (manual)
 
@@ -91,7 +101,7 @@ src/
   tavli/             the tavli board in the games app
 server/
   server.mjs         the room: presence, seats, chat, music, tavli, notes, mural, aura
-  store.mjs          sqlite: accounts, sessions, profiles, wallets, what people own
+  store.mjs          the database (libsql: a local file or turso): accounts, sessions, wallets…
   auth.mjs           discord sign-in and one-time login codes
   economy.mjs        aura rules: titles, the carry-over cap
   clean.mjs          checking what clients send

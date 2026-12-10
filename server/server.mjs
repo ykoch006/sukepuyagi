@@ -24,7 +24,9 @@ const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 // accounts, wallets and what people own. on hosting without a persistent disk
 // this is wiped with every restart; see docs/REGULARS.md
-const DB_PATH = process.env.DB_PATH ?? fileURLToPath(new URL("../data/sukepuyagi.db", import.meta.url));
+// a hosted turso database (DATABASE_URL=libsql://…, with DATABASE_AUTH_TOKEN)
+// keeps them on free hosting; otherwise a local file
+const DB_PATH = process.env.DATABASE_URL || process.env.DB_PATH || fileURLToPath(new URL("../data/sukepuyagi.db", import.meta.url));
 // where the site is served from, comma-separated. sockets from other pages
 // are refused, and sign-in only sends people back to these. unset, any
 // origin is let in (as before) and a warning says so
@@ -85,7 +87,7 @@ const TYPES = {
   ".json": "application/json",
 };
 
-const store = openStore(DB_PATH);
+const store = await openStore(DB_PATH, process.env.DATABASE_AUTH_TOKEN);
 const sameHost = (origin, req) => originOf(origin)?.replace(/^https?:\/\//, "") === req.headers.host;
 const devOrigin = (origin) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
 // a server running on this machine lets local dev pages in as well
@@ -352,8 +354,8 @@ const keepable = (look) => {
   return rest;
 };
 const walletMsg = (p) => ({ t: "wallet", balance: p.wallet.balance, owned: p.wallet.owned, title: p.wallet.title, minutes: p.wallet.minutes, days: p.wallet.days });
-const refreshWallet = (p) => {
-  p.wallet = store.wallet(p.account);
+const refreshWallet = async (p) => {
+  p.wallet = await store.wallet(p.account);
   p.owned = new Set(p.wallet?.owned ?? []);
 };
 // your look may read differently to others now (bought something, a new title)
@@ -364,10 +366,10 @@ const reshow = (id, p) => {
   others(id, { t: "look", id, look: next });
 };
 const saveLookSoon = (p) => (p.lookDirty = !!p.account);
-const flushLook = (p) => {
+const flushLook = async (p) => {
   if (!p.lookDirty || !p.account) return;
   p.lookDirty = false;
-  store.saveLook(p.account, keepable(p.look));
+  await store.saveLook(p.account, keepable(p.look)).catch((err) => console.error("look:", err.message));
 };
 
 const seatHolder = (seat) => {
@@ -386,14 +388,20 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true, seenAt: Date.now(), account: null, tokenHash: null, owned: null, wallet: null, shown: null, lookDirty: false, earnMs: 0, hereMs: 0 };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true, seenAt: Date.now(), account: null, tokenHash: null, owned: null, wallet: null, shown: null, lookDirty: false, earnMs: 0, hereMs: 0, queue: Promise.resolve() };
   people.set(id, me);
 
   ws.on("pong", () => {
     me.alive = true;
     me.seenAt = Date.now();
   });
+  // one message at a time, in the order they came: some wait on the database
   ws.on("message", (data, binary) => {
+    me.queue = me.queue.then(() => handle(data, binary)).catch((err) => console.error("message:", err));
+  });
+  const gone = () => ws.readyState !== ws.OPEN || people.get(id) !== me;
+  const handle = async (data, binary) => {
+    if (gone()) return;
     const now = Date.now();
     me.seenAt = now;
     if (binary) return;
@@ -468,39 +476,43 @@ wss.on("connection", (ws, req) => {
       let signin = null;
       if (typeof msg.code === "string") {
         const r = auth.redeem(msg.code);
-        if (r && store.account(r.account)) {
+        if (r && (await store.account(r.account))) {
           account = r.account;
-          token = store.createSession(account, now);
+          token = await store.createSession(account, now);
         } else signin = "expired";
       } else if (typeof msg.token === "string") {
-        account = store.resolveSession(msg.token, now);
+        account = await store.resolveSession(msg.token, now);
         if (!account) signin = "forget";
       }
-      const acct = account && store.account(account);
+      const acct = account && (await store.account(account));
       if (acct?.banned_until && acct.banned_until > now) {
         send(ws, { t: "banned", until: acct.banned_until });
         return ws.close(4004, "banned");
       }
       if (acct) {
-        // one connection per account: the older one makes way, so nobody is
-        // here twice or earns twice
-        for (const [pid, p] of people)
-          if (pid !== id && p.account === account) {
-            send(p.ws, { t: "elsewhere" });
-            p.ws.close(4001, "elsewhere");
-          }
-        const prof = store.profile(account);
+        const prof = await store.profile(account);
         // signing in on this browser: an account that already has a look and
         // name keeps them. a new one takes what this browser had. coming back
         // with a token, this browser's look is the newest
         if (token && prof.look) look = cleanLook(prof.look) ?? look;
-        else store.saveLook(account, keepable(look));
+        else await store.saveLook(account, keepable(look));
         if (token && prof.name) name = prof.name;
-        else store.saveName(account, name);
-        me.account = account;
+        else await store.saveName(account, name);
         me.tokenHash = token ? hashToken(token) : hashToken(msg.token);
-        refreshWallet(me);
+        me.account = account;
+        await refreshWallet(me);
+        if (gone()) return;
+        // one connection per account: the older one makes way, so nobody is
+        // here twice or earns twice. checked after the last wait, so two
+        // arriving together can't both stay
+        for (const [pid, p] of people)
+          if (pid !== id && p.account === account) {
+            p.account = null;
+            send(p.ws, { t: "elsewhere" });
+            p.ws.close(4001, "elsewhere");
+          }
       }
+      if (gone()) return;
       me.look = look;
       me.name = name;
       me.shown = show(me);
@@ -530,7 +542,7 @@ wss.on("connection", (ws, req) => {
       const name = cleanName(msg.name);
       if (!name || name === me.name) return;
       me.name = name;
-      if (me.account) store.saveName(me.account, name);
+      if (me.account) await store.saveName(me.account, name);
       everyone({ t: "name", id, name });
     } else if (msg.t === "say") {
       me.said = Math.min(SAY_BURST, me.said + ((now - me.saidAt) / 1000) * SAY_REFILL);
@@ -600,29 +612,31 @@ wss.on("connection", (ws, req) => {
       // the one carry-over of this browser's local aura, specials and visits
       if (!me.account) return;
       const local = msg.local && typeof msg.local === "object" ? msg.local : {};
-      const r = store.claim(me.account, { balance: Number(local.balance), owned: local.owned, days: Number(local.days), minutes: Number(local.minutes) }, now);
-      refreshWallet(me);
+      const r = await store.claim(me.account, { balance: Number(local.balance), owned: local.owned, days: Number(local.days), minutes: Number(local.minutes) }, now);
+      await refreshWallet(me);
+      if (gone()) return;
       send(ws, { t: "claimed", ok: r.ok, plan: r.ok ? r.plan : null });
       send(ws, walletMsg(me));
       reshow(id, me);
     } else if (msg.t === "buy") {
       if (!me.account) return send(ws, { t: "nope", about: "buy", why: "guest" });
-      const r = store.buy(me.account, msg.item, now);
-      refreshWallet(me);
+      const r = await store.buy(me.account, msg.item, now);
+      await refreshWallet(me);
+      if (gone()) return;
       if (!r.ok) send(ws, { t: "nope", about: "buy", item: String(msg.item ?? "").slice(0, 24), why: r.why });
       send(ws, walletMsg(me));
       reshow(id, me);
     } else if (msg.t === "signout") {
       // this device, or every device; either way this connection is a guest's from now on
       if (!me.account) return;
-      flushLook(me);
-      if (msg.everywhere === true) store.endAllSessions(me.account);
-      else store.endSessionHash(me.tokenHash);
+      await flushLook(me);
+      if (msg.everywhere === true) await store.endAllSessions(me.account);
+      else await store.endSessionHash(me.tokenHash);
       send(ws, { t: "signedout" });
       ws.close(4002, "signed out");
     } else if (msg.t === "deleteaccount") {
       if (!me.account || msg.sure !== true) return;
-      store.deleteAccount(me.account);
+      await store.deleteAccount(me.account);
       me.account = null;
       me.lookDirty = false;
       send(ws, { t: "deleted" });
@@ -705,7 +719,7 @@ wss.on("connection", (ws, req) => {
       // the mover hears it too: that's their go-ahead to walk
       everyone({ t: "seat", id, seat });
     }
-  });
+  };
   ws.on("close", () => {
     const was = people.get(id);
     if (was) flushLook(was);
@@ -759,19 +773,29 @@ setInterval(() => {
     due.push({ id, p, entry: { id: p.account, aura, minutes } });
   }
   if (!due.length) return;
-  try {
-    store.credit(due.map((d) => d.entry), now);
-  } catch (err) {
-    console.error("aura:", err.message);
-    return;
-  }
-  for (const { id, p } of due) {
-    refreshWallet(p);
-    if (!p.wallet) continue;
-    send(p.ws, walletMsg(p));
-    reshow(id, p);
-  }
+  crediting = crediting.then(async () => {
+    try {
+      await store.credit(due.map((d) => d.entry), now);
+    } catch (err) {
+      // not written: give the minutes back to try again next time
+      console.error("aura:", err.message);
+      for (const { p, entry } of due) {
+        p.earnMs += entry.aura * MINUTE;
+        p.hereMs += entry.minutes * MINUTE;
+      }
+      return;
+    }
+    for (const { id, p } of due) {
+      if (people.get(id) !== p || !p.account) continue;
+      await refreshWallet(p);
+      if (!p.wallet) continue;
+      send(p.ws, walletMsg(p));
+      reshow(id, p);
+    }
+  });
 }, TICK);
+// one credit at a time, so a slow database never has two overlapping
+let crediting = Promise.resolve();
 
 // looks are written a little after they change, not on every click
 setInterval(() => {
@@ -780,15 +804,15 @@ setInterval(() => {
 
 // expired sessions, old ledger lines, stale sign-in states
 setInterval(() => {
-  store.sweep();
+  store.sweep().catch((err) => console.error("sweep:", err.message));
   auth.sweep();
 }, 60 * 60 * 1000).unref();
 
 http.listen(PORT, () => console.log(`café server on http://localhost:${http.address().port} (ws at /ws)`));
 
 // let in-flight looks reach the disk on the way down
-const shutdown = () => {
-  for (const p of people.values()) flushLook(p);
+const shutdown = async () => {
+  await Promise.all([...people.values()].map(flushLook));
   store.close();
   process.exit(0);
 };

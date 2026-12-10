@@ -53,26 +53,33 @@ are checked field by field, and names and chat are cleaned.
 
 ## architecture
 
-### persistence: built-in SQLite, behind one module
+### persistence: SQLite through libSQL, locally or on Turso
 
-`node:sqlite` (`DatabaseSync`) ships with Node 22.13+ and the project needs
-22.18+, so this adds no dependency. It is synchronous, which suits a
-single-process server well. A purchase checks the balance, takes the aura and
-records ownership in one transaction, and no `await` in between can let two
-purchases interleave. Everything goes through `server/store.mjs`, so swapping
-in Postgres later touches one file. That file would then turn async, and the
-handlers that call it would need to `await`.
+`server/store.mjs` uses the libSQL client (`@libsql/client`). The same code
+talks to two kinds of database:
 
-The tradeoff is that **Render's free plan has no persistent disk**. On the free
-plan the database is wiped on every deploy, and every time the service sleeps
-and wakes. Accounts only last with either:
-- a Render persistent disk (paid web service plan) mounted at, say,
-  `/var/data`, with `DB_PATH=/var/data/sukepuyagi.db`; or
-- a hosted Postgres behind `store.mjs` (not built).
+- **a local file** (`DB_PATH`, default `data/sukepuyagi.db`). Used for
+  development, the tests, and any host with a persistent disk.
+- **a hosted Turso database** (`DATABASE_URL=libsql://…` plus
+  `DATABASE_AUTH_TOKEN`). This is the free way to keep accounts while the
+  server runs on Render's free plan. That plan has no persistent disk, so a
+  local file there is wiped on every deploy and every time the service sleeps
+  and wakes.
 
-Until one of those is set up, accounts work, but they're as temporary as the
-server. That needs a decision from whoever runs the café (it costs money), so
-it's flagged rather than chosen here.
+When this was written (December 2026), Turso's free tier allowed about 5 GB of
+storage, 500M rows read and 10M rows written a month. The café's worst case is
+40 people seated all day, every day, which comes to about 1.7M writes a month.
+Turso has announced it's joining Supabase, so check the terms. Moving off it is
+cheap: the data is ordinary SQLite (`turso db shell … .dump`), and `DB_PATH`
+runs the same code on a file.
+
+Every query is async. Purchases and the carry-over each run in a single write
+transaction, guarded by conditional updates (`balance >= price`,
+`migrated_at is null`), so parallel requests can't spend the same aura twice or
+claim twice. Tests cover both. A local file or `:memory:` has only one
+connection, and libSQL fails rather than waits if anything else touches it
+during a transaction. So locally, store calls take turns. On the server, each
+connection's messages are handled one at a time, in order.
 
 Tables. "Private" means only the server and the account holder ever see it:
 
@@ -182,9 +189,10 @@ can take one carry-over, the first time it signs in:
 
 | risk | mitigation |
 |---|---|
-| free hosting wipes the database | flagged above; needs a disk or postgres (operator decision) |
+| free hosting wipes the server's own disk | hosted turso database (free tier); a local file elsewhere |
+| turso's free tier changes, or turso goes away (it's joining supabase) | plain sqlite underneath: dump it and point `DB_PATH` at a file, or another libsql host |
 | a discord app has to be registered, with redirect URLs | documented in README; sign-in stays hidden until configured |
-| `node:sqlite` is marked experimental in node 24 (prints a warning) | the API has been stable since 22.13; it's pinned by `engines`; store.mjs isolates it |
+| one new dependency (`@libsql/client`) | it's turso's own client, and store.mjs is the only file that uses it |
 | token in localStorage could be read by script in the page | chat and names go in with `textContent`. youtube's `iframe_api` is the one outside script: replacing it with `postMessage` and adding a CSP is a phase B task |
 | one connection per account could fight between two tabs | the losing tab stops reconnecting and waits for you to click |
 | ghost mode needs every broadcast audited | phase B routes every send through one `canSee(a, b)` |
@@ -215,7 +223,7 @@ external checks · ⬜ not started.
 | sign out (this device, or everywhere) and delete account work, and leave you a guest | ✅ |
 | the websocket refuses origins outside `SITE_URL` when it's set | ✅ |
 | the real discord round trip | 🟡 needs a discord app and keys |
-| balances survive a restart | ✅ (restart test on a database file); on Render needs a disk |
+| balances survive a restart | ✅ restart test on a database file. 🟡 against a real turso database: needs an account and a token |
 | the "account" tab in the look panel: sign in, sign out, delete, balance from the server | 🟡 checked in the browser without discord configured |
 
 ### phase B — privacy and moderation

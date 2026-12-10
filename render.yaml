@@ -53,9 +53,10 @@ services:
       # render puts one proxy in front; check x-forwarded-for before setting it
       - key: TRUST_PROXY_HOPS
         sync: false
-      # the free plan has no persistent disk, so the database is wiped on
-      # every restart or deploy. accounts need a paid plan with a disk, e.g.
-      #   disk: { name: data, mountPath: /var/data, sizeGB: 1 }
-      # and DB_PATH=/var/data/sukepuyagi.db
-      - key: DB_PATH
+      # the free plan has no persistent disk, so a local database would be
+      # wiped on every restart or deploy. accounts live in a free hosted
+      # turso database instead (README: keeping accounts for free with turso)
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_AUTH_TOKEN
         sync: false

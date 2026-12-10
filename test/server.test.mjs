@@ -38,7 +38,7 @@ test("guests' specials and titles don't reach anyone else", async (t) => {
 
 test("a signed-in hello: wallet, title, specials only if owned", async (t) => {
   const db = tempDb(t);
-  const acct = seedAccount(db, "1000001", { aura: 50, owned: ["cat-ears"] });
+  const acct = await seedAccount(db, "1000001", { aura: 50, owned: ["cat-ears"] });
   const srv = await startServer(t, { DB_PATH: db });
   const watcher = client(srv.url);
   await watcher.hello();
@@ -71,7 +71,7 @@ test("an unknown token is turned away gently and the client is told to forget it
 
 test("one connection per account: the older one is closed with 4001", async (t) => {
   const db = tempDb(t);
-  const acct = seedAccount(db, "1000002");
+  const acct = await seedAccount(db, "1000002");
   const srv = await startServer(t, { DB_PATH: db });
   const watcher = client(srv.url);
   await watcher.hello();
@@ -89,7 +89,7 @@ test("one connection per account: the older one is closed with 4001", async (t) 
 
 test("carry-over over the wire: capped and once", async (t) => {
   const db = tempDb(t);
-  const acct = seedAccount(db, "1000003");
+  const acct = await seedAccount(db, "1000003");
   const srv = await startServer(t, { DB_PATH: db });
   const me = client(srv.url);
   await me.hello({ token: acct.token });
@@ -117,7 +117,7 @@ test("carry-over over the wire: capped and once", async (t) => {
 
 test("buying over the wire: refused unless real, and everyone sees it worn", async (t) => {
   const db = tempDb(t);
-  const acct = seedAccount(db, "1000004", { aura: 100 });
+  const acct = await seedAccount(db, "1000004", { aura: 100 });
   const srv = await startServer(t, { DB_PATH: db });
   const watcher = client(srv.url);
   await watcher.hello();
@@ -143,7 +143,7 @@ test("buying over the wire: refused unless real, and everyone sees it worn", asy
   g.send({ t: "buy", item: "cat-ears" });
   assert.equal((await g.next("nope")).why, "guest");
   // nothing changed behind it
-  withStore(db, (s) => assert.equal(s.wallet(acct.id).balance, 40));
+  assert.equal(await withStore(db, async (s) => (await s.wallet(acct.id)).balance), 40);
   watcher.close();
   me.close();
   g.close();
@@ -151,8 +151,8 @@ test("buying over the wire: refused unless real, and everyone sees it worn", asy
 
 test("aura: seated and alive earns, standing doesn't, and it's kept", async (t) => {
   const db = tempDb(t);
-  const sitter = seedAccount(db, "1000005");
-  const stander = seedAccount(db, "1000006");
+  const sitter = await seedAccount(db, "1000005");
+  const stander = await seedAccount(db, "1000006");
   const srv = await startServer(t, { DB_PATH: db, AURA_MINUTE_MS: "300" });
   const a = client(srv.url);
   await a.hello({ token: sitter.token });
@@ -171,15 +171,15 @@ test("aura: seated and alive earns, standing doesn't, and it's kept", async (t) 
   a.close();
   b.close();
   await srv.stop();
-  withStore(db, (s) => {
-    assert.ok(s.wallet(sitter.id).balance >= 3);
-    assert.equal(s.wallet(stander.id).balance, 0);
+  await withStore(db, async (s) => {
+    assert.ok((await s.wallet(sitter.id)).balance >= 3);
+    assert.equal((await s.wallet(stander.id)).balance, 0);
   });
 });
 
 test("aura: two tabs on one account never earn twice", async (t) => {
   const db = tempDb(t);
-  const acct = seedAccount(db, "1000007");
+  const acct = await seedAccount(db, "1000007");
   const srv = await startServer(t, { DB_PATH: db, AURA_MINUTE_MS: "300" });
   const a = client(srv.url);
   await a.hello({ token: acct.token });
@@ -190,34 +190,34 @@ test("aura: two tabs on one account never earn twice", async (t) => {
   await sleep(1600);
   b.close();
   await srv.stop();
-  const bal = withStore(db, (s) => s.wallet(acct.id).balance);
+  const bal = await withStore(db, async (s) => (await s.wallet(acct.id)).balance);
   assert.ok(bal >= 3 && bal <= 7, `one account earned ${bal} in ~1.6 minutes`);
 });
 
 test("sign out and delete leave you a guest", async (t) => {
   const db = tempDb(t);
-  const one = seedAccount(db, "1000008");
-  const two = seedAccount(db, "1000009");
+  const one = await seedAccount(db, "1000008");
+  const two = await seedAccount(db, "1000009");
   const srv = await startServer(t, { DB_PATH: db });
   const a = client(srv.url);
   await a.hello({ token: one.token });
   a.send({ t: "signout" });
   await a.next("signedout");
   assert.equal(await a.closed, 4002);
-  withStore(db, (s) => {
-    assert.equal(s.resolveSession(one.token), null);
-    assert.ok(s.account(one.id));
+  await withStore(db, async (s) => {
+    assert.equal(await s.resolveSession(one.token), null);
+    assert.ok(await s.account(one.id));
   });
   const b = client(srv.url);
   await b.hello({ token: two.token });
   // it has to be meant
   b.send({ t: "deleteaccount" });
   await sleep(150);
-  withStore(db, (s) => assert.ok(s.account(two.id)));
+  assert.ok(await withStore(db, (s) => s.account(two.id)));
   b.send({ t: "deleteaccount", sure: true });
   await b.next("deleted");
   assert.equal(await b.closed, 4003);
-  withStore(db, (s) => assert.equal(s.account(two.id), null));
+  assert.equal(await withStore(db, (s) => s.account(two.id)), null);
   const c = client(srv.url);
   const w = await c.hello({ token: two.token });
   assert.equal(w.you, null);
@@ -227,7 +227,7 @@ test("sign out and delete leave you a guest", async (t) => {
 
 test("a returning token keeps this browser's look; the server keeps it after a restart", async (t) => {
   const db = tempDb(t);
-  const acct = seedAccount(db, "1000010", { aura: 20 });
+  const acct = await seedAccount(db, "1000010", { aura: 20 });
   let srv = await startServer(t, { DB_PATH: db });
   const a = client(srv.url);
   await a.hello({ token: acct.token, look: { ...LOOK, face: "sleepy", drink: "latte" } });
@@ -235,8 +235,8 @@ test("a returning token keeps this browser's look; the server keeps it after a r
   await a.closed;
   await sleep(100);
   await srv.stop();
-  withStore(db, (s) => {
-    const p = s.profile(acct.id);
+  await withStore(db, async (s) => {
+    const p = await s.profile(acct.id);
     assert.equal(p.look.face, "sleepy");
     // what's in your hand isn't kept
     assert.equal(p.look.drink, undefined);

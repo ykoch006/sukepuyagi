@@ -10,6 +10,16 @@ import { openStore } from "../server/store.mjs";
 
 const SERVER = fileURLToPath(new URL("../server/server.mjs", import.meta.url));
 
+// libsql lets go of a file only once its client is garbage collected
+// (windows won't delete a file that's still open), so collect first and
+// treat removal as best effort: it's the temp folder either way
+export function removeDir(dir) {
+  globalThis.gc?.();
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {}
+}
+
 // servers still running; a temp database waits for them before it's removed
 // (windows won't delete a file a process still has open)
 const running = new Set();
@@ -18,7 +28,7 @@ export function tempDb(t) {
   const dir = mkdtempSync(join(tmpdir(), "suke-"));
   t.after(async () => {
     await Promise.all([...running].map((stop) => stop()));
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    removeDir(dir);
   });
   return join(dir, "cafe.db");
 }
@@ -106,20 +116,20 @@ export function client(url, { origin } = {}) {
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // an account with a session, made straight in the database
-export function seedAccount(path, discordId, { aura = 0, owned = [] } = {}) {
-  const s = openStore(path);
-  const { id } = s.accountForDiscord(discordId);
-  const token = s.createSession(id);
-  if (aura) s.credit([{ id, aura, minutes: 0 }]);
-  for (const item of owned) s.db.prepare("insert into owned (account_id, item, at) values (?, ?, ?)").run(id, item, Date.now());
+export async function seedAccount(path, discordId, { aura = 0, owned = [] } = {}) {
+  const s = await openStore(path);
+  const { id } = await s.accountForDiscord(discordId);
+  const token = await s.createSession(id);
+  if (aura) await s.credit([{ id, aura, minutes: 0 }]);
+  for (const item of owned) await s.db.execute({ sql: "insert into owned (account_id, item, at) values (?, ?, ?)", args: [id, item, Date.now()] });
   s.close();
   return { id, token };
 }
 
-export const withStore = (path, fn) => {
-  const s = openStore(path);
+export const withStore = async (path, fn) => {
+  const s = await openStore(path);
   try {
-    return fn(s);
+    return await fn(s);
   } finally {
     s.close();
   }

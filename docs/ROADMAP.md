@@ -65,8 +65,8 @@
 ## the regulars update (in progress)
 The full plan, risks and acceptance criteria are in [REGULARS.md](REGULARS.md).
 
-### phase A: identity and persistence (built; needs discord keys and a persistent disk to go live)
-- [x] sqlite database (`node:sqlite`, no new dependency): accounts, sessions, profiles, prefs, wallets, owned items, a purchase ledger
+### phase A: identity and persistence (built; needs discord keys and a turso database to go live)
+- [x] sqlite database through libsql, either a local file or a free hosted turso database: accounts, sessions, profiles, prefs, wallets, owned items, a purchase ledger
 - [x] discord sign-in (identify scope only), state bound to the browser, one-time login codes, hashed 60-day session tokens
 - [x] guests carry on as before; a new account takes the browser's look and name
 - [x] one carry-over of local aura, specials and visits per account, capped at 300 aura, 5 days and 300 minutes
@@ -74,8 +74,8 @@ The full plan, risks and acceptance criteria are in [REGULARS.md](REGULARS.md).
 - [x] purchases checked on the server; specials only shown if owned; titles worked out on the server; guests' specials and titles stay on their own screen
 - [x] sign out, sign out everywhere, delete account
 - [x] websocket origin check (`SITE_URL`), forwarded-for hops (`TRUST_PROXY_HOPS`)
-- [x] tests: 40 across the economy, store, sign-in and real multi-client servers
-- [ ] needs doing by hand: register the discord app, set the keys, give the server a persistent disk
+- [x] tests: 41 across the economy, store (including parallel purchases and claims), sign-in and real multi-client servers
+- [ ] needs doing by hand: register the discord app, make a turso database, set the keys
 
 ### phase B: privacy and moderation
 - [ ] availability (open to conversation, focusing, away) and activity

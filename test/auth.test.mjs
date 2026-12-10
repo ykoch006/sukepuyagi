@@ -24,9 +24,9 @@ function fakeDiscord(userId = "987654321") {
   return { fetch, calls };
 }
 
-function setup(opts = {}) {
+async function setup(opts = {}) {
   let t = 1_000_000;
-  const store = openStore(":memory:");
+  const store = await openStore(":memory:");
   const discord = fakeDiscord();
   const auth = createAuth({
     clientId: "cid",
@@ -69,14 +69,14 @@ async function hit(auth, path, cookie) {
 const stateCookie = (res) => /sk_state=([^;]+)/.exec(res.headers["set-cookie"])?.[1];
 
 test("start refuses sites that aren't ours", async () => {
-  const { auth } = setup();
+  const { auth } = await setup();
   assert.equal((await hit(auth, "/auth/discord?to=https://evil.example")).status, 400);
   assert.equal((await hit(auth, "/auth/discord?to=javascript:alert(1)")).status, 400);
   assert.equal((await hit(auth, "/auth/discord")).status, 400);
 });
 
 test("start goes to discord asking only to identify, with a state in a cookie", async () => {
-  const { auth } = setup();
+  const { auth } = await setup();
   const res = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   assert.equal(res.status, 302);
   const loc = new URL(res.headers.location);
@@ -90,7 +90,7 @@ test("start goes to discord asking only to identify, with a state in a cookie", 
 });
 
 test("the whole round trip ends at the site with a one-time code", async () => {
-  const { auth, store } = setup();
+  const { auth, store } = await setup();
   const start = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   const state = stateCookie(start);
   const back = await hit(auth, `/auth/discord/callback?code=good-code&state=${state}`, `sk_state=${state}`);
@@ -99,16 +99,16 @@ test("the whole round trip ends at the site with a one-time code", async () => {
   assert.ok(m, back.headers.location);
   const r = auth.redeem(m[1]);
   assert.ok(r);
-  assert.equal(store.account(r.account).id, r.account);
+  assert.equal((await store.account(r.account)).id, r.account);
   // only once
   assert.equal(auth.redeem(m[1]), null);
   // nothing from discord but the id is kept
-  assert.ok(!JSON.stringify(store.db.prepare("select * from accounts").all()).includes("someone"));
-  assert.ok(!JSON.stringify(store.db.prepare("select * from profiles").all()).includes("never@asked"));
+  assert.ok(!JSON.stringify(await store.query("select * from accounts")).includes("someone"));
+  assert.ok(!JSON.stringify(await store.query("select * from profiles")).includes("never@asked"));
 });
 
 test("callback refuses a state that's unknown, reused, or not this browser's", async () => {
-  const { auth } = setup();
+  const { auth } = await setup();
   assert.equal((await hit(auth, "/auth/discord/callback?code=good-code&state=made-up", "sk_state=made-up")).status, 400);
   const start = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   const state = stateCookie(start);
@@ -122,7 +122,7 @@ test("callback refuses a state that's unknown, reused, or not this browser's", a
 });
 
 test("callback refuses an expired state", async () => {
-  const { auth, tick } = setup();
+  const { auth, tick } = await setup();
   const start = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   const state = stateCookie(start);
   tick(11 * 60 * 1000);
@@ -130,7 +130,7 @@ test("callback refuses an expired state", async () => {
 });
 
 test("a refused or failed discord step sends you back without a code", async () => {
-  const { auth } = setup();
+  const { auth } = await setup();
   for (const q of ["error=access_denied", "code=bad-code"]) {
     const start = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
     const state = stateCookie(start);
@@ -141,7 +141,7 @@ test("a refused or failed discord step sends you back without a code", async () 
 });
 
 test("login codes expire after two minutes", async () => {
-  const { auth, tick } = setup();
+  const { auth, tick } = await setup();
   const start = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   const state = stateCookie(start);
   const back = await hit(auth, `/auth/discord/callback?code=good-code&state=${state}`, `sk_state=${state}`);
@@ -152,7 +152,7 @@ test("login codes expire after two minutes", async () => {
 });
 
 test("without keys, sign-in says it's off and never calls discord", async () => {
-  const { auth, discord } = setup({ clientSecret: "" });
+  const { auth, discord } = await setup({ clientSecret: "" });
   assert.equal(auth.enabled, false);
   const res = await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   assert.match(res.headers.location, /#signin-error=off/);
@@ -160,7 +160,7 @@ test("without keys, sign-in says it's off and never calls discord", async () => 
 });
 
 test("pending states are capped", async () => {
-  const { auth } = setup();
+  const { auth } = await setup();
   for (let i = 0; i < 2100; i++) await hit(auth, `/auth/discord?to=${encodeURIComponent(SITE)}`);
   assert.ok(auth._pending().states <= 2000);
 });
