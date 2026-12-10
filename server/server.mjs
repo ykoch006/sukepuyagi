@@ -27,7 +27,8 @@ const REFILL = 3;
 // walking about sends positions often, so those have their own, roomier allowance
 const POS_BURST = 20;
 const POS_REFILL = 12;
-const POS_LIMIT = 60;
+// the town and the countryside west of it
+const POS_LIMIT = 400;
 // which table each seat belongs to, by seat id; the client checks it matches the room
 const TABLES = JSON.parse(readFileSync(new URL("../shared/tables.json", import.meta.url), "utf8"));
 const MAX_SEAT = TABLES.length - 1;

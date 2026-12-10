@@ -11,17 +11,22 @@ export function createNav(bounds: Rect, obstacles: Rect[]) {
   const cols = Math.ceil((bounds.x1 - bounds.x0) / CELL);
   const rows = Math.ceil((bounds.z1 - bounds.z0) / CELL);
   const blocked = new Uint8Array(cols * rows);
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++) {
-      const x = bounds.x0 + (c + 0.5) * CELL;
+  // mark each obstacle's cells directly (the grid now covers the whole town, so
+  // testing every cell against every obstacle would be slow to start up)
+  for (const o of obstacles) {
+    const c0 = Math.max(0, Math.ceil((o.x0 - CLEARANCE - bounds.x0) / CELL - 0.5));
+    const c1 = Math.min(cols - 1, Math.floor((o.x1 + CLEARANCE - bounds.x0) / CELL - 0.5));
+    const r0 = Math.max(0, Math.ceil((o.z0 - CLEARANCE - bounds.z0) / CELL - 0.5));
+    const r1 = Math.min(rows - 1, Math.floor((o.z1 + CLEARANCE - bounds.z0) / CELL - 0.5));
+    for (let r = r0; r <= r1; r++) {
       const z = bounds.z0 + (r + 0.5) * CELL;
-      for (const o of obstacles) {
-        if (x > o.x0 - CLEARANCE && x < o.x1 + CLEARANCE && z > o.z0 - CLEARANCE && z < o.z1 + CLEARANCE) {
-          blocked[r * cols + c] = 1;
-          break;
-        }
+      if (!(z > o.z0 - CLEARANCE && z < o.z1 + CLEARANCE)) continue;
+      for (let c = c0; c <= c1; c++) {
+        const x = bounds.x0 + (c + 0.5) * CELL;
+        if (x > o.x0 - CLEARANCE && x < o.x1 + CLEARANCE) blocked[r * cols + c] = 1;
       }
     }
+  }
 
   const cellOf = (p: THREE.Vector2) => {
     const c = Math.min(cols - 1, Math.max(0, Math.floor((p.x - bounds.x0) / CELL)));

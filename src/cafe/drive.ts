@@ -7,6 +7,7 @@ import type { Model } from "./cars/truck";
 import { SPECS, type Kind } from "./cars/vehicles";
 import { Car, type Box, type Input, type World } from "./cars/physics";
 import type { Rect } from "./room";
+import type { Country } from "./country";
 
 export { Car, SPECS, type Input };
 
@@ -17,22 +18,26 @@ export const STEP = 1 / 120;
 
 const boxOf = (r: Rect): Box => ({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, hw: (r.x1 - r.x0) / 2, hd: (r.z1 - r.z0) / 2, cos: 1, sin: 0 });
 
-// the café's streets as the drive game's world: flat ground, the asphalt is
-// "road" (pavements and the car park count as off it), and anything solid is a
-// box. solid() is asked every step, so parked cars can come and go.
-export function streetWorld(roads: Rect[], solid: () => Rect[], walls: Rect[]): World {
-  const fixed = walls.map(boxOf);
+// the café's streets (and the country past them) as the drive game's world:
+// flat in town, hilly out west; asphalt is "road" (pavements and the car park
+// count as off it); anything solid is a box, roadside things are circles.
+// solid() is asked every step, so parked cars can come and go.
+export function streetWorld(roads: Rect[], solid: () => Rect[], walls: Rect[], country: Country): World {
+  const fixed = [...walls, ...country.boxes].map(boxOf);
   const inside = (r: Rect, x: number, z: number) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1;
   return {
     road: [{ x: 0, z: 0, tx: 0, tz: 1 }],
-    height: () => 0,
-    edge: (x, z) => (roads.some((r) => inside(r, x, z)) ? 0 : 2),
+    height: country.height,
+    edge: (x, z) => (roads.some((r) => inside(r, x, z)) || country.onRoad(x, z) ? 0 : 2),
     nearby: (x, z) => {
       const near = (b: Box) => Math.abs(b.x - x) < b.hw + 6 && Math.abs(b.z - z) < b.hd + 6;
-      return { trees: [], boxes: [...fixed.filter(near), ...solid().map(boxOf).filter(near)] };
+      return {
+        trees: country.trees.filter((t) => Math.abs(t.x - x) < 8 && Math.abs(t.z - z) < 8),
+        boxes: [...fixed.filter(near), ...solid().map(boxOf).filter(near)],
+      };
     },
     poles: [],
-    bound: 200,
+    bound: 400,
   };
 }
 

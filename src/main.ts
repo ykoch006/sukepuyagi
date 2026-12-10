@@ -696,7 +696,10 @@ const driveBtn = $<HTMLButtonElement>('[data-action="drive"]');
 const toggleDrive = () => {
   if (!cafe) return;
   const was = cafe.driving;
-  if (!cafe.toggleDrive()) return;
+  if (!cafe.toggleDrive()) {
+    if (was) chat.note("nowhere to stand out here. drive back into town, or take \"back to café\".");
+    return;
+  }
   if (!was) chat.note("wasd or the arrows to drive, space to brake, e to get out.");
   paintDrive();
 };
@@ -704,8 +707,15 @@ const paintDrive = () => {
   const on = !!cafe?.driving;
   driveBtn.hidden = !on && !cafe?.canDrive;
   driveBtn.textContent = on ? "get out" : "drive";
+  homeBtn.hidden = !cafe?.away;
 };
 driveBtn.addEventListener("click", toggleDrive);
+// back to the café door in one go, from the road or the country (the car goes home)
+const homeBtn = $<HTMLButtonElement>('[data-action="home"]');
+homeBtn.addEventListener("click", () => {
+  cafe?.goHome();
+  paintDrive();
+});
 window.addEventListener("keydown", (e) => {
   if (e.code !== "KeyE" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;

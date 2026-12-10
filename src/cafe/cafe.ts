@@ -343,26 +343,27 @@ export function createCafe(
   const carTaken = (i: number) => (driving?.i === i) || [...peerCars.values()].some((c) => c.i === i);
   // the drive game's physics, on the café's streets. buildings, walls and poles
   // are solid; so are parked cars and other people's; whoever's driving isn't
-  const nb = room.navBounds;
   const world = streetWorld(
     room.town.drivable.slice(0, 4),
     () => [
       ...lot.map((_, i) => i).filter((i) => !carTaken(i)).map(parkedRect),
       ...[...peerCars.values()].map((c) => ({ x0: c.x - 0.9, x1: c.x + 0.9, z0: c.z - 0.9, z1: c.z + 0.9 })),
     ],
-    [
-      ...room.obstacles,
-      // the edges of town
-      { x0: nb.x0 - 5, x1: nb.x0, z0: nb.z0 - 5, z1: nb.z1 + 5 },
-      { x0: nb.x1, x1: nb.x1 + 5, z0: nb.z0 - 5, z1: nb.z1 + 5 },
-      { x0: nb.x0 - 5, x1: nb.x1 + 5, z0: nb.z1, z1: nb.z1 + 5 },
-    ],
+    [...room.obstacles, ...room.town.walls],
+    room.town.country,
   );
   let acc = 0;
   // the camera trails the car's heading loosely, as in the drive game
   let camYaw = 0;
   const baseFov = camera.fov;
   const { beam, fit: fitBeam } = makeBeam();
+  // the beam stays in the scene, dark, when nobody's driving: taking a light out
+  // or putting one in makes every material recompile, a visible hitch
+  scene.add(beam, beam.target);
+  const parkBeam = () => {
+    beam.intensity = 0;
+    scene.add(beam, beam.target);
+  };
   let driving: { i: number; car: Car } | null = null;
   // the nearest free car within reach of you, on foot
   const carNearby = () => {
@@ -397,8 +398,8 @@ export function createCafe(
     return true;
   };
   // out by the driver's door (or wherever there's room); the car goes back to its space
-  const getOut = () => {
-    if (!driving) return;
+  const getOut = (): boolean => {
+    if (!driving) return false;
     const { car, i } = driving;
     const fx = Math.sin(car.yaw);
     const fz = Math.cos(car.yaw);
@@ -408,7 +409,9 @@ export function createCafe(
       [-fx * 2.3, -fz * 2.3],
       [fx * 2.3, fz * 2.3],
     ];
-    const spot = tries.find(([dx, dz]) => nav.walkable(car.x + dx, car.z + dz)) ?? [0, 0];
+    const spot = tries.find(([dx, dz]) => nav.walkable(car.x + dx, car.z + dz));
+    // out in the country there's nowhere to stand: drive back, or go straight to the café
+    if (!spot) return false;
     driving = null;
     const h = lot[i].home;
     lot[i].mesh.position.set(h.x, 0, h.z);
@@ -419,12 +422,11 @@ export function createCafe(
     poseCar(lot[i].model, parked);
     camera.fov = baseFov;
     camera.updateProjectionMatrix();
-    beam.intensity = 0;
-    beam.removeFromParent();
-    beam.target.removeFromParent();
+    parkBeam();
     you.place(car.x + spot[0], car.z + spot[1], car.yaw);
     you.figure.root.visible = true;
     onMove(you.x, you.z, you.yaw, null);
+    return true;
   };
   // the drive game's controls: w/s or the arrows, a/d to steer, space for the handbrake
   const drive = (dt: number) => {
@@ -484,6 +486,7 @@ export function createCafe(
       const x = car.x + bx * t;
       const z = car.z + bz * t;
       if (room.obstacles.some((o) => o.x1 - o.x0 > 1 && o.z1 - o.z0 > 1 && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1)) return Math.max(2.6, t - 0.6);
+      if (room.town.country.contains(x, z)) continue;
       if (!room.town.drivable.some((r) => x > r.x0 - SIDEWALK && x < r.x1 + SIDEWALK && z > r.z0 - SIDEWALK && z < r.z1 + SIDEWALK)) return Math.max(2.6, t - 0.6);
     }
     return want;
@@ -504,6 +507,7 @@ export function createCafe(
       pc.x += (c.x - pc.x) * k;
       pc.z += (c.z - pc.z) * k;
       pc.yaw += Math.atan2(Math.sin(c.yaw - pc.yaw), Math.cos(c.yaw - pc.yaw)) * k;
+      pc.y = world.height(pc.x, pc.z);
       pc.frontSpin += step / pc.spec.wheelR;
       pc.rearSpin = pc.frontSpin;
       poseCar(c.model, pc);
@@ -875,6 +879,27 @@ export function createCafe(
 
     for (const r of rains) r.update(Math.min(dt, 0.1));
     rig.update(Math.min(dt, 0.25));
+    // outdoors the view reaches the mountains; indoors it stays short for precision
+    const outside = camera.position.z > ROOM.z1 + 0.2 || camera.position.x > ROOM.x1 + 7.5 || camera.position.x < ROOM.x0 - 3;
+    const [near, far] = outside ? [0.15, 950] : [0.05, 80];
+    if (camera.far !== far) {
+      camera.near = near;
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+    // the dusk haze thins out in the country, so the hills and mountains show
+    if (scene.fog instanceof THREE.Fog) {
+      const open = room.town.country.contains(camera.position.x, camera.position.z) ? 1 : 0;
+      const k = 1 - Math.exp(-dt * 1.5);
+      scene.fog.near += ((open ? 60 : 16) - scene.fog.near) * k;
+      scene.fog.far += ((open ? 420 : 55) - scene.fog.far) * k;
+    }
+    // and never down inside a hill
+    const ground = room.town.country.height(camera.position.x, camera.position.z);
+    if (camera.position.y < ground + 0.6) {
+      camera.position.y = ground + 0.6;
+      if (driving) camera.lookAt(driving.car.x, driving.car.y + 1, driving.car.z);
+    }
     room.update(clock, camera.position);
     if (driving) {
       drive(dt);
@@ -927,7 +952,32 @@ export function createCafe(
     get driving() {
       return driving !== null;
     },
-    toggleDrive: () => (driving ? (getOut(), true) : getIn()),
+    toggleDrive: () => (driving ? getOut() : getIn()),
+    // straight back to the café door, from wherever you are (the car goes home)
+    goHome: () => {
+      if (driving) {
+        const { i } = driving;
+        driving = null;
+        const h = lot[i].home;
+        const parked = new Car(lot[i].spec);
+        parked.placeAt(world, h.x, h.z, h.yaw);
+        poseCar(lot[i].model, parked);
+        lightCar(lot[i].model, false);
+        parkBeam();
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix();
+        you.figure.root.visible = true;
+      }
+      if (you.seat) return;
+      you.place(room.entrance.x, room.entrance.y - 1.2, Math.PI);
+      following = true;
+      roamed = true;
+      rig.frame({ focus: new THREE.Vector3(you.x, 0.9, you.z), yaw: 0, pitch: 0.45, dist: 6 });
+      onMove(you.x, you.z, you.yaw, null);
+    },
+    get away() {
+      return driving !== null || you.z > ROOM.z1 + 3 || you.x > ROOM.x1 + 6 || you.x < ROOM.x0 - 1;
+    },
     get nearCounter() {
       return nearCounter();
     },
