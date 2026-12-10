@@ -3,9 +3,10 @@
 // kept in this browser only; a picture of your own never leaves it.
 
 import type { Sticker } from "../cafe/character";
+import { cleanExtras, EXTRA_DEFAULTS, type Extras } from "./os/cosmetics";
 
 export type Wallpaper = { kind: "preset"; id: string } | { kind: "color"; color: string } | { kind: "image"; src: string };
-export type Kit = { wallpaper: Wallpaper; lid: string; sticker: Sticker; accent: string };
+export type Kit = { wallpaper: Wallpaper; lid: string; sticker: Sticker; accent: string; extras: Extras };
 
 // each preset: a css background, and the colour its glow gives off in the café
 export const WALLPAPERS: { id: string; name: string; css: string; tint: string }[] = [
@@ -37,18 +38,28 @@ export const WALLPAPERS: { id: string; name: string; css: string; tint: string }
   },
   { id: "paper", name: "paper", css: "#e9e1d0", tint: "#fff3dc" },
   { id: "ink", name: "ink", css: "#101114", tint: "#8ea3c4" },
+  { id: "tatami", name: "tatami", css: "repeating-linear-gradient(90deg, rgba(0,0,0,0.06) 0 2px, transparent 2px 28px), linear-gradient(180deg, #c9b48a, #a8945f)", tint: "#e6d6a8" },
+  {
+    id: "lanterns",
+    name: "lanterns",
+    css: "radial-gradient(circle at 25% 30%, #f2a14e 0 4%, rgba(242,161,78,0.25) 5% 9%, transparent 10%), radial-gradient(circle at 70% 22%, #f2c14e 0 3.5%, rgba(242,193,78,0.2) 4.5% 8%, transparent 9%), linear-gradient(180deg, #120c18, #2c1a2a)",
+    tint: "#f2b06e",
+  },
 ];
 
 export const LIDS = ["#3b3e45", "#c9ccd2", "#1d1f24", "#e8dcc6", "#9cb7c9", "#c98f8f", "#7d9a78", "#5b4a7a"];
 export const ACCENTS = ["#7fd3a0", "#f0a6c0", "#8fb8ff", "#f2c14e", "#e6dcc8"];
 
 const STORE = "sukepuyagi.laptop";
-const DEFAULT_KIT: Kit = { wallpaper: { kind: "preset", id: "rain" }, lid: LIDS[0], sticker: "none", accent: ACCENTS[0] };
+const DEFAULT_KIT: Kit = { wallpaper: { kind: "preset", id: "rain" }, lid: LIDS[0], sticker: "none", accent: ACCENTS[0], extras: EXTRA_DEFAULTS };
 
 export function loadKit(): Kit {
   try {
     const raw = localStorage.getItem(STORE);
-    if (raw) return { ...DEFAULT_KIT, ...JSON.parse(raw) };
+    if (raw) {
+      const k = { ...DEFAULT_KIT, ...JSON.parse(raw) };
+      return { ...k, extras: cleanExtras(k.extras) };
+    }
   } catch {}
   return structuredClone(DEFAULT_KIT);
 }

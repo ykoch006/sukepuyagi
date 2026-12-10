@@ -53,11 +53,11 @@
 ## laptop update (plan and acceptance criteria in docs/LAPTOP_UPDATE.md)
 - [x] phase A: desktop foundation. windows, taskbar, icons, themes, fullscreen, shortcuts, remembered layout, settings with frame-rate caps and low power
 - [x] phase B, first part: notes, tasks, journal, calendar with reminders, calculator; private data kept with your account; export and delete everything
-- [ ] phase B, the rest: focus goals and table sessions, statistics, the files view
-- [ ] phase C: social (mail, postcards, guestbook, sessions, noticeboard); waits on the regulars update, phases B and C
-- [ ] phase D: creative (photo mode and album, mixtapes, paint, webring, receipts)
-- [ ] phase E: games (solitaire, minesweeper, chess, reversi, pet, terminal)
-- [ ] phase F: customisation (chassis, stickers, cursors, screensavers, boot)
+- [x] phase B, the rest: focus goals, statistics, the files view, desktop folders (table focus sessions still to do)
+- [x] phase C: regulars (friends, statuses, ghost mode, familiar faces, join a friend), mail, postcards, guestbook, noticeboard, reports (sessions and language exchange still to do)
+- [ ] phase D: creative. mixtapes done; photo mode and album, paint, webring, receipts deferred
+- [x] phase E: games (solitaire, minesweeper, chess and reversi against the computer or at your table, pet, terminal); table games don't survive a reconnect yet
+- [x] phase F: customisation (chassis, keys, bezel, stickers, icon styles, cursors, wallpapers, screensavers, boot screen, aura shop pieces); others at your table don't see your chassis yet
 - [ ] phase G: music and radio, picture-in-picture, final testing
 
 ## phase 4 — café life (done; built after phase 3 and never listed here)

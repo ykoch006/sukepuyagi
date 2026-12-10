@@ -14,10 +14,13 @@ import { applyTheme } from "./os/themes";
 import { createSfx } from "./os/sounds";
 import { createDesktop } from "./os/desktop";
 import { reduceMotion, settings } from "./os/settings";
+import { applyExtras, boot, createSaver, extrasUi, SAVERS, usable } from "./os/cosmetics";
+import { PRICES, type Aura } from "../cafe/aura";
+import type { SpecialId } from "../cafe/character";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "pet" | "terminal" | "regulars" | "mail" | "guestbook" | "noticeboard" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "pet" | "terminal" | "regulars" | "mail" | "guestbook" | "noticeboard" | "mixtapes" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -39,6 +42,8 @@ type Options = {
   // for settings › account
   openAccount: () => void;
   signedIn: () => boolean;
+  // aura, for the look app's shop pieces
+  aura: Aura;
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
@@ -54,7 +59,8 @@ const button = (cls: string, text: string, onClick: () => void) => {
   return b;
 };
 
-export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, vault, openAccount, signedIn }: Options) {
+export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, vault, openAccount, signedIn, aura }: Options) {
+  const owns = (item: string) => aura.owned.has(item as SpecialId);
   const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
   const display = q<HTMLElement>(".display");
   const desktop = q<HTMLElement>(".desktop");
@@ -70,6 +76,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     display.style.background = wallpaperCss(kit.wallpaper);
     root.style.setProperty("--lid", kit.lid);
     root.style.setProperty("--accent", kit.accent);
+    applyExtras(root, display, kit.extras, owns);
   };
   const paintSettings = () => {
     const s = settings.value;
@@ -141,6 +148,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     lazy("mail", "mail", { w: 0.74, h: 0.82 }, { w: 340, h: 300 }, () => import("./apps/mail").then((m) => m.mountMail)),
     lazy("guestbook", "guestbook", { w: 0.6, h: 0.8 }, { w: 300, h: 280 }, () => import("./apps/guestbook").then((m) => m.mountGuestbook)),
     lazy("noticeboard", "noticeboard", { w: 0.56, h: 0.8 }, { w: 300, h: 280 }, () => import("./apps/noticeboard").then((m) => m.mountNoticeboard)),
+    lazy("mixtapes", "mixtapes", { w: 0.72, h: 0.82 }, { w: 340, h: 300 }, () => import("./apps/mixtapes").then((m) => m.mountMixtapes)),
     lazy("notes", "notes", { w: 0.74, h: 0.8 }, { w: 340, h: 240 }, () => import("./apps/notes").then((m) => m.mountNotes)),
     lazy("tasks", "tasks", { w: 0.6, h: 0.78 }, { w: 320, h: 240 }, () => import("./apps/tasks").then((m) => m.mountTasks)),
     lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),
@@ -273,6 +281,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
       if (settings.value.restore) wins.restore();
       else for (const id of wins.order) wins.close(id);
       sfx("boot");
+      if (kit.extras.boot) boot(display, root.dataset.motion === "less");
     }
     onFull(full && on);
     // the screen is mid-flip for a moment: the video waits till it's settled
@@ -480,6 +489,22 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     el("p", "lookAside", "the lid and sticker show on your laptop in the café. a picture stays on this computer."),
     lookNote,
   );
+  const extras = extrasUi(
+    () => kit.extras,
+    (x) => change({ extras: { ...kit.extras, ...x } }),
+    {
+      owned: owns,
+      price: (item) => PRICES[item as SpecialId] ?? 0,
+      balance: () => aura.balance,
+      buy: (item, done) => aura.buy(item as SpecialId, done),
+    },
+  );
+  lookApp.append(extras.el);
+  aura.onChange(() => {
+    extras.paint();
+    paintKit();
+  });
+  createSaver(display, () => ({ saver: usable(SAVERS, kit.extras.saver, owns) ? kit.extras.saver : "none", minutes: kit.extras.saverMin, open: isOpen, reduce: root.dataset.motion === "less" }));
   function paintLook() {
     const w = kit.wallpaper;
     for (const b of swatches.querySelectorAll<HTMLElement>(".wall")) b.setAttribute("aria-pressed", String(w.kind === "preset" && w.id === b.dataset.id));

@@ -9,6 +9,7 @@
 // what can be kept, and how big one of each can be (bytes of json)
 export const KINDS = {
   note: 32_000,
+  mix: 6_000,
   task: 2_000,
   journal: 16_000,
   event: 2_000,

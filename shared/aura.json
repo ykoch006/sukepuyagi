@@ -6,7 +6,13 @@
     "ushanka": 140,
     "high-collar": 150,
     "hunting-hat": 180,
-    "suit": 240
+    "suit": 240,
+    "chassis-rugged": 120,
+    "chassis-retro": 160,
+    "icons-neon": 60,
+    "cursor-paw": 40,
+    "saver-steam": 80,
+    "saver-cups": 80
   },
   "ladder": [
     { "id": "furniture", "label": "part of the furniture", "days": 50, "minutes": 4000 },

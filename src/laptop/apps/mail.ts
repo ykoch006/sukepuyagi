@@ -4,6 +4,7 @@
 
 import { friends } from "../os/friends";
 import { social, type Mail } from "../os/social";
+import { cassette, clean as cleanTape, playMix } from "./mixtapes";
 import { button, el, type AppCtx } from "./ui";
 
 // postcard fronts and stamps: original little scenes, drawn in css
@@ -11,7 +12,8 @@ export const DESIGNS = ["steam over a cup", "the window at dusk", "rain on the g
 export const STAMPS = ["☕", "🌙", "🌧", "🍃", "🏮", "🐈"];
 type Tab = "inbox" | "cards" | "archived" | "sent";
 
-export function mountMail(body: HTMLElement, _ctx: AppCtx) {
+export function mountMail(body: HTMLElement, { vault, open: openApp }: AppCtx) {
+  const mixes = vault.collection("mix", cleanTape);
   body.classList.add("mailApp");
   let tab: Tab = "inbox";
   let open: number | null = null;
@@ -39,7 +41,7 @@ export function mountMail(body: HTMLElement, _ctx: AppCtx) {
     const m = social.state.mail;
     if (tab === "sent") return m.filter((x) => x.mine);
     if (tab === "archived") return m.filter((x) => !x.mine && x.archived);
-    if (tab === "cards") return m.filter((x) => !x.mine && x.kind === "card");
+    if (tab === "cards") return m.filter((x) => !x.mine && x.kind !== "letter");
     return m.filter((x) => !x.mine && !x.archived);
   }
 
@@ -97,7 +99,7 @@ export function mountMail(body: HTMLElement, _ctx: AppCtx) {
     const st = social.state;
     tabs.replaceChildren(
       tabBtn("inbox", `inbox${social.unread() ? ` (${social.unread()})` : ""}`),
-      tabBtn("cards", "postcards"),
+      tabBtn("cards", "postcards & tapes"),
       tabBtn("archived", "archived"),
       tabBtn("sent", "sent"),
       button("appBtn", "write a letter", () => ((writing = { kind: "letter" }), paint())),
@@ -123,7 +125,7 @@ export function mountMail(body: HTMLElement, _ctx: AppCtx) {
             });
             b.dataset.unread = String(!m.mine && !m.read);
             b.setAttribute("aria-pressed", String(open === m.id));
-            b.append(el("strong", "", `${m.kind === "card" ? "✉ " : ""}${m.mine ? `to ${m.to.name}` : m.from.name}`), el("span", "", `${m.body.slice(0, 40)}${m.body.length > 40 ? "…" : ""}`), el("small", "", when(m.at)));
+            b.append(el("strong", "", `${m.kind === "card" ? "✉ " : m.kind === "tape" ? "📼 " : ""}${m.mine ? `to ${m.to.name}` : m.from.name}`), el("span", "", `${m.body.slice(0, 40)}${m.body.length > 40 ? "…" : ""}`), el("small", "", when(m.at)));
             return b;
           })
         : [el("p", "appAside", tab === "sent" ? "nothing sent yet." : "nothing here.")]),
@@ -132,7 +134,23 @@ export function mountMail(body: HTMLElement, _ctx: AppCtx) {
     const m = st.mail.find((x) => x.id === open);
     if (!m) return main.replaceChildren(el("p", "appAside", "pick a letter to read it."));
     const head = el("p", "appAside", `${m.mine ? `to ${m.to.name}` : `from ${m.from.name}`} · ${when(m.at)}`);
+    const tape = m.kind === "tape" ? cleanTape(m.card) : null;
     const content = m.kind === "card" ? card(m, m.mine ? "from you" : `from ${m.from.name}`) : Object.assign(el("pre", "mailBody"), { textContent: m.body });
+    if (tape) {
+      const t = el("div", "mixEdit");
+      const ol = el("ol", "mixTracks");
+      ol.append(...tape.tracks.map((x) => el("li", "", x.title)));
+      const keep = el("div", "appTools");
+      keep.append(
+        button("appBtn", "put it on in the café", () => playMix(tape)),
+        button("appBtn", "keep it in my mixtapes", () => {
+          const it = mixes.put(tape);
+          if (it) openApp("mixtapes", it.id);
+        }),
+      );
+      t.append(cassette(tape), el("h3", "", tape.name), ol, keep);
+      main.replaceChildren(el("p", "appAside", `${m.mine ? `to ${m.to.name}` : `from ${m.from.name}`} · ${when(m.at)}`), t, content);
+    }
     const acts = el("div", "appTools");
     if (!m.mine) {
       acts.append(
@@ -148,7 +166,8 @@ export function mountMail(body: HTMLElement, _ctx: AppCtx) {
         open = null;
       }),
     );
-    main.replaceChildren(head, content, acts);
+    if (tape) main.append(acts);
+    else main.replaceChildren(head, content, acts);
   }
   social.on(paint);
   friends.on(paint);
