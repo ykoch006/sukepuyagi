@@ -310,8 +310,6 @@ export function createCorner(o: Options) {
     recordsBtn.hidden = !near && !isOpen(recordsPanel);
     const t = o.table();
     bookBtn.hidden = !t;
-    if (!near && isOpen(notesPanel) && document.activeElement !== noteText) open(null);
-    if (!near && isOpen(recordsPanel)) open(null);
     if (!t && isOpen(bookPanel)) open(null);
   };
   const timer = window.setInterval(tick, 250);
@@ -319,6 +317,10 @@ export function createCorner(o: Options) {
   return {
     // the café's surfaces exist now (or again): paint everything
     ready: repaintAll,
+    // clicked the pegboard or the shelf in the room
+    show(which: "notes" | "records") {
+      open(which === "notes" ? notesPanel : recordsPanel);
+    },
     setNotes(list: Note[]) {
       notes = list;
       repaintBoard();

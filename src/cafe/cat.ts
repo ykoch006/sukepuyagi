@@ -1,4 +1,4 @@
-// mochi, the café cat. wanders between favourite spots, sits, washes, and
+// yuumi, the café cat. wanders between favourite spots, sits, washes, and
 // naps, now and then up on the window bar. where it goes is worked out from
 // the clock, so everyone in the room sees it in the same place without the
 // server having to say. click it to give it a pet.
@@ -225,5 +225,5 @@ export function createCat(nav: Nav) {
   const pick = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.5).translate(0, 0.2, 0), new THREE.MeshBasicMaterial({ visible: false }));
   m.root.add(pick);
 
-  return { root: m.root, pick, update, pet, name: "mochi" };
+  return { root: m.root, pick, update, pet, name: "yuumi" };
 }

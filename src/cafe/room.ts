@@ -62,6 +62,8 @@ export type Room = {
   pegboard: Surface;
   shelf: Surface;
   notesSpot: { x: number; z: number };
+  // the pegboard and record shelf, to click on from anywhere
+  boardPicks: THREE.Object3D[];
   update: (time: number, eye: THREE.Vector3) => void;
   // send a car down the lane now (for testing)
   sendCar: () => void;
@@ -615,7 +617,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
   shoji(TX0, TZ0, TX1, TZ0);
   shoji(TX0, TZ1, TX1, TZ1);
-  shoji(TX1, TZ0, TX1, TZ0 + 0.9);
   shoji(TX1, TZ1 - 0.9, TX1, TZ1);
 
   // ── reading alcove: a bookshelf along its back wall and a two-top ──
@@ -862,23 +863,50 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // ── the notes corner on the right wall, past the bay: a pegboard of sticky
   // notes people put up, and a floating shelf above with records of what's
   // played lately ──
-  const pegboard = surface(440, 200);
+  const pegboard = surface(200, 400);
   const shelf = surface(480, 64);
+  const clickables: THREE.Object3D[] = [];
   {
-    // on the back wall of the reading alcove, facing everyone as they come in
+    // the pegboard: a tall panel at the tatami room's corner, where the shoji
+    // was, facing the aisle everyone walks along from the door
+    const X = TX1;
+    const Z0 = TZ0;
+    const Z1 = TZ0 + 0.9;
+    const zc = (Z0 + Z1) / 2;
+    slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 1.92, lambert("#6a4a30"));
+    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, 0, DAIS + 1.95, woodLight, false);
+    slab(X - 0.05, X + 0.06, Z0 - 0.04, Z1 + 0.04, DAIS + 1.92, DAIS + 1.98, woodLight, false);
+    const board = add(new THREE.PlaneGeometry(0.8, 1.6), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.22 }), X + 0.035, DAIS + 1.0, zc, false);
+    board.rotation.y = Math.PI / 2;
+    clickables.push(board);
+    // a little sign on top
+    const sign = surface(128, 24);
+    {
+      const g = sign.canvas.getContext("2d")!;
+      g.fillStyle = "#2a1f16";
+      g.fillRect(0, 0, 128, 24);
+      g.fillStyle = "#f0e2c4";
+      g.font = "bold 14px monospace";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("notes", 64, 13);
+      sign.texture.needsUpdate = true;
+    }
+    const s = add(new THREE.PlaneGeometry(0.6, 0.11), new THREE.MeshLambertMaterial({ map: sign.texture, emissive: "#ffffff", emissiveMap: sign.texture, emissiveIntensity: 0.3 }), X + 0.07, DAIS + 2.08, zc, false);
+    s.rotation.y = Math.PI / 2;
+    clickables.push(s);
+  }
+  {
+    // records played lately, on a shelf over the reading alcove's bookcase
     const Z = ALCOVE.z0 + 0.02;
-    const X0 = -6.15;
-    const X1 = -3.75;
+    const X0 = -6.3;
+    const X1 = -3.9;
     const xc = (X0 + X1) / 2;
-    const BH = ((X1 - X0) * 200) / 440;
-    const BY = 1.85;
-    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.04, BY - BH / 2 - 0.05, BY + BH / 2 + 0.05, lambert("#6a4a30"));
-    add(new THREE.PlaneGeometry(X1 - X0, BH), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.2 }), xc, BY, Z + 0.045, false);
-    // the shelf above it, records standing face out
-    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, 2.62, 2.66, lambert("#5a4230"));
-    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, 2.52, 2.62, iron, false);
-    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, 2.82, Z + 0.12, false);
+    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, 2.3, 2.34, lambert("#5a4230"));
+    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, 2.2, 2.3, iron, false);
+    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, 2.5, Z + 0.12, false);
     recs.rotation.x = -0.12;
+    clickables.push(recs);
   }
 
   // ── world clocks along the right wall over the vending machine: london in
@@ -2142,7 +2170,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     notebooks,
     pegboard,
     shelf,
-    notesSpot: { x: -4.0, z: -2.7 },
+    notesSpot: { x: -4.2, z: -1.85 },
+    boardPicks: clickables,
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

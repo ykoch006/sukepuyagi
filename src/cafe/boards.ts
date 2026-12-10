@@ -66,9 +66,11 @@ export function paintBoard(canvas: HTMLCanvasElement, notes: Note[]) {
   }
   // up to 10 across two rows (the newest), 10 more behind if there are lots
   const shown = notes.slice(-10);
-  const cols = 5;
+  // landscape boards take five across, tall ones two
+  const cols = W >= H ? 5 : 2;
+  const rows = Math.ceil(10 / cols);
   const cw = W / cols;
-  const ch = H / 2;
+  const ch = H / rows;
   shown.forEach((n, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
