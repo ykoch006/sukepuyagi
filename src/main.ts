@@ -12,6 +12,9 @@ import { YouTubeScreen } from "./music/youtube";
 import { loadKit, wallpaperTint } from "./laptop/kit";
 import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
+import { createVault } from "./laptop/os/vault";
+import { startReminders } from "./laptop/os/reminders";
+import { frameRates, reduceMotion, settings } from "./laptop/os/settings";
 import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
 import { titleLabel, trackVisits } from "./regular";
@@ -158,9 +161,13 @@ let signinCode = signin.code;
 // the first answer after coming back from discord is a fresh sign-in
 let signingIn = !!signinCode;
 let titleNow = "";
+// the laptop's private things: this browser's copy, and the account's on the server
+const vault = createVault();
+vault.resumeLast(!!loadToken());
 const accountPane = createAccountPane({
   url,
-  signOut: (everywhere) => net.signOut(everywhere),
+  // what's still waiting to be kept on the server goes first
+  signOut: (everywhere) => vault.whenSent(() => net.signOut(everywhere)),
   remove: () => net.deleteAccount(),
 });
 if (signin.error) accountPane.set({ note: signin.error === "denied" ? "you didn't sign in. nothing changed." : signin.error === "off" ? "signing in isn't set up on this café's server yet." : "discord didn't answer. try again in a bit." });
@@ -270,6 +277,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   },
   offline: () => {
     accountPane.set({ online: false });
+    vault.offline();
     board.clearTable();
     setMusic({ now: null, queue: [], skew: 0 }, false);
     cafe?.clearPeers();
@@ -287,6 +295,9 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     accountPane.set({ you, can, online: true, ...(why === "expired" ? { note: "that sign-in didn't go through. try again." } : why === "forget" ? { note: "you were signed out." } : {}) });
     const fresh = signingIn;
     signingIn = false;
+    vault.connect(you?.key ?? null, you ? net.vault : null);
+    const moved = vault.takeMoved();
+    if (moved) chat.note(`moved ${moved} thing${moved === 1 ? "" : "s"} from this browser's laptop into your account.`);
     if (!you) {
       aura.ask = null;
       aura.setServer(null);
@@ -333,7 +344,9 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     aura.refused(item);
     chat.note(why === "short" ? "not enough aura for that yet" : why === "owned" ? "that's already yours" : "the café couldn't sell you that just now");
   },
+  vault: (m) => vault.handle(m),
   signedOut: (why) => {
+    vault.signedOut();
     aura.ask = null;
     aura.setServer(null);
     editor.owned();
@@ -714,8 +727,39 @@ const laptop = createLaptop({
     cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
   },
   onLayout: () => placeScreen(),
+  onFull: () => applyFrameRates(),
+  onShow: (app) => {
+    if (app === "games") board.paint();
+  },
+  audio: () => sound.context,
+  vault,
+  openAccount: () => {
+    openLaptop(false);
+    setEditing(true);
+    $<HTMLButtonElement>('.wardrobe [data-tab="account"]').click();
+  },
+  signedIn: () => aura.server,
 });
 laptopReady = laptop;
+startReminders(vault, (text) => {
+  chat.note(text);
+  if (laptop.isOpen) laptop.notify(text);
+});
+
+// ── settings that reach the whole café: frame rate, text size, motion ──
+function applyFrameRates() {
+  const r = frameRates(settings.value, laptop.isOpen && laptop.full);
+  cafe?.setFrameRates(r.focused, r.background);
+}
+const applySettings = () => {
+  const s = settings.value;
+  document.documentElement.style.setProperty("--text-scale", s.textSize === "small" ? "0.9" : s.textSize === "large" ? "1.15" : "1");
+  stage.dataset.motion = reduceMotion(s) ? "less" : "full";
+  applyFrameRates();
+};
+settings.onChange(applySettings);
+applySettings();
+if (import.meta.env.DEV) Object.assign(window, { settings });
 openLaptop = (on) => {
   if (on && !cafe?.seated) return;
   laptop.open(on);
@@ -790,7 +834,6 @@ const board = createTavli({
   send: (msg) => net.tavli(msg),
   online: () => net.online && cafe?.yourSeat != null,
 });
-$<HTMLButtonElement>('.dock [data-app="games"]').addEventListener("click", () => board.paint());
 
 // ── ordering at the counter ──
 const menu = $<HTMLElement>(".menu");

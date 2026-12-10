@@ -15,7 +15,8 @@ const CARRIED = "sukepuyagi.carried";
 
 export type Wallet = { balance: number; owned: SpecialId[]; title: string; minutes: number; days: number };
 // you, as the server knows you, when signed in
-export type You = Wallet & { name: string; look: object | null; claimable: boolean };
+// key: names this account's copy of the laptop's things in this browser
+export type You = Wallet & { name: string; look: object | null; claimable: boolean; key?: string };
 
 export function loadToken(): string | null {
   try {

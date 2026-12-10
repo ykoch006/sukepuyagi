@@ -5,7 +5,7 @@
 
 export type TimerSettings = { focus: number; short: number; long: number; rounds: number; autoStart: boolean; chime: boolean };
 export type Phase = "focus" | "short" | "long";
-type State = { phase: Phase; round: number; endsAt: number | null; left: number };
+type State = { phase: Phase; round: number; endsAt: number | null; left: number; task?: string | null };
 
 const SETTINGS = "sukepuyagi.timer";
 const STATE = "sukepuyagi.timer.state";
@@ -79,6 +79,15 @@ export class Pomodoro {
   skip() {
     this.advance(false);
   }
+  // "focus on this": a focus phase from its start, for this task
+  focusOn(task: string) {
+    this.state = { ...this.state, phase: "focus", endsAt: null, left: this.length("focus"), task: task.slice(0, 120) };
+    this.start();
+  }
+  // the task this focus is for, if one was picked
+  get task() {
+    return this.state.phase === "focus" ? (this.state.task ?? null) : null;
+  }
 
   set(patch: Partial<TimerSettings>) {
     const was = this.total;
@@ -107,6 +116,8 @@ export class Pomodoro {
       s.round = from === "long" ? 1 : s.round + 1;
     }
     s.phase = next;
+    // a task is for one focus
+    if (from === "focus") s.task = null;
     s.left = this.length(next);
     s.endsAt = ended && this.settings.autoStart ? Date.now() + s.left * 1000 : null;
     this.store();

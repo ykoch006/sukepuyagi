@@ -76,6 +76,8 @@ export type NetEvents = {
   // this account is in the café from another tab or device; this one waits
   elsewhere: () => void;
   banned: (until: number) => void;
+  // the laptop's private things: replies to puts and pulls (os/vault.ts)
+  vault: (m: any) => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
@@ -172,7 +174,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "signedout" || m.t === "deleted") {
         creds.set(null);
         on.signedOut(m.t);
-      } else if (m.t === "elsewhere") parked = true;
+      } else if (m.t === "items" || m.t === "putok" || m.t === "vaultno" || m.t === "forgot") on.vault(m);
+      else if (m.t === "elsewhere") parked = true;
       else if (m.t === "banned") {
         closed = true;
         on.banned(Number(m.until) || 0);
@@ -277,6 +280,12 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     deleteAccount() {
       send({ t: "deleteaccount", sure: true });
+    },
+    // the laptop's private things, for a signed-in account
+    vault: {
+      put: (q: number, items: object[]) => send({ t: "put", q, items }),
+      pull: (q: number, since: number) => send({ t: "pull", q, since }),
+      forget: () => send({ t: "forget", sure: true }),
     },
     // take the café back from the other tab
     resume() {

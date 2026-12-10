@@ -20,13 +20,22 @@ all.
 
 Click a free seat to sit, or walk with wasd. Press enter to chat. Drag to look
 around and scroll to zoom. Sound is top right. Once you're seated, the laptop
-has music, a pomodoro timer, its own look, and tavli.
+opens a small desktop: music, a pomodoro timer, its own look, tavli and
+settings, in windows you can drag and stack, with themes and a fullscreen view
+(alt+f). Settings also caps the café's frame rate and has a low-power mode.
 
 ## accounts
 
 Guests need nothing: your look, name and aura are kept in the browser. If you
 sign in with discord, the server keeps them, so they follow you to any
 browser. Aura is then counted by the server.
+
+The laptop's notes, tasks, journal, calendar and calculator history work the
+same way: a guest's stay in the browser; signed in, they're kept with the
+account on the server and only ever sent back to that account. The first
+sign-in in a browser moves the guest's things across, and signing out wipes
+the account's copy from that browser. Settings › account exports everything as
+json or deletes it, here and on the server.
 [docs/REGULARS.md](docs/REGULARS.md) covers how this works, how local progress
 carries over (capped), and the plan for the rest of the regulars update.
 
@@ -95,7 +104,10 @@ src/
     camera.ts        orbit camera kept inside the café's spaces
     look.ts          low-res render + grain/dither/grade
     rain.ts, audio.ts
-  laptop/            the laptop: apps, pomodoro timer, its look (kit)
+  laptop/            the laptop: pomodoro timer, its look (kit), the desktop
+    os/              windows, taskbar, icons, themes, sounds, settings, reminders,
+                     and the vault: private app data, synced for accounts
+    apps/            notes, tasks, journal, calendar, calculator (each loaded on first open)
   music/             the café's generated tapes and the youtube screen
   mural/             the shared mural wall: painting screen and brushes
   tavli/             the tavli board in the games app
@@ -105,6 +117,7 @@ server/
   auth.mjs           discord sign-in and one-time login codes
   economy.mjs        aura rules: titles, the carry-over cap
   clean.mjs          checking what clients send
+  vault.mjs          the checks and limits on the laptop's private things
 shared/
   tables.json        which table each seat is at (for table chat and notebooks)
   aura.json          prices, the title ladder and carry-over caps

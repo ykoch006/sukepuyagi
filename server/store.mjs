@@ -6,6 +6,7 @@
 // here. a purchase checks and spends in one write transaction, so it can't
 // be spent twice.
 
+import * as VAULT from "./vault.mjs";
 import { createClient } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -70,6 +71,23 @@ create table if not exists ledger (
   at integer not null
 );
 create index if not exists ledger_at on ledger(at);
+-- the laptop's private things (vault.mjs). body null: deleted, kept so
+-- other devices hear about it. rev: when it last changed, per account
+create table if not exists items (
+  account_id text not null references accounts(id) on delete cascade,
+  kind text not null,
+  id text not null,
+  body text,
+  size integer not null default 0,
+  rev integer not null,
+  updated_at integer not null,
+  primary key (account_id, kind, id)
+);
+create index if not exists items_rev on items(account_id, rev);
+create table if not exists item_revs (
+  account_id text primary key references accounts(id) on delete cascade,
+  rev integer not null default 0
+);
 `;
 
 export const hashToken = (token) => createHash("sha256").update(String(token)).digest("hex");
@@ -123,7 +141,7 @@ export async function openStore(where, authToken) {
   };
   // deletes go one table at a time too, so they hold whether or not the
   // database enforces foreign keys on this connection
-  const OWN_TABLES = ["sessions", "profiles", "prefs", "wallets", "owned", "ledger"];
+  const OWN_TABLES = ["sessions", "profiles", "prefs", "wallets", "owned", "ledger", "items", "item_revs"];
 
   const parse = (s, fallback) => {
     try {
@@ -259,6 +277,71 @@ export async function openStore(where, authToken) {
         await x("insert into ledger (account_id, delta, reason, at) values (?, ?, ?, ?)", id, -price, `buy:${item}`, now);
         return { ok: true };
       });
+    },
+    // ── the laptop's private things (see vault.mjs for the checks) ──
+    // keep these items for this account, all or none: each gets the next
+    // revision. turned down if it would go over the account's room
+    async putItems(id, items, now = Date.now()) {
+      return tx(async (x) => {
+        for (const it of items) {
+          const old = (await x("select size, body is not null as live from items where account_id = ? and kind = ? and id = ?", id, it.kind, it.id)).rows[0];
+          it.was = old ? Number(old.size) : 0;
+          it.wasLive = old ? !!old.live : false;
+        }
+        const used = Number((await x("select coalesce(sum(size), 0) as n from items where account_id = ?", id)).rows[0].n);
+        const grow = items.reduce((n, it) => n + it.size - it.was, 0);
+        if (grow > 0 && used + grow > VAULT.TOTAL) return { ok: false, why: "full" };
+        const adds = new Map();
+        for (const it of items) if (it.body !== null && !it.wasLive) adds.set(it.kind, (adds.get(it.kind) ?? 0) + 1);
+        for (const [kind, n] of adds) {
+          const live = Number((await x("select count(*) as n from items where account_id = ? and kind = ? and body is not null", id, kind)).rows[0].n);
+          if (live + n > VAULT.PER_KIND) return { ok: false, why: "full" };
+        }
+        await x("insert into item_revs (account_id, rev) values (?, 0) on conflict(account_id) do nothing", id);
+        await x("update item_revs set rev = rev + ? where account_id = ?", items.length, id);
+        const top = Number((await x("select rev from item_revs where account_id = ?", id)).rows[0].rev);
+        let rev = top - items.length;
+        const revs = [];
+        for (const it of items) {
+          rev++;
+          revs.push(rev);
+          await x(
+            `insert into items (account_id, kind, id, body, size, rev, updated_at) values (?, ?, ?, ?, ?, ?, ?)
+             on conflict(account_id, kind, id) do update set body = excluded.body, size = excluded.size, rev = excluded.rev, updated_at = excluded.updated_at`,
+            id, it.kind, it.id, it.body, it.size, rev, now,
+          );
+        }
+        return { ok: true, revs, rev: top };
+      });
+    },
+    // what changed after revision since, oldest first, about maxBytes of it.
+    // more: there's still some after these
+    async pullItems(id, since, maxBytes = VAULT.PULL_BYTES) {
+      const rows = await all("select kind, id, body, rev from items where account_id = ? and rev > ? order by rev limit 500", id, since);
+      const out = [];
+      let bytes = 0;
+      for (const r of rows) {
+        if (out.length && bytes + (r.body?.length ?? 0) > maxBytes) break;
+        bytes += r.body?.length ?? 0;
+        out.push({ k: r.kind, id: r.id, b: r.body === null ? null : parse(r.body, null), r: Number(r.rev) });
+      }
+      const top = Number((await one("select rev from item_revs where account_id = ?", id))?.rev ?? 0);
+      const last = out.length ? out[out.length - 1].r : top;
+      return { items: out, rev: last, more: last < top };
+    },
+    // everything the laptop kept for this account, gone (tombstones too: other
+    // devices start again from nothing; see forget in server.mjs)
+    async forgetItems(id) {
+      await db.batch(
+        [
+          { sql: "delete from items where account_id = ?", args: [id] },
+          { sql: "delete from item_revs where account_id = ?", args: [id] },
+        ],
+        "write",
+      );
+    },
+    async itemsUsed(id) {
+      return Number((await one("select coalesce(sum(size), 0) as n from items where account_id = ?", id)).n);
     },
     // the one time an account takes a browser's local progress (capped; see economy.mjs)
     async claim(id, local, now = Date.now()) {
