@@ -23,12 +23,6 @@ const FPS_FOCUSED = Infinity;
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
 
-// placeholder regulars until other people can be here; they show what a taken seat looks like
-const REGULARS: { look: Appearance; seat: [string, number] }[] = [
-  { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: ["table by the counter", 1] },
-  { look: { skin: "#f0d8c4", hair: "#c9c2b8", coat: "#2f4a3a", bag: "#6b5a40" }, seat: ["counter", 1] },
-  { look: { skin: "#a8765a", hair: "#151515", coat: "#3a4660" }, seat: ["tatami room", 2] },
-];
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
 // laptop stickers: tiny pixel drawings with a white die-cut edge, made once each
@@ -139,16 +133,6 @@ export function createCafe(
   scene.add(you.figure.root);
   patrons.push(you);
 
-  for (const r of REGULARS) {
-    const seat = room.seats.filter((s) => s.label === r.seat[0])[r.seat[1]];
-    const p = new Patron(r.look, seat.id * 13.7);
-    p.place(seat.stand.x, seat.stand.y, seat.yaw);
-    p.goTo(seat, []);
-    scene.add(p.figure.root);
-    patrons.push(p);
-    taken.set(seat.id, p);
-    setLaptop(p, seat, false);
-  }
 
   const barista = new Patron(BARISTA, 77);
   barista.place(room.barista.x, room.barista.z, 0);

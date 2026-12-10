@@ -330,9 +330,30 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   body.add(mesh(new THREE.LatheGeometry(profile, 32, Math.PI), tailored ? new THREE.MeshLambertMaterial({ map: tailored }) : smooth(look.coat)));
 
   if (look.bag) {
-    const bag = mesh(new THREE.CapsuleGeometry(0.06, 0.05, 4, 8), smooth(look.bag), -0.18, 0.2, 0.03);
-    bag.rotation.z = Math.PI / 2;
+    // a messenger bag on the left hip, its strap across the chest to the right shoulder
+    const leather = smooth(look.bag);
+    const flapMat = smooth(shade(look.bag, 0.8));
+    const bag = new THREE.Group();
+    bag.position.set(-0.205, 0.19, 0.02);
+    bag.rotation.z = 0.08;
+    // the body: wide along the hip, narrow out from it
+    bag.add(mesh(new THREE.BoxGeometry(0.05, 0.12, 0.17), leather));
+    // the flap over the top and down the outside, with a buckle
+    bag.add(mesh(new THREE.BoxGeometry(0.056, 0.012, 0.176), flapMat, 0.0, 0.064, 0));
+    bag.add(mesh(new THREE.BoxGeometry(0.012, 0.075, 0.176), flapMat, -0.031, 0.03, 0));
+    bag.add(mesh(new THREE.BoxGeometry(0.008, 0.024, 0.03), smooth("#b8a27a"), -0.038, 0.0, 0));
+    // a seam line round the bottom edge
+    bag.add(mesh(new THREE.BoxGeometry(0.054, 0.006, 0.174), flapMat, 0, -0.056, 0));
     body.add(bag);
+    // the strap: a slanted loop round the torso, shoulder to hip
+    const strap = new THREE.Group();
+    strap.position.set(-0.03, 0.34, 0.0);
+    strap.rotation.z = -0.72;
+    const loop = mesh(new THREE.TorusGeometry(0.168, 0.009, 4, 28), leather);
+    loop.rotation.x = Math.PI / 2;
+    loop.scale.set(1.12, 1.1, 1);
+    strap.add(loop);
+    body.add(strap);
   }
 
   const arms: THREE.Group[] = [];
