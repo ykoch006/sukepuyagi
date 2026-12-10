@@ -27,6 +27,7 @@ const FPS_FOCUSED = Infinity;
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
 // on foot outside you cover ground faster: it's a long way round the block
+export type Station = "counter" | "coffee" | "vending";
 const OUTDOOR_PACE = 2.6;
 // how far past the road the chase camera may hang (over the pavement)
 const SIDEWALK = 1.6;
@@ -144,6 +145,8 @@ export function createCafe(
 
   const barista = new Patron(BARISTA, 77);
   barista.place(room.barista.x, room.barista.z, 0);
+  // up on the platform behind the counter
+  barista.y = room.barista.y;
   barista.figure.root.scale.setScalar(1.08);
   scene.add(barista.figure.root);
   patrons.push(barista);
@@ -448,6 +451,7 @@ export function createCafe(
     const spot = tries.find(([dx, dz]) => nav.walkable(car.x + dx, car.z + dz));
     // out in the country there's nowhere to stand: drive back, or go straight to the café
     if (!spot) return false;
+    unlock();
     driving = null;
     const h = lot[i].home;
     lot[i].mesh.position.set(h.x, 0, h.z);
@@ -497,16 +501,20 @@ export function createCafe(
   const chase = (dt: number, car: Car) => {
     const dy = Math.atan2(Math.sin(car.yaw - camYaw), Math.cos(car.yaw - camYaw));
     camYaw += dy * (1 - Math.exp(-dt * 3));
+    lookAround += carOrbit;
+    carOrbit = 0;
+    if (!looking()) lookAround *= Math.exp(-dt * 1.4);
+    const view = camYaw + lookAround;
     const speed = car.speed;
     const dist = car.spec.camDist + speed * 0.07;
     const hgt = car.spec.camHeight + speed * 0.03;
-    const ahead = 3;
+    const ahead = 3 * Math.cos(lookAround);
     const focusY = car.y + car.spec.camHeight * 0.27;
     rig.frame({
       focus: new THREE.Vector3(car.x + Math.sin(car.yaw) * ahead, focusY, car.z + Math.cos(car.yaw) * ahead),
-      yaw: camYaw + Math.PI,
+      yaw: view + Math.PI,
       pitch: Math.atan2(hgt - focusY, dist + ahead),
-      dist: Math.min(dist + ahead, chaseDist(car, dist + ahead)),
+      dist: Math.min(dist + ahead, chaseDist(car, dist + ahead, view)),
     });
     const fov = Math.min(baseFov + 18, baseFov + speed * 0.5);
     if (Math.abs(camera.fov - fov) > 0.05) {
@@ -515,9 +523,9 @@ export function createCafe(
     }
   };
   // the chase camera comes in closer rather than sit inside a building behind you
-  const chaseDist = (car: Car, want: number) => {
-    const bx = -Math.sin(camYaw);
-    const bz = -Math.cos(camYaw);
+  const chaseDist = (car: Car, want: number, view: number) => {
+    const bx = -Math.sin(view);
+    const bz = -Math.cos(view);
     for (let t = 1.5; t <= want; t += 0.25) {
       const x = car.x + bx * t;
       const z = car.z + bz * t;
@@ -647,7 +655,14 @@ export function createCafe(
 
   // ── drinks: on the table in front of you when seated, in your hand otherwise ──
   const drinks = new Map<Patron, { id: string; obj: THREE.Group }>();
-  let making: { until: number; done: () => void } | null = null;
+  let making: { until: number; done: () => void; at: Station } | null = null;
+  // where you can get a drink: the counter, or one of the machines
+  const station = (): Station | null => {
+    if (driving) return null;
+    if (nearCounter()) return "counter";
+    for (const m of room.machines) if (Math.hypot(you.x - m.x, you.z - m.z) < 0.9) return m.kind;
+    return null;
+  };
   const MAKE_SECONDS = 4;
   const holder = new THREE.Vector3();
   function placeDrinks() {
@@ -771,7 +786,37 @@ export function createCafe(
     return ray.intersectObject(lap, true).length > 0;
   };
 
+  // ── looking round the car, as in the drive game: a click (left or right)
+  // locks the mouse to the view and moving it swings the camera round the car;
+  // esc lets go. touch drags instead. the view eases back behind a moment after
+  // the mouse goes still.
+  let carOrbit = 0;
+  let lookAround = 0;
+  let carDrag = false;
+  let lastLook = 0;
+  const locked = () => document.pointerLockElement === canvas;
+  const looking = () => carDrag || (locked() && performance.now() - lastLook < 900);
+  const unlock = () => {
+    if (locked()) document.exitPointerLock();
+    carDrag = false;
+    lookAround = 0;
+  };
+  const noMenu = (e: Event) => {
+    if (driving) e.preventDefault();
+  };
+  canvas.addEventListener("contextmenu", noMenu);
+
   const pd = (e: PointerEvent) => {
+    if (driving) {
+      if (e.pointerType === "mouse" && !locked()) {
+        try {
+          const p = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+          p?.catch?.(() => {});
+        } catch {}
+      }
+      carDrag = true;
+      return;
+    }
     pressed.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pressed.size === 2) {
       // a second finger: this is a pinch, not a drag or a tap
@@ -787,6 +832,13 @@ export function createCafe(
     } catch {}
   };
   const pm = (e: PointerEvent) => {
+    if (driving) {
+      if (locked()) {
+        carOrbit -= e.movementX * 0.004;
+        lastLook = performance.now();
+      } else if (carDrag) carOrbit -= e.movementX * 0.008;
+      return;
+    }
     if (e.pointerType === "mouse") pointer = { x: e.clientX, y: e.clientY };
     const prev = pressed.get(e.pointerId);
     if (prev) pressed.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -803,6 +855,8 @@ export function createCafe(
     if (moved > CLICK_SLOP) rig.orbit(dx, dy);
   };
   const pu = (e: PointerEvent) => {
+    carDrag = false;
+    if (driving) return;
     pressed.delete(e.pointerId);
     if (pressed.size < 2) pinch = null;
     if (down && down.id === e.pointerId && moved <= CLICK_SLOP) {
@@ -825,6 +879,10 @@ export function createCafe(
     rig.zoom(e.deltaY);
   };
   canvas.addEventListener("pointerdown", pd);
+  const lockedMove = (e: PointerEvent) => {
+    if (driving && locked() && e.target !== canvas) pm(e);
+  };
+  window.addEventListener("pointermove", lockedMove);
   canvas.addEventListener("pointermove", pm);
   canvas.addEventListener("pointerup", pu);
   canvas.addEventListener("pointercancel", cancel);
@@ -891,7 +949,8 @@ export function createCafe(
     // making your drink they turn to the back bar, then round to hand it over
     if (making) {
       const left = making.until - clock;
-      barista.yaw = left > 1 ? Math.PI : Math.atan2(you.x - barista.x, you.z - barista.z);
+      if (making.at === "counter") barista.yaw = left > 1 ? Math.PI : Math.atan2(you.x - barista.x, you.z - barista.z);
+      else barista.yaw = Math.sin(clock * 0.15) * 0.9;
       if (left <= 0) {
         const done = making.done;
         making = null;
@@ -994,6 +1053,7 @@ export function createCafe(
     // straight back to the café door, from wherever you are (the car goes home)
     goHome: () => {
       if (driving) {
+        unlock();
         const { i } = driving;
         driving = null;
         const h = lot[i].home;
@@ -1019,13 +1079,18 @@ export function createCafe(
     get nearCounter() {
       return nearCounter();
     },
+    // the counter, the coffee machine, the vending machine, or nowhere to get a drink
+    get station() {
+      return station();
+    },
     get making() {
       return making !== null;
     },
     // ask the barista for a drink; done() runs once it's in your hands
     order: (done: () => void) => {
       if (making) return false;
-      making = { until: clock + MAKE_SECONDS, done };
+      const at = station() ?? "counter";
+      making = { until: clock + (at === "vending" ? 1.2 : at === "coffee" ? 3 : MAKE_SECONDS), done, at };
       return true;
     },
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
@@ -1093,6 +1158,9 @@ export function createCafe(
       cancelAnimationFrame(raf);
       ro.disconnect();
       canvas.removeEventListener("pointerdown", pd);
+      canvas.removeEventListener("contextmenu", noMenu);
+      window.removeEventListener("pointermove", lockedMove);
+      unlock();
       canvas.removeEventListener("pointermove", pm);
       canvas.removeEventListener("pointerup", pu);
       canvas.removeEventListener("pointercancel", cancel);
