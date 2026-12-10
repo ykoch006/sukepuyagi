@@ -123,10 +123,11 @@ export function createCafe(
   scene.add(room.group);
   const rig = createCameraRig(camera, room.cameraBoxes);
   const nav = createNav(room.navBounds, room.obstacles);
-  // mochi, the café cat
+  // yuumi, the café cat
   const cat = createCat(nav);
   scene.add(cat.root);
   let onPet: () => void = () => {};
+  let onBoard: (which: "notes" | "records") => void = () => {};
 
   const g = room.garden;
   const rains = [
@@ -549,6 +550,16 @@ export function createCafe(
     return ray.intersectObject(cat.pick, false).length > 0;
   };
 
+  // the pegboard or the record shelf under the pointer
+  const boardAt = (x: number, y: number): "notes" | "records" | null => {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(room.boardPicks, false)[0];
+    if (!hit || hit.distance > 9) return null;
+    return room.boardPicks.indexOf(hit.object) === room.boardPicks.length - 1 ? "records" : "notes";
+  };
+
   const onYourLaptop = (x: number, y: number) => {
     const lap = laptops.get(you);
     if (!lap || you.state !== "seated") return false;
@@ -597,6 +608,7 @@ export function createCafe(
         cat.pet(scene);
         onPet();
       } else if (onYourLaptop(e.clientX, e.clientY)) onLaptop();
+      else if (boardAt(e.clientX, e.clientY)) onBoard(boardAt(e.clientX, e.clientY)!);
       else {
         const s = seatAt(e.clientX, e.clientY);
         if (s) sitAt(s);
@@ -785,9 +797,13 @@ export function createCafe(
       return you.z > ROOM.z1 + 3 || you.x > ROOM.x1 + 6 || you.x < ROOM.x0 - 1;
     },
     // by the pegboard and the record shelf
-    // petting mochi
+    // petting yuumi
     set onPet(fn: () => void) {
       onPet = fn;
+    },
+    // clicking the pegboard or the record shelf
+    set onBoard(fn: (which: "notes" | "records") => void) {
+      onBoard = fn;
     },
     get nearBoard() {
       const n = room.notesSpot;
