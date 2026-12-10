@@ -14,6 +14,8 @@ import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
 import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
+import { titleLabel, trackVisits } from "./regular";
+import { createCorner } from "./corner";
 import { loadName, saveName } from "./names";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -52,7 +54,13 @@ setInterval(showWhere, 15000);
 const kit = loadKit();
 // and so does whatever you're drinking
 let drink: DrinkId | null = null;
-const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker, drink: drink ?? undefined });
+// how often you've been: your title, earned in this browser
+const visits = trackVisits((_id, label) => {
+  chat.note(`you're a ${label} here now.`);
+  cafe?.setLook(withKit(lookNow));
+  net.look(withKit(lookNow));
+});
+const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker, drink: drink ?? undefined, title: visits.title });
 const laptopBtn = $<HTMLButtonElement>('[data-action="laptop"]');
 // set once the laptop exists
 let openLaptop = (_on: boolean) => {};
@@ -93,6 +101,7 @@ try {
     () => net.seat(null),
   );
   cafe.setLook(withKit(loadLook()));
+  cafe.onPet = () => chat.note(["mochi purrs.", "mochi leans into it.", "mochi blinks slowly at you.", "mochi headbutts your hand."][Math.floor(Math.random() * 4)]);
   cafe.setScreenTint(wallpaperTint(kit.wallpaper));
 } catch {
   $<HTMLElement>(".failed").hidden = false;
@@ -204,10 +213,16 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
       // a new table: the server sends its board, if there's a game on
       board.clearTable();
       if (seat !== null) cafe?.confirmSeat(seat);
+      corner.moved();
     } else cafe?.peerSeat(id, seat);
   },
   said: (line) => chat.add(line, line.id === net.id),
-  hush: (about) => chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little"),
+  hush: (about) => (about === "notes" ? corner.hush() : chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little")),
+  notes: (list) => corner.setNotes(list),
+  pages: (all) => corner.setPages(all),
+  ink: (table, st) => corner.ink(table, st),
+  page: (table, strokes) => corner.page(table, strokes),
+  played: (list) => corner.setPlayed(list),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
@@ -236,6 +251,18 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     chat.note("the café is full right now. trying again in a bit…");
   },
 });
+
+// ── the pegboard, the table notebooks and the record shelf ──
+const corner = createCorner({
+  net,
+  surfaces: () => cafe?.surfaces() ?? null,
+  nearBoard: () => !!cafe?.nearBoard,
+  table: () => cafe?.table ?? null,
+  replay: (p) => queueSong(p.kind, p.id, { id: p.id, title: p.title, channel: p.channel, len: p.len }),
+  myName: () => nameNow,
+  note: (t) => chat.note(t),
+});
+corner.ready();
 const chat = createChat({
   panel: $<HTMLElement>(".chat"),
   button: $<HTMLButtonElement>('[data-action="chat"]'),
@@ -254,7 +281,7 @@ const tags = createNameTags({
   layer: $<HTMLElement>(".nametags"),
   headAt: (id) => cafe?.headAt(id) ?? null,
   people: function* () {
-    for (const id of cafe?.peerIds() ?? []) yield [id, names.get(id) ?? "guest"];
+    for (const id of cafe?.peerIds() ?? []) yield [id, names.get(id) ?? "guest", titleLabel(cafe?.lookOf(id)?.title)];
   },
 });
 const paintNames = () => {

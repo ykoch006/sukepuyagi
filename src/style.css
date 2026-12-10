@@ -289,6 +289,7 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   white-space: nowrap;
   letter-spacing: 0.02em;
 }
+.nametag small { display: block; font-size: 0.8em; opacity: 0.7; text-align: center; }
 .stage[data-names="on"] .bubble { margin-top: -20px; }
 .tools button[aria-pressed="false"] { color: var(--mute); text-decoration: line-through; }
 .bubble {
@@ -723,3 +724,25 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
 .menuNote { margin: 10px 0 0; opacity: 0.75; }
 .menuNote:empty { display: none; }
 .menuFinish { margin-top: 8px; opacity: 0.7; }
+
+/* the pegboard, the records, the table's notebook */
+.sheet.notebook { width: min(540px, calc(100% - 32px)); }
+.noteForm { display: grid; gap: 6px; margin-bottom: 6px; }
+.noteForm textarea { resize: none; background: rgba(0, 0, 0, 0.25); color: inherit; border: 1px solid rgba(230, 220, 200, 0.18); font: inherit; padding: 6px; }
+.noteColors { display: flex; gap: 6px; }
+.menu .noteColors button { width: 18px; height: 18px; border: 2px solid transparent; }
+.menu .noteColors button[aria-pressed="true"] { border-color: var(--on); }
+.notePin { display: flex; gap: 6px; align-items: center; opacity: 0.85; }
+.noteList, .recList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.noteList li { border-left: 4px solid; padding-left: 8px; display: grid; gap: 2px; }
+.noteList canvas { width: 128px; height: 96px; image-rendering: pixelated; }
+.noteList small, .recList small { opacity: 0.6; font-size: 11px; }
+.noteList li button, .recList li button { justify-self: start; opacity: 0.7; }
+.recList li { display: grid; gap: 2px; }
+.noteList .empty, .recList .empty { opacity: 0.6; }
+.nbCanvas { display: block; width: 100%; aspect-ratio: 4 / 3; touch-action: none; cursor: crosshair; background: #f6f2e6; }
+.nbTools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.menu .nbTools [data-pen] { width: 20px; height: 20px; border: 2px solid transparent; color: #2a2622; text-align: center; font-size: 11px; }
+.menu .nbTools [data-pen][aria-pressed="true"] { border-color: var(--on); }
+.menu .nbTools [data-width] { margin-left: 4px; }
+.nbFoot { display: flex; justify-content: space-between; margin-top: 8px; }

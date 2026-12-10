@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { createLook } from "./look";
+import { applySky } from "./sky";
+import { createCat } from "./cat";
 import { buildRoom, ROOM, type Seat } from "./room";
 import { createNav } from "./nav";
 import { buildRain } from "./rain";
@@ -114,10 +116,17 @@ export function createCafe(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
   const look = createLook(renderer, scene);
+  // the sky and daylight follow uk time; checked every 20 s
+  applySky(scene);
+  const skyTimer = window.setInterval(() => applySky(scene), 20000);
   const room = buildRoom(onCarPass);
   scene.add(room.group);
   const rig = createCameraRig(camera, room.cameraBoxes);
   const nav = createNav(room.navBounds, room.obstacles);
+  // mochi, the café cat
+  const cat = createCat(nav);
+  scene.add(cat.root);
+  let onPet: () => void = () => {};
 
   const g = room.garden;
   const rains = [
@@ -533,6 +542,13 @@ export function createCafe(
     return hit ? (hit.object.userData.seat as Seat) : null;
   };
 
+  const onCat = (x: number, y: number) => {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObject(cat.pick, false).length > 0;
+  };
+
   const onYourLaptop = (x: number, y: number) => {
     const lap = laptops.get(you);
     if (!lap || you.state !== "seated") return false;
@@ -577,7 +593,10 @@ export function createCafe(
     pressed.delete(e.pointerId);
     if (pressed.size < 2) pinch = null;
     if (down && down.id === e.pointerId && moved <= CLICK_SLOP) {
-      if (onYourLaptop(e.clientX, e.clientY)) onLaptop();
+      if (onCat(e.clientX, e.clientY)) {
+        cat.pet(scene);
+        onPet();
+      } else if (onYourLaptop(e.clientX, e.clientY)) onLaptop();
       else {
         const s = seatAt(e.clientX, e.clientY);
         if (s) sitAt(s);
@@ -602,7 +621,22 @@ export function createCafe(
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
 
+  let overCat = false;
   const updateHover = (time: number) => {
+    const cattish = !!pointer && !down && onCat(pointer.x, pointer.y);
+    if (cattish !== overCat) {
+      overCat = cattish;
+      if (cattish) {
+        hovered = null;
+        canvas.style.cursor = "pointer";
+        onHover(`${cat.name} · give it a pet`);
+        marker.visible = false;
+        return;
+      }
+      canvas.style.cursor = "";
+      onHover(null);
+    }
+    if (cattish) return;
     const s = pointer && !down ? seatAt(pointer.x, pointer.y) : null;
     if (s !== hovered) {
       hovered = s;
@@ -698,6 +732,7 @@ export function createCafe(
     // snowing outdoors (indoors the flakes would come through the ceiling)
     fallSnow(now / 1000, camera.position, outside);
     room.update(clock, camera.position);
+    cat.update(Date.now());
     walkByHand(Math.min(dt, 0.1));
     // the camera keeps you in view while you walk about
     if (following && !editing && you.seat === null) rig.frame({ focus: new THREE.Vector3(you.x, you.y + 0.8, you.z) });
@@ -749,6 +784,22 @@ export function createCafe(
     get away() {
       return you.z > ROOM.z1 + 3 || you.x > ROOM.x1 + 6 || you.x < ROOM.x0 - 1;
     },
+    // by the pegboard and the record shelf
+    // petting mochi
+    set onPet(fn: () => void) {
+      onPet = fn;
+    },
+    get nearBoard() {
+      const n = room.notesSpot;
+      // near the alcove, or sat in the reading corner right under it
+      return (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 2) || you.seat?.label === "reading corner";
+    },
+    // the table you're sat at, if it has a notebook
+    get table() {
+      const l = you.state === "seated" ? you.seat?.label : null;
+      return l && room.notebooks.has(l) ? l : null;
+    },
+    surfaces: () => ({ notebooks: room.notebooks, pegboard: room.pegboard, shelf: room.shelf }),
     get nearCounter() {
       return nearCounter();
     },
@@ -801,6 +852,7 @@ export function createCafe(
       for (const id of [...peers.keys()]) removePeer(id, false);
     },
     peerIds: () => [...peers.keys()],
+    lookOf: (id: number) => peers.get(id)?.look ?? null,
     // keys move you only while nothing else wants them (laptop, wardrobe)
     setMovable: (on: boolean) => {
       movable = on;
@@ -820,7 +872,7 @@ export function createCafe(
       const r = canvas.getBoundingClientRect();
       return { x: r.left + ((overHead.x + 1) / 2) * r.width, y: r.top + ((1 - overHead.y) / 2) * r.height };
     },
-    debug: { you, room, nav, rig, renderer, peers },
+    debug: { you, room, nav, rig, renderer, peers, sky: (d: Date) => applySky(scene, d) },
     get view() {
       return view;
     },
@@ -837,6 +889,7 @@ export function createCafe(
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", blur);
       look.dispose();
+      clearInterval(skyTimer);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();
