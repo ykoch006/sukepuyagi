@@ -6,6 +6,7 @@ import type { Appearance } from "./cafe/character";
 import { Aura } from "./cafe/aura";
 import { createTavli } from "./tavli/board";
 import { tableGame } from "./laptop/os/tablegame";
+import { friends } from "./laptop/os/friends";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -206,6 +207,7 @@ if (!url) $<HTMLButtonElement>('[data-action="chat"]').hidden = true;
 const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   welcome: (_id, peers, history, m) => {
     openShutter();
+    friends.connected();
     setMusic(m, false);
     cafe?.setPeers(peers);
     for (const p of peers) if (p.act) cafe?.peerAct(p.id, p.act);
@@ -268,6 +270,19 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
+  friends: (m) => friends.receive(m),
+  friendno: (why) => friends.refused(why),
+  knock: (k) => {
+    friends.knocked(k);
+    const line = `${k.name} would like to sit with you. answer in regulars on your laptop.`;
+    chat.note(line);
+    if (laptop.isOpen) laptop.notify(line);
+  },
+  knocked: (name) => friends.said(`asked ${name}. you'll sit down if they say yes.`),
+  joinseat: (seat, table, by) => {
+    friends.said(by ? `${by} said yes: off to the ${table}.` : `off to the ${table}.`);
+    net.seat(seat);
+  },
   tgame: (s) => {
     const before = tableGame.state;
     tableGame.receive(s);
@@ -475,6 +490,10 @@ const active = () => (mode === "me" ? priv.state : roomMusic());
 const myId = () => net.id ?? 0;
 tableGame.send = (m) => net.tgame(m);
 tableGame.me = myId;
+friends.sendAsk = (m) => net.friend(m);
+friends.sendStatus = (st) => net.status(st);
+friends.here = () => [...names].filter(([pid]) => pid !== net.id).map(([pid, name]) => ({ id: pid, name }));
+friends.signedIn = () => aura.server;
 const isMine = (s: Song) => mode === "me" || s.byId === myId();
 const mine = () => (mode === "me" ? 0 : roomMusic().queue.filter((s) => s.byId === myId()).length);
 const setMusic = (m: MusicState, live: boolean) => {

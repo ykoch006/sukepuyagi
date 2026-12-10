@@ -17,7 +17,7 @@ import { reduceMotion, settings } from "./os/settings";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "pet" | "terminal" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "pet" | "terminal" | "regulars" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -137,6 +137,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     { id: "music", title: "music", size: { w: 0.78, h: 0.8 }, min: { w: 320, h: 220 }, body: body("music"), desktop: true },
     { id: "timer", title: "timer", size: { w: 0.6, h: 0.62 }, min: { w: 280, h: 200 }, body: body("timer"), desktop: true, onShow: () => paintTimer() },
     // the everyday ones: each fetched the first time it's opened
+    lazy("regulars", "regulars", { w: 0.56, h: 0.8 }, { w: 300, h: 300 }, () => import("./apps/regulars").then((m) => m.mountRegulars)),
     lazy("notes", "notes", { w: 0.74, h: 0.8 }, { w: 340, h: 240 }, () => import("./apps/notes").then((m) => m.mountNotes)),
     lazy("tasks", "tasks", { w: 0.6, h: 0.78 }, { w: 320, h: 240 }, () => import("./apps/tasks").then((m) => m.mountTasks)),
     lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),

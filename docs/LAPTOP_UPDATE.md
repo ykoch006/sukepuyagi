@@ -288,7 +288,7 @@ table games don't survive a reconnect yet.
 
 | criterion | status |
 |---|---|
-| regulars app: friends, familiar faces, requests, availability, join a friend, ask for a seat, privacy | 🔗 |
+| regulars app: friends, familiar faces, requests, availability, join a friend, ask for a seat, privacy | 🟡 friends, requests (ask someone here; accept, turn down, cancel, remove), block (they can't ask again), a status and message seen by friends only, which table a friend is at, ghost mode decided on the server; `test/friends.test.mjs` covers the store and the socket · familiar faces (20+ minutes at the same table in the last 60 days, never while invisible), join a friend (a free seat at their table), ask to sit with them first (they say yes or not now; one ask per two minutes) ✅ · not tried with real discord accounts |
 | mail: friends only, offline delivery, inbox, sent and archived, unread dot, mail off, block and report | ⬜ |
 | postcards: a design, an album photo, a message, a stamp; sent to a friend, collected | ⬜ (needs D's photo mode) |
 | profiles: edit yours; view others within their privacy settings | 🔗 |

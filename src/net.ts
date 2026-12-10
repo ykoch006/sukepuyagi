@@ -36,6 +36,13 @@ export type NetEvents = {
   tavli: (board: TableBoard) => void;
   // chess or reversi at your table (checked as loosely as tavli's: shown, not trusted)
   tgame: (state: unknown) => void;
+  // your friends list, and a friend request the server turned down
+  friends: (m: unknown) => void;
+  friendno: (why: string) => void;
+  // a friend asks to sit with you; yours was passed on; a seat to take
+  knock: (m: { publicId: string; name: string; table: string }) => void;
+  knocked: (name: string) => void;
+  joinseat: (seat: number, table: string, by: string | null) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -152,6 +159,11 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
       else if (m.t === "tgame") on.tgame(m);
+      else if (m.t === "friends") on.friends(m);
+      else if (m.t === "friendno") on.friendno(String(m.why ?? ""));
+      else if (m.t === "knock" && typeof m.publicId === "string") on.knock({ publicId: m.publicId, name: String(m.name ?? "someone"), table: String(m.table ?? "") });
+      else if (m.t === "knocked") on.knocked(String(m.name ?? ""));
+      else if (m.t === "joinseat" && Number.isInteger(m.seat)) on.joinseat(m.seat, String(m.table ?? ""), typeof m.by === "string" ? m.by : null);
       else if (m.t === "notes") on.notes(Array.isArray(m.notes) ? m.notes : []);
       else if (m.t === "pages") on.pages(m.pages && typeof m.pages === "object" ? m.pages : {});
       else if (m.t === "ink" && typeof m.table === "string" && m.stroke) on.ink(m.table, m.stroke);
@@ -239,6 +251,12 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     tgame(msg: { a: string; kind?: string; from?: number; to?: number; promo?: string; at?: number }) {
       send({ t: "tgame", ...msg });
+    },
+    friend(msg: { a: string; peer?: number; publicId?: string }) {
+      send({ t: "friend", ...msg });
+    },
+    status(s: { avail: string; text: string }) {
+      send({ t: "status", ...s });
     },
     find(q: string) {
       send({ t: "find", q });
