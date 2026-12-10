@@ -19,6 +19,8 @@ import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook }
 import { hashToken, openStore } from "./store.mjs";
 import { createAuth, originOf } from "./auth.mjs";
 import { AURA } from "./economy.mjs";
+import * as VAULT from "./vault.mjs";
+import { createHash } from "node:crypto";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -42,6 +44,11 @@ const ALIVE = 65000;
 const ROOM_CAP = 40;
 const PER_IP = 4;
 const MAX_MESSAGE = 2048;
+// the laptop's private things (vault.mjs): puts and pulls, and their bytes
+const VAULT_BURST = 20;
+const VAULT_REFILL = 1;
+const VAULT_BYTES_BURST = 400_000;
+const VAULT_BYTES_REFILL = 20_000;
 // a burst allowance, refilled at this rate per second
 const BURST = 12;
 const REFILL = 3;
@@ -136,7 +143,8 @@ const http = createServer(async (req, res) => {
   }
 });
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
+// a put of laptop things may be bigger; everything else is held to MAX_MESSAGE in handle
+const wss = new WebSocketServer({ noServer: true, maxPayload: VAULT.PUT_MESSAGE });
 http.on("upgrade", (req, socket, head) => {
   if (!req.url?.startsWith("/ws")) return socket.destroy();
   // browsers always say where a page came from; refuse pages from elsewhere
@@ -335,6 +343,9 @@ async function findVideos(q) {
   return items;
 }
 
+// a name for an account's things kept in its own browser: stable, and says
+// nothing about the account itself
+const vaultKey = (account) => createHash("sha256").update(`vault:${account}`).digest("hex").slice(0, 16);
 const send = (ws, msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
 const others = (id, msg) => {
   const text = JSON.stringify(msg);
@@ -410,6 +421,30 @@ wss.on("connection", (ws, req) => {
       msg = JSON.parse(String(data));
     } catch {
       msg = null;
+    }
+    // only a put of laptop things may be bigger than the usual messages
+    if (data.length > MAX_MESSAGE && msg?.t !== "put") return ws.close(1009, "too big");
+    // the laptop's private things: their own allowance, by items and by bytes
+    if (msg?.t === "put" || msg?.t === "pull") {
+      me.vaultOps = Math.min(VAULT_BURST, (me.vaultOps ?? VAULT_BURST) + ((now - (me.vaultAt ?? now)) / 1000) * VAULT_REFILL);
+      me.vaultBytes = Math.min(VAULT_BYTES_BURST, (me.vaultBytes ?? VAULT_BYTES_BURST) + ((now - (me.vaultAt ?? now)) / 1000) * VAULT_BYTES_REFILL);
+      me.vaultAt = now;
+      const q = Number.isSafeInteger(msg.q) ? msg.q : 0;
+      if (!me.look) return;
+      if (!me.account) return send(ws, { t: "vaultno", q, why: "guest" });
+      if (me.vaultOps < 1 || (msg.t === "put" && me.vaultBytes < data.length)) return send(ws, { t: "vaultno", q, why: "slow" });
+      me.vaultOps -= 1;
+      if (msg.t === "pull") {
+        const r = await store.pullItems(me.account, VAULT.cleanSince(msg.since));
+        if (gone()) return;
+        return send(ws, { t: "items", q, ...r });
+      }
+      me.vaultBytes -= data.length;
+      const put = VAULT.cleanPut(msg.items);
+      if (put.why) return send(ws, { t: "vaultno", q, why: put.why });
+      const r = await store.putItems(me.account, put.items, now);
+      if (gone()) return;
+      return send(ws, r.ok ? { t: "putok", q, revs: r.revs, rev: r.rev } : { t: "vaultno", q, why: r.why });
     }
     // walking positions: a separate bucket, and extras are just dropped
     if (msg?.t === "pos") {
@@ -520,7 +555,7 @@ wss.on("connection", (ws, req) => {
       for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
       const since = Date.now() - HISTORY_AGE;
       const you = acct
-        ? { look: token ? look : null, name, claimable: !acct.migrated_at, ...walletMsg(me), t: undefined }
+        ? { look: token ? look : null, name, claimable: !acct.migrated_at, key: vaultKey(account), ...walletMsg(me), t: undefined }
         : null;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState(), auth: { discord: auth.enabled }, you, token, signin });
       send(ws, notesState());
@@ -634,6 +669,11 @@ wss.on("connection", (ws, req) => {
       else await store.endSessionHash(me.tokenHash);
       send(ws, { t: "signedout" });
       ws.close(4002, "signed out");
+    } else if (msg.t === "forget") {
+      // every laptop thing kept for this account
+      if (!me.account || msg.sure !== true) return;
+      await store.forgetItems(me.account);
+      if (!gone()) send(ws, { t: "forgot" });
     } else if (msg.t === "deleteaccount") {
       if (!me.account || msg.sure !== true) return;
       await store.deleteAccount(me.account);
