@@ -2,7 +2,7 @@
 // friends see your status and which table you're at; nobody else does.
 // "invisible" shows you as out to everyone (the server sees to it).
 
-import { friends, type Avail, type Friend } from "../os/friends";
+import { friends, type Avail } from "../os/friends";
 import { button, el, type AppCtx } from "./ui";
 
 const AVAILS: [Avail, string][] = [
@@ -48,7 +48,7 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
     li.append(who, acts);
     return li;
   };
-  const act = (label: string, f: Friend, a: "ask" | "remove" | "block" | "unblock", sure?: string) =>
+  const act = (label: string, f: { publicId: string }, a: "ask" | "remove" | "block" | "unblock" | "join" | "knock", sure?: string) =>
     button("appBtn", label, () => {
       if (sure && !confirm(sure)) return;
       friends.ask({ a, publicId: f.publicId });
@@ -67,7 +67,14 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
     const mine = L.filter((f) => f.state === "friend").sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
     const known = new Set(L.map((f) => f.name));
     const here = friends.here().filter((p) => !known.has(p.name));
+    const familiar = friends.familiar.filter((f) => !L.some((x) => x.publicId === f.publicId));
     lists.replaceChildren(
+      ...section(
+        "would like to sit with you",
+        friends.knocks.map((k) =>
+          row(k.name, `at the ${k.table}`, button("appBtn", "yes, come over", () => friends.answer(k.publicId, true)), button("appBtn", "not now", () => friends.answer(k.publicId, false))),
+        ),
+      ),
       ...section(
         "asking to be friends",
         L.filter((f) => f.state === "in").map((f) => row(f.name, "", act("accept", f, "ask"), act("no thanks", f, "remove"), act("block", f, "block", `block ${f.name}? they won't be able to ask again.`))),
@@ -78,6 +85,7 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
           row(
             f.name,
             f.online ? [f.avail === "around" ? "in the café" : f.avail, f.where && `at the ${f.where}`, f.text && `“${f.text}”`].filter(Boolean).join(" · ") : "not in",
+            ...(f.where ? [act("join", f, "join"), act("ask to sit", f, "knock")] : []),
             act("remove", f, "remove", `remove ${f.name} from your friends?`),
             act("block", f, "block", `block ${f.name}?`),
           ),
@@ -86,6 +94,10 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
       ...section(
         "asked",
         L.filter((f) => f.state === "out").map((f) => row(f.name, "waiting for them", act("cancel", f, "remove"))),
+      ),
+      ...section(
+        "familiar faces",
+        familiar.map((f) => row(f.name, `about ${f.minutes < 90 ? `${f.minutes} min` : `${Math.round(f.minutes / 60)} h`} at the same table lately`, act("add friend", f, "ask"))),
       ),
       ...section(
         "here now",

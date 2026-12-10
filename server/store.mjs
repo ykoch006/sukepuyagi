@@ -18,6 +18,8 @@ const DAY = 24 * 60 * 60 * 1000;
 export const SESSION_DAYS = 60;
 // friends and requests sent, together, per account
 export const FRIENDS_MAX = 200;
+// minutes at the same table before someone counts as a familiar face
+export const FAMILIAR_MIN = 20;
 
 const SCHEMA = `
 create table if not exists accounts (
@@ -96,6 +98,15 @@ create table if not exists friends (
   primary key (account_id, other_id)
 );
 create index if not exists friends_other on friends(other_id);
+-- familiar faces: minutes two accounts spent at the same table, each way
+create table if not exists together (
+  account_id text not null references accounts(id) on delete cascade,
+  other_id text not null references accounts(id) on delete cascade,
+  minutes integer not null default 0,
+  last_at integer not null,
+  primary key (account_id, other_id)
+);
+create index if not exists together_other on together(other_id);
 create table if not exists item_revs (
   account_id text primary key references accounts(id) on delete cascade,
   rev integer not null default 0
@@ -216,6 +227,7 @@ export async function openStore(where, authToken) {
         [
           ...OWN_TABLES.map((t) => ({ sql: `delete from ${t} where account_id = ?`, args: [id] })),
           { sql: "delete from friends where account_id = ? or other_id = ?", args: [id, id] },
+          { sql: "delete from together where account_id = ? or other_id = ?", args: [id, id] },
           { sql: "delete from accounts where id = ?", args: [id] },
         ],
         "write",
@@ -405,6 +417,27 @@ export async function openStore(where, authToken) {
     // does either block the other?
     async blocked(a, b) {
       return !!(await one("select 1 from friends where state = 'block' and ((account_id = ? and other_id = ?) or (account_id = ? and other_id = ?))", a, b, b, a));
+    },
+
+    // a minute more at the same table, for each pair (both ways)
+    together(pairs, now = Date.now()) {
+      if (!pairs.length) return;
+      const up = "insert into together (account_id, other_id, minutes, last_at) values (?, ?, 1, ?) on conflict (account_id, other_id) do update set minutes = minutes + 1, last_at = excluded.last_at";
+      return db.batch(pairs.flatMap(([a, b]) => [{ sql: up, args: [a, b, now] }, { sql: up, args: [b, a, now] }]), "write");
+    },
+    // people you've often sat with lately, who aren't already on your list either way
+    async familiar(id, { minMinutes = FAMILIAR_MIN, since = Date.now() - 60 * 86400_000, limit = 12 } = {}) {
+      const rows = await all(
+        `select t.other_id, t.minutes, t.last_at, p.name, p.public_id from together t join profiles p on p.account_id = t.other_id
+         where t.account_id = ? and t.minutes >= ? and t.last_at >= ?
+           and not exists (select 1 from friends f where (f.account_id = t.account_id and f.other_id = t.other_id) or (f.account_id = t.other_id and f.other_id = t.account_id and f.state = 'block'))
+         order by t.minutes desc limit ?`,
+        id,
+        minMinutes,
+        since,
+        limit,
+      );
+      return rows.map((r) => ({ id: r.other_id, name: r.name ?? "someone", publicId: r.public_id, minutes: r.minutes, at: r.last_at }));
     },
 
     async itemsUsed(id) {

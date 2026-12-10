@@ -272,6 +272,17 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
   friends: (m) => friends.receive(m),
   friendno: (why) => friends.refused(why),
+  knock: (k) => {
+    friends.knocked(k);
+    const line = `${k.name} would like to sit with you. answer in regulars on your laptop.`;
+    chat.note(line);
+    if (laptop.isOpen) laptop.notify(line);
+  },
+  knocked: (name) => friends.said(`asked ${name}. you'll sit down if they say yes.`),
+  joinseat: (seat, table, by) => {
+    friends.said(by ? `${by} said yes: off to the ${table}.` : `off to the ${table}.`);
+    net.seat(seat);
+  },
   tgame: (s) => {
     const before = tableGame.state;
     tableGame.receive(s);

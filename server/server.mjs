@@ -306,8 +306,24 @@ async function pushFriends(account) {
       where: seen && c.seat !== null ? TABLES[c.seat] : null,
     };
   });
-  send(me.ws, { t: "friends", friends, status: me.status ?? { avail: "around", text: "" } });
+  const familiar = (await store.familiar(account)).map((f) => ({ publicId: f.publicId, name: f.name, minutes: f.minutes }));
+  send(me.ws, { t: "friends", friends, familiar, status: me.status ?? { avail: "around", text: "" } });
 }
+// a friend's connection, if they're a friend and not invisible
+async function visibleFriend(account, publicId) {
+  if (typeof publicId !== "string" || publicId.length > 40) return null;
+  const them = await store.accountByPublicId(publicId);
+  if (!them) return null;
+  const row = (await store.friends(account)).find((f) => f.id === them);
+  const c = row?.state === "friend" ? connOf(them) : null;
+  return c && c.status?.avail !== "invisible" ? c : null;
+}
+const freeSeatAt = (table) => TABLES.findIndex((t, i) => t === table && seatHolder(i) === null);
+// asking a friend for a seat at their table: who asked whom, and when.
+// one ask per pair every two minutes
+/** @type {Map<string, number>} */
+const knocks = new Map();
+const KNOCK_GAP = 120_000;
 // tell this account's friends (and itself) that something about it changed
 async function friendsHear(account) {
   if (!account) return;
@@ -759,6 +775,36 @@ wss.on("connection", (ws, req) => {
       const avail = AVAIL.includes(msg.avail) ? msg.avail : "around";
       me.status = { avail, text: plain(msg.text, 60) };
       if (me.account) await friendsHear(me.account);
+    } else if (msg.t === "friend" && ["join", "knock", "welcome", "decline"].includes(msg.a)) {
+      // sitting with a friend: straight to a free seat at their table
+      // ("join"), or asking first ("knock", answered "welcome" or "decline")
+      if (!me.account) return send(ws, { t: "friendno", why: "signin" });
+      if (msg.a === "join" || msg.a === "knock") {
+        const c = await visibleFriend(me.account, msg.publicId);
+        if (gone()) return;
+        if (!c || c.seat === null) return send(ws, { t: "friendno", why: "notseated" });
+        const table = TABLES[c.seat];
+        if (msg.a === "join") {
+          const seat = freeSeatAt(table);
+          return send(ws, seat < 0 ? { t: "friendno", why: "tablefull" } : { t: "joinseat", seat, table });
+        }
+        const key = `${me.account}>${c.account}`;
+        if (Date.now() - (knocks.get(key) ?? 0) < KNOCK_GAP) return send(ws, { t: "friendno", why: "knocked" });
+        knocks.set(key, Date.now());
+        const prof = await store.profile(me.account);
+        send(c.ws, { t: "knock", publicId: prof?.publicId, name: me.name, table });
+        send(ws, { t: "knocked", name: c.name });
+      } else {
+        // answering: the one who asked must be a friend still waiting
+        const c = await visibleFriend(me.account, msg.publicId);
+        if (gone() || !c) return;
+        const key = `${c.account}>${me.account}`;
+        if (!knocks.has(key)) return;
+        knocks.delete(key);
+        if (msg.a === "decline" || me.seat === null) return send(c.ws, { t: "friendno", why: "declined" });
+        const seat = freeSeatAt(TABLES[me.seat]);
+        send(c.ws, seat < 0 ? { t: "friendno", why: "tablefull" } : { t: "joinseat", seat, table: TABLES[me.seat], by: me.name });
+      }
     } else if (msg.t === "friend") {
       // ask someone here (by who they are in the room) or someone on your list
       if (!me.account) return send(ws, { t: "friendno", why: "signin" });
@@ -919,6 +965,22 @@ setInterval(() => {
     }
   });
 }, TICK);
+// familiar faces: each minute, every two signed-in people at the same table
+// (neither invisible) get a minute together
+setInterval(() => {
+  const now = Date.now();
+  const at = new Map();
+  for (const p of people.values()) {
+    if (!p.account || !p.look || p.seat === null || p.status?.avail === "invisible" || now - p.seenAt > ALIVE) continue;
+    const t = TABLES[p.seat];
+    if (!at.has(t)) at.set(t, []);
+    at.get(t).push(p.account);
+  }
+  const pairs = [];
+  for (const list of at.values()) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) pairs.push([list[i], list[j]]);
+  store.together(pairs, now)?.catch((err) => console.error("together:", err.message));
+  for (const [k, when] of knocks) if (now - when > KNOCK_GAP * 5) knocks.delete(k);
+}, MINUTE).unref();
 // one credit at a time, so a slow database never has two overlapping
 let crediting = Promise.resolve();
 

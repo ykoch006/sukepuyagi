@@ -5,7 +5,9 @@
 export type Avail = "around" | "busy" | "away" | "invisible";
 export type Friend = { publicId: string; name: string; state: "friend" | "in" | "out" | "block"; online: boolean; avail: Avail | null; text: string; where: string | null };
 export type Status = { avail: Avail; text: string };
-type Ask = { a: "ask" | "remove" | "block" | "unblock"; peer?: number; publicId?: string };
+type Ask = { a: "ask" | "remove" | "block" | "unblock" | "join" | "knock" | "welcome" | "decline"; peer?: number; publicId?: string };
+export type Familiar = { publicId: string; name: string; minutes: number };
+export type Knock = { publicId: string; name: string; table: string; at: number };
 
 const KEY = "sukepuyagi.status";
 const load = (): Status => {
@@ -17,6 +19,8 @@ const load = (): Status => {
 };
 
 let list: Friend[] = [];
+let familiar: Familiar[] = [];
+let knocks: Knock[] = [];
 let status = load();
 let known = false;
 let problem = "";
@@ -32,6 +36,27 @@ export const friends = {
   get list() {
     return list;
   },
+  get familiar() {
+    return familiar;
+  },
+  // friends asking to sit with you, newest last (they lapse after a few minutes)
+  get knocks() {
+    knocks = knocks.filter((k) => Date.now() - k.at < 5 * 60_000);
+    return knocks;
+  },
+  knocked(k: Omit<Knock, "at">) {
+    knocks = [...knocks.filter((x) => x.publicId !== k.publicId), { ...k, at: Date.now() }];
+    tell();
+  },
+  answer(publicId: string, yes: boolean) {
+    knocks = knocks.filter((k) => k.publicId !== publicId);
+    friends.sendAsk({ a: yes ? "welcome" : "decline", publicId });
+    tell();
+  },
+  said(text: string) {
+    problem = text;
+    tell();
+  },
   get status() {
     return status;
   },
@@ -43,13 +68,19 @@ export const friends = {
   },
   receive(m: any) {
     list = Array.isArray(m?.friends) ? m.friends : [];
+    familiar = Array.isArray(m?.familiar) ? m.familiar : [];
     known = true;
     problem = "";
     tell();
   },
   refused(why: string) {
     problem =
-      why === "signin" ? "sign in to add friends." : why === "guest" ? "they're a guest: they need to sign in first." : why === "full" ? "your friends list is full." : "that didn't work.";
+      why === "signin" ? "sign in to add friends." : why === "guest" ? "they're a guest: they need to sign in first." : why === "full" ? "your friends list is full."
+        : why === "notseated" ? "they're not sitting at a table right now."
+        : why === "tablefull" ? "their table's full."
+        : why === "knocked" ? "you asked a moment ago: give them a minute."
+        : why === "declined" ? "not right now, they said."
+        : "that didn't work.";
     tell();
   },
   // connected again: the server forgets statuses, so say it once more
