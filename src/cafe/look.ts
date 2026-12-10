@@ -53,10 +53,11 @@ export function createLook(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   scene.background = new THREE.Color("#2a2c48");
-  scene.fog = new THREE.Fog("#6a5f7e", 16, 55);
+  // dusk haze: mauve going to the last of the sunset
+  scene.fog = new THREE.Fog("#8e6e86", 16, 55);
 
   // blue dusk spill through the windows, warm bounce off the plaster
-  scene.add(new THREE.HemisphereLight("#7d84b0", "#6b5a48", 1.0));
+  scene.add(new THREE.HemisphereLight("#a08cb4", "#7a5e4c", 1.05));
 
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const post = new THREE.ShaderMaterial({

@@ -263,6 +263,42 @@ export function createCafe(
     wasSeated = false;
   };
 
+  // ── snow: flakes in a box that travels with the camera, each wrapping round
+  // inside it, so it's always snowing wherever you look outdoors ──
+  const FLAKES = 4500;
+  const SNOW = { w: 70, h: 30 };
+  const flakePos = new Float32Array(FLAKES * 3);
+  const flakeSeed = new Float32Array(FLAKES * 3);
+  for (let i = 0; i < FLAKES; i++) {
+    flakeSeed[i * 3] = Math.random() * SNOW.w;
+    flakeSeed[i * 3 + 1] = Math.random() * SNOW.h;
+    flakeSeed[i * 3 + 2] = Math.random() * SNOW.w;
+  }
+  const flakeGeo = new THREE.BufferGeometry();
+  flakeGeo.setAttribute("position", new THREE.BufferAttribute(flakePos, 3));
+  const snow = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: "#eef0f8", size: 0.07, sizeAttenuation: true, transparent: true, opacity: 0.85, depthWrite: false }));
+  snow.frustumCulled = false;
+  scene.add(snow);
+  const wrap = (v: number, n: number) => ((v % n) + n) % n;
+  const fallSnow = (t: number, at: THREE.Vector3, show: boolean) => {
+    snow.visible = show;
+    if (!show) return;
+    const p = flakePos;
+    for (let i = 0; i < FLAKES; i++) {
+      const sx = flakeSeed[i * 3];
+      const sy = flakeSeed[i * 3 + 1];
+      const sz = flakeSeed[i * 3 + 2];
+      // drifting down at ~1 m/s, swaying a little, a slow wind from the west
+      const y = wrap(sy - t * (0.8 + (i % 7) * 0.06), SNOW.h);
+      const x = wrap(sx + t * 0.6 + Math.sin(t * 0.7 + i) * 0.4 - at.x, SNOW.w);
+      const z = wrap(sz + Math.cos(t * 0.6 + i * 1.3) * 0.4 - at.z, SNOW.w);
+      p[i * 3] = at.x + x - SNOW.w / 2;
+      p[i * 3 + 1] = at.y + y - SNOW.h / 2;
+      p[i * 3 + 2] = at.z + z - SNOW.w / 2;
+    }
+    flakeGeo.attributes.position.needsUpdate = true;
+  };
+
   // marker over the seat under the pointer
   const marker = new THREE.Mesh(
     new THREE.ConeGeometry(0.07, 0.14, 4).rotateX(Math.PI),
@@ -887,6 +923,8 @@ export function createCafe(
       camera.far = far;
       camera.updateProjectionMatrix();
     }
+    // snowing outdoors (indoors the flakes would come through the ceiling)
+    fallSnow(now / 1000, camera.position, outside);
     // the dusk haze thins out in the country, so the hills and mountains show
     if (scene.fog instanceof THREE.Fog) {
       const open = room.town.country.contains(camera.position.x, camera.position.z) ? 1 : 0;

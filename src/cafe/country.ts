@@ -148,6 +148,19 @@ export function buildCountry(start: { x: number; z: number }, townWidth: number,
   }
   terrain.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
   terrain.computeVertexNormals();
+  // snow lies on anything flat enough to hold it; steep banks and the verge show through
+  {
+    const nrm = terrain.getAttribute("normal") as THREE.BufferAttribute;
+    const snow = new THREE.Color("#dfe2ec");
+    for (let i = 0; i < pos.count; i++) {
+      const flat = smooth(0.86, 0.97, nrm.getY(i));
+      tmp.setRGB(cols[i * 3], cols[i * 3 + 1], cols[i * 3 + 2]).lerp(snow, 0.25 + 0.65 * flat);
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    terrain.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+  }
   const ground = new THREE.Mesh(terrain, night("#ffffff", "#0e1612", { vertexColors: true }));
   ground.receiveShadow = true;
   group.add(ground);
@@ -303,19 +316,31 @@ export function buildCountry(start: { x: number; z: number }, townWidth: number,
     house(x, z, Math.atan2(-(x - p.x), -(z - p.z)), 0.8 + hr() * 0.4);
   }
 
-  // ── rice paddies: stepped flat pools of water and young rice, earth banks between ──
-  const paddyTop = canvasTexture(16, 16, (g) => {
-    g.fillStyle = "#2f4e4a";
-    g.fillRect(0, 0, 16, 16);
-    g.fillStyle = "#5e8a48";
-    for (let y = 1; y < 16; y += 3) for (let x = 0; x < 16; x += 2) g.fillRect(x, y, 1, 1);
-  });
-  const bank = night("#5a4a34", "#14100a");
-  const water = new THREE.MeshLambertMaterial({ map: paddyTop, emissive: "#1c3032", emissiveMap: paddyTop, emissiveIntensity: 0.9 });
-  const paddySpots: THREE.Matrix4[] = [];
+  // ── rice fields in winter: snow over the stubble, draped smoothly on the ground,
+  // corners rounded, a strip of bare earth bank between each. all one mesh.
+  const fieldTex = canvasTexture(64, 64, (g) => {
+    g.fillStyle = "#e4e6ee";
+    g.fillRect(0, 0, 64, 64);
+    // stubble rows poking through, softened
+    for (let y = 4; y < 64; y += 8) {
+      g.fillStyle = "rgba(120,110,90,0.35)";
+      g.fillRect(0, y, 64, 2);
+      g.fillStyle = "rgba(120,110,90,0.18)";
+      g.fillRect(0, y - 1, 64, 1);
+      g.fillRect(0, y + 2, 64, 1);
+    }
+  }, [1, 1]);
+  fieldTex.magFilter = THREE.LinearFilter;
+  fieldTex.minFilter = THREE.LinearMipmapLinearFilter;
+  fieldTex.generateMipmaps = true;
   const P = 12;
-  for (let x = start.x - 30; x > -210; x -= P + 0.6)
-    for (let z = -60; z < 150; z += P + 0.6) {
+  const SEG = 8;
+  const fv: number[] = [];
+  const fu: number[] = [];
+  const fi: number[] = [];
+  const cornerR = 1.4;
+  for (let x = start.x - 30; x > -210; x -= P + 1.2)
+    for (let z = -60; z < 150; z += P + 1.2) {
       const cx = x - P / 2;
       const cz = z + P / 2;
       const e = edge(cx, cz);
@@ -323,19 +348,52 @@ export function buildCountry(start: { x: number; z: number }, townWidth: number,
       if (Math.abs(cz - highway.z) < highway.half + 2) continue;
       if (Math.hypot(cx - C.x, cz - C.z) > 98 || !free(cx, cz, 0)) continue;
       const hs = [height(cx - P / 2, cz - P / 2), height(cx + P / 2, cz - P / 2), height(cx - P / 2, cz + P / 2), height(cx + P / 2, cz + P / 2)];
-      const lo = Math.min(...hs);
-      const hi = Math.max(...hs);
-      if (hi - lo > 1.6) continue;
-      // the pool sits level, at the middle height, with banks down to the low side
-      const top = (lo + hi) / 2 + 0.12;
-      const depth = top - lo + 0.4;
-      paddySpots.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, top - depth / 2, cz), new THREE.Quaternion(), new THREE.Vector3(P, depth, P)));
+      if (Math.max(...hs) - Math.min(...hs) > 2.4) continue;
+      const rot = (Math.floor(cx + cz) & 1) * (Math.PI / 2);
+      const base = fv.length / 3;
+      for (let j = 0; j <= SEG; j++)
+        for (let i = 0; i <= SEG; i++) {
+          let u = i / SEG - 0.5;
+          let v = j / SEG - 0.5;
+          // pull the corners in to round them off
+          const lim = 0.5 - cornerR / P;
+          const du = Math.abs(u) - lim;
+          const dv = Math.abs(v) - lim;
+          if (du > 0 && dv > 0) {
+            const l = Math.hypot(du, dv);
+            const k = cornerR / P / l;
+            if (k < 1) {
+              u = Math.sign(u) * (lim + du * k);
+              v = Math.sign(v) * (lim + dv * k);
+            }
+          }
+          const px = cx + u * P;
+          const pz = cz + v * P;
+          fv.push(px, height(px, pz) + 0.09, pz);
+          const uu = rot ? v + 0.5 : u + 0.5;
+          const vv = rot ? u + 0.5 : v + 0.5;
+          fu.push(uu * 2, vv * 2);
+        }
+      for (let j = 0; j < SEG; j++)
+        for (let i = 0; i < SEG; i++) {
+          const a0 = base + j * (SEG + 1) + i;
+          fi.push(a0, a0 + SEG + 1, a0 + 1, a0 + 1, a0 + SEG + 1, a0 + SEG + 2);
+        }
       taken.push({ x0: cx - P / 2, x1: cx + P / 2, z0: cz - P / 2, z1: cz + P / 2 });
     }
-  const paddies = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), [bank, bank, water, bank, bank, bank], paddySpots.length);
-  paddySpots.forEach((m, i) => paddies.setMatrixAt(i, m));
-  paddies.receiveShadow = true;
-  group.add(paddies);
+  const fieldGeo = new THREE.BufferGeometry();
+  fieldGeo.setAttribute("position", new THREE.Float32BufferAttribute(fv, 3));
+  fieldGeo.setAttribute("uv", new THREE.Float32BufferAttribute(fu, 2));
+  fieldGeo.setIndex(fi);
+  fieldGeo.computeVertexNormals();
+  const fields = new THREE.Mesh(
+    fieldGeo,
+    new THREE.MeshLambertMaterial({ map: fieldTex, emissive: "#2a2c3a", polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+  );
+  fields.receiveShadow = true;
+  // (vertex-colour-free but textured: keep it out of the plain merge)
+  fields.userData.keep = true;
+  group.add(fields);
 
   // ── woods: cedars and round broadleaf trees, thickest on the slopes ──
   const cedarGeo = new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0);
@@ -374,8 +432,8 @@ export function buildCountry(start: { x: number; z: number }, townWidth: number,
     group.add(m);
   };
   const leafTint = (base: string) => () => new THREE.Color(base).offsetHSL((tr() - 0.5) * 0.04, 0, (tr() - 0.5) * 0.12);
-  instanced(cedarGeo, night("#ffffff", "#0a140e"), cedars, leafTint("#24402a"));
-  instanced(roundGeo, night("#ffffff", "#0e160c"), rounds, leafTint("#3e5a30"));
+  instanced(cedarGeo, night("#ffffff", "#141a1e"), cedars, leafTint("#4a5e54"));
+  instanced(roundGeo, night("#ffffff", "#161a1c"), rounds, leafTint("#6a7468"));
   instanced(trunkGeo, night("#3a2a1e", "#0c0806"), trunks);
 
   // ── wooden poles along the road, wires sagging between ──
@@ -543,9 +601,20 @@ export function buildCountry(start: { x: number; z: number }, townWidth: number,
     m.rotation.y = mr() * 3;
     group.add(m);
   }
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(9, 24), new THREE.MeshBasicMaterial({ color: "#f4ecd2", fog: false }));
-  moon.position.set(-300, 150, 300);
-  moon.lookAt(C.x, 0, C.z);
+  // the sun just gone down in the west: a soft glow on the skyline
+  const glowTex = canvasTexture(64, 64, (g) => {
+    const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, "rgba(255,214,150,1)");
+    r.addColorStop(0.25, "rgba(255,160,100,0.55)");
+    r.addColorStop(1, "rgba(255,120,90,0)");
+    g.fillStyle = r;
+    g.fillRect(0, 0, 64, 64);
+  });
+  glowTex.magFilter = THREE.LinearFilter;
+  glowTex.minFilter = THREE.LinearFilter;
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, fog: false, depthWrite: false, transparent: true }));
+  moon.position.set(-520, 12, 60);
+  moon.scale.set(260, 130, 1);
   group.add(moon);
 
   // ── fewer draw calls: everything static and plain is baked into world space
@@ -555,7 +624,7 @@ export function buildCountry(start: { x: number; z: number }, townWidth: number,
   group.updateMatrixWorld(true);
   const plain: THREE.Mesh[] = [];
   group.traverse((o) => {
-    if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && !o.geometry.getAttribute("color") && o !== moon) plain.push(o);
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && !o.geometry.getAttribute("color") && !o.userData.keep) plain.push(o);
   });
   const statics = new THREE.Group();
   for (const m of plain) {

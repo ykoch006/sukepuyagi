@@ -1057,11 +1057,16 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // dusk sky, seen in the gaps between roofs
   const sky = pixelTexture(2, 64, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 64);
-    grad.addColorStop(0, "#1d2440");
-    grad.addColorStop(0.45, "#4a4c78");
-    grad.addColorStop(0.75, "#9a7088");
-    grad.addColorStop(0.92, "#e0a072");
-    grad.addColorStop(1, "#f0b880");
+    // the cylinder runs from 30 m below the horizon to 270 m above it, so the
+    // skyline sits 90% of the way down: the glow goes just above that
+    grad.addColorStop(0, "#1a2044");
+    grad.addColorStop(0.42, "#3a3c6e");
+    grad.addColorStop(0.58, "#6a5a8c");
+    grad.addColorStop(0.7, "#b47490");
+    grad.addColorStop(0.8, "#e88c7a");
+    grad.addColorStop(0.88, "#f6b07a");
+    grad.addColorStop(0.92, "#fac890");
+    grad.addColorStop(1, "#7a6074");
     g.fillStyle = grad;
     g.fillRect(0, 0, 2, 64);
   });
