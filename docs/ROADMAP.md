@@ -28,10 +28,10 @@
 - [x] clothing modules: coat, hoodie, sweater, haori, in a main colour with an accent colour for trims
 - [x] accessories: round or square glasses; beanie, cap or bucket hat; headphones, scarf, bag
 - [x] special tab: pieces bought with aura — blindfold, hunting hat (tricorne), ushanka, high collar (full uniform), suit and tie, cat ears. each takes one or more slots and replaces the everyday pieces there; suit and uniform are painted onto the body so nothing clips
-- [x] aura stand-in: 1 a minute while seated, kept in the browser until phase 4 moves it to the server
+- [x] aura: 1 a minute while seated. guests keep it in the browser; signed-in accounts on the server (regulars update, phase A)
 - [x] shuffle for a random wearable look
 - [x] your look is kept in the browser between visits
-- [ ] later: more styles and pieces as the cosmetics shop arrives (phase 4)
+- [ ] later: more styles and pieces
 
 ## phase 3 — other people
 - [x] realtime server: node + ws, one public room (cap 40), serves the built site too
@@ -40,22 +40,59 @@
 - [x] only seat choices and looks go over the wire; every browser routes the walks itself on the same grid
 - [x] reconnects with backoff and keeps your seat; works alone when the server is down
 - [x] guards: looks checked field by field, 2 kb messages, rate limit, 4 connections per address
-- public instances (more than one room, overflow into the next)
-- extra chairs at a table, ghost overflow
+- [x] walk freely with wasd; positions are shared (rate limited) so others see you walk
+- [ ] public instances (more than one room, overflow into the next)
+- [ ] extra chairs at a table, translucent overflow sitters (regulars update, phase D)
 - [x] chat: speech bubbles over heads, a collapsible panel of recent lines (enter opens it), last 20 room lines for newcomers
 - [x] table chat: only reaches people at your table; the server groups seats by `shared/tables.json`
 - [x] names: a random quiet two-word name, changeable in the look panel; arrivals and leavings in the log
 - [x] chat guards: 200 characters, control and invisible characters stripped, 4 lines at once then one every 2 s
-- availability status; block, mute and report
-- ghost mode
+- [ ] availability status; block, mute and report (regulars update, phase B)
+- [ ] ghost mode (regulars update, phase B)
 
-## phase 4 — accounts and aura
-- discord sign-in, persistent profiles
-- server-authoritative aura from heartbeat sessions, one earning session per account (replaces the local stand-in; prices and owned specials move server-side)
-- cosmetics shop and inventory
+## phase 4 — café life (done; built after phase 3 and never listed here)
+- [x] the laptop: flips up when you click it. music, pomodoro timer, look (wallpaper, lid, sticker, highlight) and games apps
+- [x] music: a shared queue of the café's own generated tapes and youtube videos (searched by the server, played in sync), a "just me" private queue, skip votes, two songs each
+- [x] records played lately, on a shelf you can replay from
+- [x] tavli at your table: play whoever's sat with you, or the house; the server checks every move
+- [x] order drinks at the counter, the coffee machine or the vending machine; you hold it and others see it
+- [x] the café front, an outdoor street, snow and dusk, a sky that follows uk time, world clocks
+- [x] titles for coming back (new face to part of the furniture), shown under names
+- [x] a pegboard of sticky notes, a notebook on every table to draw in together, pin drawings to the board
+- [x] yuumi the café cat: wanders on the same clock for everyone, click to pet
+- [x] the mural wall in the tatami room: shared painting with brushes, shapes, eyedropper, zoom, undo of your own, a stabiliser, private references; a private mural kept in your browser; you're seen painting
+
+## the regulars update (in progress)
+The full plan, risks and acceptance criteria are in [REGULARS.md](REGULARS.md).
+
+### phase A: identity and persistence (built; needs discord keys and a persistent disk to go live)
+- [x] sqlite database (`node:sqlite`, no new dependency): accounts, sessions, profiles, prefs, wallets, owned items, a purchase ledger
+- [x] discord sign-in (identify scope only), state bound to the browser, one-time login codes, hashed 60-day session tokens
+- [x] guests carry on as before; a new account takes the browser's look and name
+- [x] one carry-over of local aura, specials and visits per account, capped at 300 aura, 5 days and 300 minutes
+- [x] server-authoritative aura: 1 a minute while seated and the connection is alive, background tabs count, one connection (and one earner) per account
+- [x] purchases checked on the server; specials only shown if owned; titles worked out on the server; guests' specials and titles stay on their own screen
+- [x] sign out, sign out everywhere, delete account
+- [x] websocket origin check (`SITE_URL`), forwarded-for hops (`TRUST_PROXY_HOPS`)
+- [x] tests: 40 across the economy, store, sign-in and real multi-client servers
+- [ ] needs doing by hand: register the discord app, set the keys, give the server a persistent disk
+
+### phase B: privacy and moderation
+- [ ] availability (open to conversation, focusing, away) and activity
+- [ ] ghost mode, enforced by the server
+- [ ] block, mute, report; per-account limits; admin tools; retention
+- [ ] drop youtube's iframe_api script for postMessage; a content security policy
+
+### phase C: regulars
+- [ ] friends, familiar faces, profiles, the "regulars" laptop app
+
+### phase D: natural interactions
+- [ ] wave, nod, smile, raise cup; table invitations; extra chairs and overflow
+
+### phase E: validation
+- [ ] multi-client, privacy-leak, persistence, mobile and long-run checks for everything above; a low-power mode
+
+## later
 - private, invite-only instances; discord invites and rich presence
-
-## phase 5 — sound and voice
 - distant traffic, white and brown noise channels
-- user-supplied music (local file or stream url)
 - opt-in voice chat (webrtc), per-table

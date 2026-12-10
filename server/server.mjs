@@ -15,9 +15,28 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import * as Tavli from "../shared/tavli.ts";
+import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook } from "./clean.mjs";
+import { hashToken, openStore } from "./store.mjs";
+import { createAuth, originOf } from "./auth.mjs";
+import { AURA } from "./economy.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
+// accounts, wallets and what people own. on hosting without a persistent disk
+// this is wiped with every restart; see docs/REGULARS.md
+const DB_PATH = process.env.DB_PATH ?? fileURLToPath(new URL("../data/sukepuyagi.db", import.meta.url));
+// where the site is served from, comma-separated. sockets from other pages
+// are refused, and sign-in only sends people back to these. unset, any
+// origin is let in (as before) and a warning says so
+const SITES = (process.env.SITE_URL ?? "").split(",").map((s) => originOf(s.trim())).filter(Boolean);
+// this server as the outside world reaches it, for discord's redirect
+const PUBLIC_URL = process.env.PUBLIC_URL ?? "";
+// how many proxies in front of us add to x-forwarded-for (render: 1)
+const PROXY_HOPS = process.env.TRUST_PROXY_HOPS ?? "first";
+// a minute of sitting, for aura. only ever shortened by the tests
+const MINUTE = Number(process.env.AURA_MINUTE_MS) || 60000;
+// a connection counts as here while it's answered within this long
+const ALIVE = 65000;
 const ROOM_CAP = 40;
 const PER_IP = 4;
 const MAX_MESSAGE = 2048;
@@ -66,7 +85,30 @@ const TYPES = {
   ".json": "application/json",
 };
 
+const store = openStore(DB_PATH);
+const sameHost = (origin, req) => originOf(origin)?.replace(/^https?:\/\//, "") === req.headers.host;
+const devOrigin = (origin) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+// a server running on this machine lets local dev pages in as well
+const local = !PUBLIC_URL || devOrigin(originOf(PUBLIC_URL) ?? "");
+// may a page from this origin open a socket here?
+const allowedSite = (origin, req) => {
+  if (!SITES.length) return true;
+  return SITES.includes(origin) || sameHost(origin, req) || (local && devOrigin(origin));
+};
+// may sign-in send someone back to this origin? stricter: the one-time code
+// travels with them, so never anywhere that isn't ours, setting or not
+const signinSite = (origin) => SITES.includes(origin) || origin === originOf(PUBLIC_URL) || (local && devOrigin(origin));
+if (!SITES.length) console.warn("SITE_URL isn't set: pages from any origin can open a socket here");
+const auth = createAuth({
+  clientId: process.env.DISCORD_CLIENT_ID,
+  clientSecret: process.env.DISCORD_CLIENT_SECRET,
+  publicUrl: PUBLIC_URL,
+  sites: signinSite,
+  store,
+});
+
 const http = createServer(async (req, res) => {
+  if (auth.handle(req, res)) return;
   // static files from dist/, falling back to index.html
   let path;
   try {
@@ -95,6 +137,12 @@ const http = createServer(async (req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
 http.on("upgrade", (req, socket, head) => {
   if (!req.url?.startsWith("/ws")) return socket.destroy();
+  // browsers always say where a page came from; refuse pages from elsewhere
+  const origin = req.headers.origin;
+  if (origin && !allowedSite(origin, req)) {
+    socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 });
 
@@ -260,7 +308,6 @@ const seconds = (iso) => {
   const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso ?? "");
   return m ? (+(m[1] ?? 0)) * 3600 + (+(m[2] ?? 0)) * 60 + (+(m[3] ?? 0)) : 0;
 };
-const plain = (text, max) => String(text ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
 /** @returns {Promise<Video[]>} */
 async function findVideos(q) {
   const cached = searches.get(q);
@@ -293,36 +340,35 @@ const others = (id, msg) => {
 };
 const everyone = (msg) => others(-1, msg);
 
-// only known fields of the right shape get through; anything else is dropped
-const COLOR = /^#[0-9a-f]{6}$/i;
-const WORD = /^[a-z][a-z-]{0,23}$/;
-const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
-const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink", "title"];
-const FLAGS = ["headphones", "scarf"];
-function cleanLook(look) {
-  if (!look || typeof look !== "object") return null;
-  const out = {};
-  for (const k of COLORS) if (typeof look[k] === "string" && COLOR.test(look[k])) out[k] = look[k];
-  for (const k of WORDS) if (typeof look[k] === "string" && WORD.test(look[k])) out[k] = look[k];
-  for (const k of FLAGS) if (typeof look[k] === "boolean") out[k] = look[k];
-  if (Array.isArray(look.specials)) out.specials = look.specials.filter((s) => typeof s === "string" && WORD.test(s)).slice(0, 8);
-  // a look needs at least the three base colours
-  return out.skin && out.hair && out.coat ? out : null;
-}
+const cleanText = (text) => clean(text, SAY_MAX);
 
-// names: letters, digits and single spaces, lowercase, up to 20 characters
-function cleanName(name) {
-  if (typeof name !== "string") return null;
-  const n = name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/ +/g, " ").trim().slice(0, 20).trim();
-  return n || null;
-}
-// chat lines: no control or invisible formatting characters, whitespace
-// collapsed, capped in length
-function cleanText(text) {
-  if (typeof text !== "string") return null;
-  const t = text.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, SAY_MAX).trim();
-  return t || null;
-}
+// ── accounts ──
+// how someone looks to everyone else: specials only if they own them, the
+// title the server worked out, and for guests neither
+const show = (p) => publicLook(p.look, p.account ? { owned: p.owned, title: p.wallet?.title } : {});
+// what's kept of a look: not the drink in your hand or a title you claimed
+const keepable = (look) => {
+  const { drink: _d, title: _t, ...rest } = look;
+  return rest;
+};
+const walletMsg = (p) => ({ t: "wallet", balance: p.wallet.balance, owned: p.wallet.owned, title: p.wallet.title, minutes: p.wallet.minutes, days: p.wallet.days });
+const refreshWallet = (p) => {
+  p.wallet = store.wallet(p.account);
+  p.owned = new Set(p.wallet?.owned ?? []);
+};
+// your look may read differently to others now (bought something, a new title)
+const reshow = (id, p) => {
+  const next = show(p);
+  if (JSON.stringify(next) === JSON.stringify(p.shown)) return;
+  p.shown = next;
+  others(id, { t: "look", id, look: next });
+};
+const saveLookSoon = (p) => (p.lookDirty = !!p.account);
+const flushLook = (p) => {
+  if (!p.lookDirty || !p.account) return;
+  p.lookDirty = false;
+  store.saveLook(p.account, keepable(p.look));
+};
 
 const seatHolder = (seat) => {
   for (const [id, p] of people) if (p.seat === seat) return id;
@@ -330,7 +376,7 @@ const seatHolder = (seat) => {
 };
 
 wss.on("connection", (ws, req) => {
-  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0].trim();
+  const ip = clientIp(req, PROXY_HOPS);
   if (people.size >= ROOM_CAP) {
     send(ws, { t: "full" });
     return ws.close(1013, "full");
@@ -340,12 +386,16 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true, seenAt: Date.now(), account: null, tokenHash: null, owned: null, wallet: null, shown: null, lookDirty: false, earnMs: 0, hereMs: 0 };
   people.set(id, me);
 
-  ws.on("pong", () => (me.alive = true));
+  ws.on("pong", () => {
+    me.alive = true;
+    me.seenAt = Date.now();
+  });
   ws.on("message", (data, binary) => {
     const now = Date.now();
+    me.seenAt = now;
     if (binary) return;
     let msg;
     try {
@@ -409,19 +459,63 @@ wss.on("connection", (ws, req) => {
     if (!msg || typeof msg !== "object") return;
 
     if (msg.t === "hello" && !me.look) {
-      const look = cleanLook(msg.look);
+      let look = cleanLook(msg.look);
       if (!look) return ws.close(1008, "bad look");
+      let name = cleanName(msg.name) ?? "guest";
+      // signed in? a one-time code just back from discord, or a saved token
+      let account = null;
+      let token = null;
+      let signin = null;
+      if (typeof msg.code === "string") {
+        const r = auth.redeem(msg.code);
+        if (r && store.account(r.account)) {
+          account = r.account;
+          token = store.createSession(account, now);
+        } else signin = "expired";
+      } else if (typeof msg.token === "string") {
+        account = store.resolveSession(msg.token, now);
+        if (!account) signin = "forget";
+      }
+      const acct = account && store.account(account);
+      if (acct?.banned_until && acct.banned_until > now) {
+        send(ws, { t: "banned", until: acct.banned_until });
+        return ws.close(4004, "banned");
+      }
+      if (acct) {
+        // one connection per account: the older one makes way, so nobody is
+        // here twice or earns twice
+        for (const [pid, p] of people)
+          if (pid !== id && p.account === account) {
+            send(p.ws, { t: "elsewhere" });
+            p.ws.close(4001, "elsewhere");
+          }
+        const prof = store.profile(account);
+        // signing in on this browser: an account that already has a look and
+        // name keeps them. a new one takes what this browser had. coming back
+        // with a token, this browser's look is the newest
+        if (token && prof.look) look = cleanLook(prof.look) ?? look;
+        else store.saveLook(account, keepable(look));
+        if (token && prof.name) name = prof.name;
+        else store.saveName(account, name);
+        me.account = account;
+        me.tokenHash = token ? hashToken(token) : hashToken(msg.token);
+        refreshWallet(me);
+      }
       me.look = look;
-      me.name = cleanName(msg.name) ?? "guest";
+      me.name = name;
+      me.shown = show(me);
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
+      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
       const since = Date.now() - HISTORY_AGE;
-      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
+      const you = acct
+        ? { look: token ? look : null, name, claimable: !acct.migrated_at, ...walletMsg(me), t: undefined }
+        : null;
+      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState(), auth: { discord: auth.enabled }, you, token, signin });
       send(ws, notesState());
       send(ws, { t: "pages", pages: Object.fromEntries(pages) });
       send(ws, { t: "played", played });
       send(ws, { t: "mural", strokes: mural });
-      others(id, { t: "join", id, look, name: me.name, seat: null });
+      others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
       return;
     }
     if (!me.look) return;
@@ -430,11 +524,13 @@ wss.on("connection", (ws, req) => {
       const look = cleanLook(msg.look);
       if (!look) return;
       me.look = look;
-      others(id, { t: "look", id, look });
+      saveLookSoon(me);
+      reshow(id, me);
     } else if (msg.t === "name") {
       const name = cleanName(msg.name);
       if (!name || name === me.name) return;
       me.name = name;
+      if (me.account) store.saveName(me.account, name);
       everyone({ t: "name", id, name });
     } else if (msg.t === "say") {
       me.said = Math.min(SAY_BURST, me.said + ((now - me.saidAt) / 1000) * SAY_REFILL);
@@ -500,6 +596,37 @@ wss.on("connection", (ws, req) => {
         queue.splice(i, 1);
         everyone(musicState());
       }
+    } else if (msg.t === "claim") {
+      // the one carry-over of this browser's local aura, specials and visits
+      if (!me.account) return;
+      const local = msg.local && typeof msg.local === "object" ? msg.local : {};
+      const r = store.claim(me.account, { balance: Number(local.balance), owned: local.owned, days: Number(local.days), minutes: Number(local.minutes) }, now);
+      refreshWallet(me);
+      send(ws, { t: "claimed", ok: r.ok, plan: r.ok ? r.plan : null });
+      send(ws, walletMsg(me));
+      reshow(id, me);
+    } else if (msg.t === "buy") {
+      if (!me.account) return send(ws, { t: "nope", about: "buy", why: "guest" });
+      const r = store.buy(me.account, msg.item, now);
+      refreshWallet(me);
+      if (!r.ok) send(ws, { t: "nope", about: "buy", item: String(msg.item ?? "").slice(0, 24), why: r.why });
+      send(ws, walletMsg(me));
+      reshow(id, me);
+    } else if (msg.t === "signout") {
+      // this device, or every device; either way this connection is a guest's from now on
+      if (!me.account) return;
+      flushLook(me);
+      if (msg.everywhere === true) store.endAllSessions(me.account);
+      else store.endSessionHash(me.tokenHash);
+      send(ws, { t: "signedout" });
+      ws.close(4002, "signed out");
+    } else if (msg.t === "deleteaccount") {
+      if (!me.account || msg.sure !== true) return;
+      store.deleteAccount(me.account);
+      me.account = null;
+      me.lookDirty = false;
+      send(ws, { t: "deleted" });
+      ws.close(4003, "deleted");
     } else if (msg.t === "tavli") {
       if (me.seat === null) return;
       const table = TABLES[me.seat];
@@ -581,6 +708,7 @@ wss.on("connection", (ws, req) => {
   });
   ws.on("close", () => {
     const was = people.get(id);
+    if (was) flushLook(was);
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
     leaveBoard(id);
@@ -608,4 +736,61 @@ setInterval(() => {
   }
 }, 30000);
 
-http.listen(PORT, () => console.log(`café server on http://localhost:${PORT} (ws at /ws)`));
+// ── aura: a minute of sitting is one aura, for signed-in people, counted here ──
+// whole minutes go to the database together, a few times a minute at most.
+// the part of a minute not yet whole stays in memory (a restart loses less
+// than a minute). a connection that's stopped answering stops counting.
+const TICK = Math.min(20000, Math.max(50, MINUTE / 3));
+let tickAt = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dt = Math.min(now - tickAt, TICK * 2);
+  tickAt = now;
+  const due = [];
+  for (const [id, p] of people) {
+    if (!p.account || !p.look || now - p.seenAt > ALIVE) continue;
+    p.hereMs += dt;
+    if (p.seat !== null) p.earnMs += dt * AURA.rate;
+    const aura = Math.floor(p.earnMs / MINUTE);
+    const minutes = Math.floor(p.hereMs / MINUTE);
+    if (!aura && !minutes) continue;
+    p.earnMs -= aura * MINUTE;
+    p.hereMs -= minutes * MINUTE;
+    due.push({ id, p, entry: { id: p.account, aura, minutes } });
+  }
+  if (!due.length) return;
+  try {
+    store.credit(due.map((d) => d.entry), now);
+  } catch (err) {
+    console.error("aura:", err.message);
+    return;
+  }
+  for (const { id, p } of due) {
+    refreshWallet(p);
+    if (!p.wallet) continue;
+    send(p.ws, walletMsg(p));
+    reshow(id, p);
+  }
+}, TICK);
+
+// looks are written a little after they change, not on every click
+setInterval(() => {
+  for (const p of people.values()) flushLook(p);
+}, 15000);
+
+// expired sessions, old ledger lines, stale sign-in states
+setInterval(() => {
+  store.sweep();
+  auth.sweep();
+}, 60 * 60 * 1000).unref();
+
+http.listen(PORT, () => console.log(`café server on http://localhost:${http.address().port} (ws at /ws)`));
+
+// let in-flight looks reach the disk on the way down
+const shutdown = () => {
+  for (const p of people.values()) flushLook(p);
+  store.close();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

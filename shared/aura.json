@@ -1,0 +1,20 @@
+{
+  "rate": 1,
+  "prices": {
+    "cat-ears": 60,
+    "blindfold": 120,
+    "ushanka": 140,
+    "high-collar": 150,
+    "hunting-hat": 180,
+    "suit": 240
+  },
+  "ladder": [
+    { "id": "furniture", "label": "part of the furniture", "days": 50, "minutes": 4000 },
+    { "id": "favourite", "label": "barista's favourite", "days": 25, "minutes": 1500 },
+    { "id": "local", "label": "local", "days": 12, "minutes": 600 },
+    { "id": "regular", "label": "regular", "days": 5, "minutes": 180 },
+    { "id": "visitor", "label": "visitor", "days": 2, "minutes": 45 },
+    { "id": "new-face", "label": "new face", "days": 0, "minutes": 0 }
+  ],
+  "carry": { "aura": 300, "days": 5, "minutes": 300 }
+}

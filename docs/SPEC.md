@@ -20,38 +20,53 @@ A permanently night-time virtual Japanese café. People come here to work on the
 - Walking, climbing onto a seat, sitting and working animations.
 
 ### Seating
-- No WASD movement. You pick a seat and your character walks to it, routing around furniture.
-- You can ask for an extra chair at an occupied table.
-- When no physical chairs are left, overflow users appear as translucent ghosts.
+- Pick a seat and your character walks to it, routing around furniture, or walk about with WASD.
+- Tables can say you're welcome to join, and you can ask politely to join an occupied one. The people there accept or decline. Invitations can be turned off.
+- You can ask for an extra chair where the room has space.
+- When no physical chairs are left, overflow users sit as translucent figures. These are not ghost mode.
 
 ### Ghost mode
 - A private focus mode: you don't see other people and they don't see you.
-- Ambient sound and Aura earning keep working.
+- The server enforces it. A ghost never appears in anything another client receives: presence, counts, positions, seats, bubbles, chat or friend presence. Your public seat is given up, you can sit anywhere in your own view, and your seat is checked again when you come back.
+- Ambient sound, your own music, the laptop, the look panel and Aura earning keep working. Multiplayer chat and social notifications pause.
 
 ### Communication
 - Real-time text shown mostly as speech bubbles above characters.
 - An optional collapsible history, so messages aren't missed while you're working in another app.
 - Conversations per table, plus optional private messages.
 - Opt-in voice chat.
-- An availability status: focusing, or open to talk.
-- Blocking, muting and reporting.
+- Availability: open to conversation, focusing or away, plus an optional activity (studying, coding, reading, making music…). You set it yourself. It never changes from keyboard activity or tab focus, because people work in other apps. People who are focusing get no intrusive requests.
+- Small non-verbal gestures without starting a conversation: wave, nod, smile, raise your cup. They're short, quiet and rate limited.
+- Blocking, muting and reporting. A block stops direct interaction on the server, not just on your screen.
 
 ### Audio
 Each of these has its own toggle and volume:
-rain, café ambience, distant traffic, white noise, brown noise, user-supplied music and voice chat.
+rain, café ambience, music (built); distant traffic, white noise, brown noise and voice chat (later).
+
+### The laptop
+- Sit down and click your laptop: its screen flips up with a small desktop. Apps: music (the shared queue or "just me"), a pomodoro timer, the laptop's own look, games (tavli), and later "regulars" (friends, familiar faces, requests and privacy settings).
 
 ### Aura
-- Earned passively from time spent in the café, including background sessions.
-- Spent on cosmetics.
-- Persistent inventory and character customisation.
-- Balances are server-authoritative, and duplicate sessions can't earn twice.
+- 1 a minute while seated, including in background tabs and in ghost mode.
+- Spent on special pieces. No streaks, leaderboards, loot boxes or daily bonuses.
+- Guests keep a local balance in the browser. Signed-in accounts keep a server-authoritative balance and inventory: one earning session per account, purchases checked on the server, and specials only shown to others if owned.
+- Local progress carries over once to a new account, capped (see REGULARS.md).
+
+### Accounts and privacy
+- Guests need nothing. Discord sign-in keeps your look, name, aura and what you own.
+- Public profile fields (bio, activity, interests, languages, time here) start empty or hidden, and you choose what to share. Private data (your discord id, sessions, wallet, visit history) is never sent to anyone else.
+- Regulars: people you've often shared a table with are remembered for you alone, and you can turn that off or clear it. Friends are opt-in, and there are no public friend counts or rankings.
+- Sign out, sign out everywhere, delete your account.
 
 ### Multiplayer
-- Public café instances, and private invitation-only instances.
+- One public room now (cap 40). Later: more public instances, and private invitation-only ones.
 - Accounts, appearances and inventories persist across instances.
+- Shared things: the music queue, tavli at each table, a notebook on every table, the pegboard, the record shelf and the mural wall.
 - Discord sign-in and invitations, plus Discord presence where the platform allows it.
 
 ## Non-functional requirements
 - Smooth when focused: draws on every display refresh (60 fps or more). Static scenery is merged into one mesh per material, and the shadow map only redraws while someone is moving. Light enough to leave running: 8 fps when the window loses focus. The browser pauses rendering in hidden tabs. Sound and the seated timer keep going.
 - Time-based logic catches up in sub-steps after long frames, so throttled tabs don't slow walking down.
 - No asset downloads for the core scene. The page works offline after the first load.
+- An optional low-power mode with a frame-rate cap.
+- No needless polling, database writes or traffic. Aura is written once a minute per seated person, and looks a few seconds after they change.

@@ -1,19 +1,16 @@
-// titles for coming back: counted in this browser (days you've come in, and
-// minutes you've spent here), shown under your name to everyone else.
+// titles for coming back. for guests, counted in this browser (days you've
+// come in, and minutes you've spent here) and shown only to you; signed in,
+// the server counts them and everyone else sees the title it works out.
+
+import AURA from "../shared/aura.json";
 
 const STORE = "sukepuyagi.visits";
 
 type Visits = { days: number; last: string; minutes: number };
 
-// from the top: the first one you qualify for is yours
-const LADDER: { id: string; label: string; days: number; minutes: number }[] = [
-  { id: "furniture", label: "part of the furniture", days: 50, minutes: 4000 },
-  { id: "favourite", label: "barista's favourite", days: 25, minutes: 1500 },
-  { id: "local", label: "local", days: 12, minutes: 600 },
-  { id: "regular", label: "regular", days: 5, minutes: 180 },
-  { id: "visitor", label: "visitor", days: 2, minutes: 45 },
-  { id: "new-face", label: "new face", days: 0, minutes: 0 },
-];
+// from the top: the first one you qualify for is yours. the same ladder the
+// server uses for signed-in people
+const LADDER: { id: string; label: string; days: number; minutes: number }[] = AURA.ladder;
 
 export const titleLabel = (id: string | undefined) => LADDER.find((t) => t.id === id)?.label ?? null;
 

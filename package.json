@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "server": "node server/server.mjs",
-    "build:solo": "tsc --noEmit && vite build --mode solo"
+    "build:solo": "tsc --noEmit && vite build --mode solo",
+    "test": "node --test --test-timeout=30000 test/*.test.mjs"
   },
   "dependencies": {
     "three": "0.187.0",

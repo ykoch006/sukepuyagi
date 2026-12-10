@@ -18,6 +18,8 @@ import { titleLabel, trackVisits } from "./regular";
 import { createCorner } from "./corner";
 import { createMural } from "./mural/editor";
 import { loadName, saveName } from "./names";
+import { carried, createAccountPane, loadToken, localProgress, markCarried, saveToken, takeSignIn } from "./account";
+import { DEFAULT_LOOK, SPECIALS } from "./cafe/character";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
 
@@ -57,6 +59,8 @@ const kit = loadKit();
 let drink: DrinkId | null = null;
 // how often you've been: your title, earned in this browser
 const visits = trackVisits((_id, label) => {
+  // signed in, the server keeps your title and says when it changes
+  if (aura.server) return;
   chat.note(`you're a ${label} here now.`);
   cafe?.setLook(withKit(lookNow));
   net.look(withKit(lookNow));
@@ -146,6 +150,25 @@ const showCount = () => {
   home.textContent = n === null ? "sukepuyagi" : n === 0 ? "sukepuyagi · just you" : `sukepuyagi · ${n + 1} here`;
 };
 const url = serverUrl();
+
+// ── signing in ──
+// back from discord with a one-time code, or a token kept from before
+const signin = takeSignIn();
+let signinCode = signin.code;
+// the first answer after coming back from discord is a fresh sign-in
+let signingIn = !!signinCode;
+let titleNow = "";
+const accountPane = createAccountPane({
+  url,
+  signOut: (everywhere) => net.signOut(everywhere),
+  remove: () => net.deleteAccount(),
+});
+if (signin.error) accountPane.set({ note: signin.error === "denied" ? "you didn't sign in. nothing changed." : signin.error === "off" ? "signing in isn't set up on this café's server yet." : "discord didn't answer. try again in a bit." });
+const elsewhereBtn = $<HTMLButtonElement>(".elsewhere");
+elsewhereBtn.addEventListener("click", () => {
+  elsewhereBtn.hidden = true;
+  net.resume();
+});
 
 // ── opening the café ──
 // free hosting puts the server to sleep when nobody's around. if it hasn't
@@ -246,6 +269,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     prompt.textContent = "someone just took that seat";
   },
   offline: () => {
+    accountPane.set({ online: false });
     board.clearTable();
     setMusic({ now: null, queue: [], skew: 0 }, false);
     cafe?.clearPeers();
@@ -258,6 +282,75 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   full: () => {
     openShutter();
     chat.note("the café is full right now. trying again in a bit…");
+  },
+  account: (you, can, why) => {
+    accountPane.set({ you, can, online: true, ...(why === "expired" ? { note: "that sign-in didn't go through. try again." } : why === "forget" ? { note: "you were signed out." } : {}) });
+    const fresh = signingIn;
+    signingIn = false;
+    if (!you) {
+      aura.ask = null;
+      aura.setServer(null);
+      return;
+    }
+    aura.ask = (id) => net.buy(id);
+    aura.setServer(you);
+    titleNow = you.title;
+    if (fresh && you.look) {
+      // an account that already had a look and name: this browser takes them on
+      lookNow = { ...DEFAULT_LOOK, ...(you.look as Partial<Appearance>) };
+      editor.setLook(lookNow);
+      cafe?.setLook(withKit(lookNow));
+      net.look(withKit(lookNow));
+    }
+    if (fresh) chat.note("signed in. your look and aura are kept on the café's server now.");
+    if (you.name && you.name !== nameNow) {
+      nameNow = you.name;
+      saveName(nameNow);
+    }
+    // a new account: offer this browser's progress, once (the server caps it)
+    if (you.claimable) {
+      net.claim(carried() ? { balance: 0, owned: [], days: 0, minutes: 0 } : localProgress());
+      markCarried();
+    } else editor.owned();
+  },
+  wallet: (w) => {
+    aura.setServer(w);
+    if (titleNow && w.title !== titleNow) {
+      const label = titleLabel(w.title);
+      if (label) chat.note(`you're a ${label} here now.`);
+    }
+    titleNow = w.title;
+  },
+  claimed: (ok, plan) => {
+    if (ok && plan && (plan.aura || plan.owned.length)) {
+      const things = plan.owned.map((id) => SPECIALS[id]?.name ?? id);
+      chat.note(`brought over ${[plan.aura ? `${plan.aura} aura` : "", things.join(", ")].filter(Boolean).join(" and ")} from this browser.`);
+    }
+    editor.owned();
+  },
+  nope: (about, item, why) => {
+    if (about !== "buy") return;
+    aura.refused(item);
+    chat.note(why === "short" ? "not enough aura for that yet" : why === "owned" ? "that's already yours" : "the café couldn't sell you that just now");
+  },
+  signedOut: (why) => {
+    aura.ask = null;
+    aura.setServer(null);
+    editor.owned();
+    const note = why === "deleted" ? "your account is gone. this browser keeps its own look, and you're a guest again." : "signed out. you're a guest in this browser again.";
+    accountPane.set({ you: null, note });
+    chat.note(note);
+  },
+  elsewhere: () => {
+    chat.note("you're in the café in another tab, so this one has stepped out.");
+    elsewhereBtn.hidden = false;
+  },
+  banned: () => chat.note("this account can't come into the café right now."),
+}, {
+  get: () => (signinCode ? { code: signinCode } : ((t) => (t ? { token: t } : {}))(loadToken())),
+  set: (token) => {
+    signinCode = null;
+    saveToken(token);
   },
 });
 
@@ -665,6 +758,7 @@ const editor = createEditor(
     net.look(withKit(look));
   },
   () => setEditing(false),
+  accountPane.pane,
 );
 const setEditing = (on: boolean) => {
   editor.open(on);
