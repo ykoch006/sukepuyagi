@@ -8,6 +8,7 @@ import { skyTexture } from "./sky";
 
 // how high the barista stands behind the counter
 export const BARISTA_STEP = 0.45;
+export type Surface = { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture };
 export type Machine = { kind: "coffee" | "vending"; x: number; z: number };
 export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
 export const DOOR = { x0: -0.7, x1: 0.7 };
@@ -55,6 +56,12 @@ export type Room = {
   barista: THREE.Vector3;
   // machines you can get a drink from, and where you stand to use them
   machines: Machine[];
+  // painted at run time (see boards.ts): each table's notebook by table name,
+  // the pegboard of notes and the record shelf, and where to stand to use them
+  notebooks: Map<string, Surface>;
+  pegboard: Surface;
+  shelf: Surface;
+  notesSpot: { x: number; z: number };
   update: (time: number, eye: THREE.Vector3) => void;
   // send a car down the lane now (for testing)
   sendCar: () => void;
@@ -119,6 +126,33 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const seats: Seat[] = [];
   const obstacles: Rect[] = [];
   const machines: Machine[] = [];
+  // surfaces painted at run time: the notebook on each table, the pegboard, the record shelf
+  const notebooks = new Map<string, Surface>();
+  const surface = (w: number, h: number): Surface => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    return { canvas, texture };
+  };
+  const notebookAt = (name: string, x: number, z: number, yaw: number) => {
+    const nb = new THREE.Group();
+    nb.position.set(x, TABLE_H, z);
+    nb.rotation.y = yaw;
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.012, 0.21), lambert("#2e3a4e"));
+    cover.position.y = 0.006;
+    const s = surface(256, 192);
+    const page = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.1875).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: s.texture, emissive: "#ffffff", emissiveMap: s.texture, emissiveIntensity: 0.15 }));
+    page.position.y = 0.0125;
+    const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.13, 6).rotateZ(Math.PI / 2), lambert("#c8402a"));
+    pen.position.set(0.02, 0.016, 0.12);
+    nb.add(cover, page, pen);
+    nb.traverse((o) => (o.castShadow = true));
+    group.add(nb);
+    notebooks.set(name, s);
+  };
   // clock hands move, so they live outside the merged room
   const clockGroup = new THREE.Group();
   const animated: ((time: number) => void)[] = [];
@@ -410,7 +444,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     board.rotation.y = 0.35;
     for (const k of [-1, 1]) {
       const leaf = new THREE.Group();
-      leaf.rotation.x = k * 0.2;
+      // the tops lean in and meet, the feet splay out
+      leaf.rotation.x = -k * 0.1;
       const frame = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.82, 0.03), lambert("#6a4a30"));
       frame.position.set(0, 0.42, 0);
       const face = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.7), new THREE.MeshBasicMaterial({ map: chalk }));
@@ -496,6 +531,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     add(tableGeo(w, d, TABLE_H), woodLight, x, 0, z);
     obstacles.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2 });
     tables.push({ x, z });
+    // the table's notebook: in the middle of a long table, off to one side of a small one
+    if (perSide > 1) notebookAt(name, x, z, 0.08);
+    else notebookAt(name, x + w / 2 - 0.12, z, Math.PI / 2 - 0.1);
     const off = d / 2 + 0.3;
     for (let i = 0; i < perSide; i++) {
       const cx = perSide === 1 ? x : x - w / 4 + (i * w) / 2;
@@ -515,6 +553,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   add(tableGeo(0.7, 0.7, TABLE_H), woodLight, 6.2, 0, -0.45);
   obstacles.push({ x0: 5.85, z0: -0.8, x1: 6.55, z1: -0.1 });
   tables.push({ x: 6.2, z: -0.45 });
+  notebookAt("quiet table", 6.2, -0.45 + 0.23, 0.1);
   chair(5.55, -0.45, Math.PI / 2);
   addSeat("quiet table", 5.57, -0.45, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
   chair(6.85, -0.45, -Math.PI / 2);
@@ -600,6 +639,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   tables.push({ x: -4.9, z: -3.9 });
   chair(-4.9, -4.55, 0);
   addSeat("reading corner", -4.9, -4.53, 0, 0.49, TABLE_H + 0.03, 0.42);
+  notebookAt("reading corner", -4.9 + 0.23, -3.9, Math.PI / 2 + 0.1);
   chair(-4.9, -3.25, Math.PI);
   addSeat("reading corner", -4.9, -3.27, Math.PI, 0.49, TABLE_H + 0.03, 0.42);
 
@@ -669,7 +709,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     frame.rotation.y = yaw;
     frame.translateZ(-0.005);
   };
-  mural(mountains, 2.4, 0.9, -4.95, 2.3, ALCOVE.z0 + 0.02, 0);
+  // (the pegboard has the alcove's back wall; the mountains hang where it used to be)
+  mural(mountains, 1.7, 0.64, ROOM.x1 - 0.02, 1.95, -2.94, -Math.PI / 2);
   mural(waves, 1.7, 1.13, BAY.x1 - 0.02, 1.75, -0.47, -Math.PI / 2);
 
   // ── counter along the back, stools in front ──
@@ -816,6 +857,28 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     face.rotation.y = -Math.PI / 2;
     obstacles.push({ x0: X0, x1: X1, z0: Z0, z1: Z1 });
     machines.push({ kind: "vending", x: X0 - 0.55, z: (Z0 + Z1) / 2 });
+  }
+
+  // ── the notes corner on the right wall, past the bay: a pegboard of sticky
+  // notes people put up, and a floating shelf above with records of what's
+  // played lately ──
+  const pegboard = surface(440, 200);
+  const shelf = surface(480, 64);
+  {
+    // on the back wall of the reading alcove, facing everyone as they come in
+    const Z = ALCOVE.z0 + 0.02;
+    const X0 = -6.15;
+    const X1 = -3.75;
+    const xc = (X0 + X1) / 2;
+    const BH = ((X1 - X0) * 200) / 440;
+    const BY = 1.85;
+    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.04, BY - BH / 2 - 0.05, BY + BH / 2 + 0.05, lambert("#6a4a30"));
+    add(new THREE.PlaneGeometry(X1 - X0, BH), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.2 }), xc, BY, Z + 0.045, false);
+    // the shelf above it, records standing face out
+    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, 2.62, 2.66, lambert("#5a4230"));
+    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, 2.52, 2.62, iron, false);
+    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, 2.82, Z + 0.12, false);
+    recs.rotation.x = -0.12;
   }
 
   // ── world clocks along the right wall over the vending machine: london in
@@ -977,7 +1040,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     }
     obstacles.push({ x0: x - 0.25 * s, z0: z - 0.25 * s, x1: x + 0.25 * s, z1: z + 0.25 * s });
   };
-  plant(ROOM.x1 - 0.4, -2.7, 1.2);
+  // (in the back corner, clear of the pegboard)
+  plant(ROOM.x1 - 0.4, -4.15, 1.1);
   plant(ROOM.x1 - 0.45, 1.6, 1.0);
   plant(-2.2, -4.05, 0.9);
   add(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8, 1, true), lambert("#4b4f55", { side: THREE.DoubleSide }), DOOR.x1 + 0.45, 0.25, ROOM.z1 - 0.9);
@@ -1066,7 +1130,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     light(x + fx * 0.25, 2.1, z + fz * 0.25, 2.2, 4, "#ffcf96");
   };
   sconce(ROOM.x1 - 0.01, 2.6, -Math.PI / 2);
-  sconce(ROOM.x1 - 0.01, -3.4, -Math.PI / 2);
+  sconce(ROOM.x1 - 0.01, -1.86, -Math.PI / 2);
   sconce(ALCOVE.x1 - 0.01, -5.1, -Math.PI / 2);
 
   // a floor lamp with a fabric drum shade in the reading corner
@@ -2075,6 +2139,10 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     entrance: new THREE.Vector2(0, ROOM.z1 + 1.2),
     barista: new THREE.Vector3(-1.4, BARISTA_STEP, -4.05),
     machines,
+    notebooks,
+    pegboard,
+    shelf,
+    notesSpot: { x: -4.0, z: -2.7 },
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

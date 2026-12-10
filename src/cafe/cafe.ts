@@ -753,6 +753,18 @@ export function createCafe(
     get away() {
       return you.z > ROOM.z1 + 3 || you.x > ROOM.x1 + 6 || you.x < ROOM.x0 - 1;
     },
+    // by the pegboard and the record shelf
+    get nearBoard() {
+      const n = room.notesSpot;
+      // near the alcove, or sat in the reading corner right under it
+      return (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 2) || you.seat?.label === "reading corner";
+    },
+    // the table you're sat at, if it has a notebook
+    get table() {
+      const l = you.state === "seated" ? you.seat?.label : null;
+      return l && room.notebooks.has(l) ? l : null;
+    },
+    surfaces: () => ({ notebooks: room.notebooks, pegboard: room.pegboard, shelf: room.shelf }),
     get nearCounter() {
       return nearCounter();
     },
@@ -805,6 +817,7 @@ export function createCafe(
       for (const id of [...peers.keys()]) removePeer(id, false);
     },
     peerIds: () => [...peers.keys()],
+    lookOf: (id: number) => peers.get(id)?.look ?? null,
     // keys move you only while nothing else wants them (laptop, wardrobe)
     setMovable: (on: boolean) => {
       movable = on;

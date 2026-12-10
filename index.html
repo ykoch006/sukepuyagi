@@ -16,6 +16,9 @@
         <button type="button" data-action="laptop" aria-expanded="false" hidden>laptop</button>
         <button type="button" data-action="home" hidden>back to café</button>
         <button type="button" data-action="order" aria-expanded="false" hidden>order</button>
+        <button type="button" data-action="notes" aria-expanded="false" hidden>notes</button>
+        <button type="button" data-action="records" aria-expanded="false" hidden>records</button>
+        <button type="button" data-action="notebook" aria-expanded="false" hidden>notebook</button>
         <button type="button" data-action="chat" aria-expanded="false">chat</button>
         <button type="button" data-action="names" aria-pressed="true">names</button>
         <button type="button" data-action="you" aria-expanded="false">you</button>
@@ -132,6 +135,29 @@
         <ul class="menuList"></ul>
         <p class="menuNote"></p>
         <button type="button" class="menuFinish" hidden>finish your drink</button>
+      </div>
+
+      <div class="menu sheet notes" data-open="false" aria-label="the pegboard">
+        <div class="menuHead"><span>the pegboard</span><button type="button" data-close>close</button></div>
+        <form class="noteForm">
+          <textarea maxlength="90" rows="2" placeholder="leave a note for everyone…"></textarea>
+          <div class="noteColors" aria-label="note colour"></div>
+          <label class="notePin" hidden><input type="checkbox" /> pin my table's notebook drawing</label>
+          <button type="submit">put it up</button>
+        </form>
+        <p class="menuNote"></p>
+        <ul class="noteList"></ul>
+      </div>
+      <div class="menu sheet records" data-open="false" aria-label="records played lately">
+        <div class="menuHead"><span>played lately</span><button type="button" data-close>close</button></div>
+        <ul class="recList"></ul>
+      </div>
+      <div class="menu sheet notebook" data-open="false" aria-label="the table's notebook">
+        <div class="menuHead"><span>notebook</span><button type="button" data-close>close</button></div>
+        <canvas class="nbCanvas" width="512" height="384"></canvas>
+        <div class="nbTools"></div>
+        <div class="nbFoot"><button type="button" data-nb="pin">pin to the pegboard</button><button type="button" data-nb="wipe">new page</button></div>
+        <p class="menuNote">everyone at this table draws on the same page.</p>
       </div>
 
       <p class="hint">click a free seat to sit, or walk with wasd. drag to look around, scroll to zoom.</p>

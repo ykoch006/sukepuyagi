@@ -105,6 +105,43 @@ let nextId = 1;
 /** @type {{id: number, name: string, text: string, at: number}[]} */
 const history = [];
 
+// ── the pegboard: sticky notes anyone can put up (the oldest come down) ──
+const NOTE_MAX = 30;
+const NOTE_COLORS = ["#f4e27a", "#f4a8b8", "#a8d8f0", "#b8e0a0", "#f4c890"];
+/** @type {{id: number, by: string, byId: number, text: string, color: number, ink: Stroke[] | null, at: number}[]} */
+const notes = [];
+let nextNote = 1;
+const notesState = () => ({ t: "notes", notes: notes.map(({ byId, ...n }) => ({ ...n, mine: byId })) });
+
+// ── notebooks: one page per table, drawn on in strokes ──
+/** @typedef {{c: number, w: number, p: number[]}} Stroke */
+const PAGE_W = 256;
+const PAGE_H = 192;
+const PAGE_STROKES = 600;
+const INK_BURST = 40;
+const INK_REFILL = 10;
+/** @type {Map<string, Stroke[]>} */
+const pages = new Map();
+const cleanStroke = (st) => {
+  if (!st || typeof st !== "object" || !Array.isArray(st.p) || st.p.length < 2 || st.p.length > 320 || st.p.length % 2) return null;
+  const c = Number.isInteger(st.c) && st.c >= 0 && st.c <= 5 ? st.c : null;
+  const w = [1, 2, 4, 10].includes(st.w) ? st.w : null;
+  if (c === null || w === null) return null;
+  const p = [];
+  for (let i = 0; i < st.p.length; i += 2) {
+    const x = st.p[i];
+    const y = st.p[i + 1];
+    if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+    p.push(Math.max(0, Math.min(PAGE_W, x)), Math.max(0, Math.min(PAGE_H, y)));
+  }
+  return { c, w, p };
+};
+
+// ── songs played lately, for the shelf ──
+const PLAYED_MAX = 16;
+/** @type {{kind: string, id: string, title: string, channel: string, by: string, at: number}[]} */
+const played = [];
+
 // ── tavli: one board per table ──
 /** @type {Map<string, {players: (number | null)[], game: import("../shared/tavli.ts").Game | null, note: string}>} */
 const boards = new Map();
@@ -174,6 +211,11 @@ function playNext() {
   skipVotes.clear();
   const song = queue.shift() ?? null;
   playing = song && { ...song, at: Date.now() + SONG_GAP };
+  if (song) {
+    played.unshift({ kind: song.kind, id: song.id, title: song.title, channel: song.channel, len: song.len, by: song.by, at: Date.now() });
+    played.length = Math.min(played.length, PLAYED_MAX);
+    everyone({ t: "played", played });
+  }
   if (playing) songTimer = setTimeout(playNext, SONG_GAP + playing.len * 1000);
   everyone(musicState());
 }
@@ -230,7 +272,7 @@ const everyone = (msg) => others(-1, msg);
 const COLOR = /^#[0-9a-f]{6}$/i;
 const WORD = /^[a-z][a-z-]{0,23}$/;
 const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
-const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink"];
+const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink", "title"];
 const FLAGS = ["headphones", "scarf"];
 function cleanLook(look) {
   if (!look || typeof look !== "object") return null;
@@ -298,6 +340,24 @@ wss.on("connection", (ws, req) => {
       others(id, { t: "pos", id, ...me.pos });
       return;
     }
+    // notebook strokes: their own bucket too, extras dropped rather than cut off
+    if (msg?.t === "ink") {
+      me.inks = Math.min(INK_BURST, (me.inks ?? INK_BURST) + ((now - (me.inkedAt ?? now)) / 1000) * INK_REFILL);
+      me.inkedAt = now;
+      if (me.inks < 1 || !me.look) return;
+      me.inks -= 1;
+      // a stroke on the notebook at your table; everyone sees every notebook
+      if (me.seat === null || !TABLES[me.seat]) return;
+      const table = TABLES[me.seat];
+      const st = cleanStroke(msg.stroke);
+      if (!st) return;
+      const page = pages.get(table) ?? [];
+      page.push(st);
+      if (page.length > PAGE_STROKES) page.splice(0, page.length - PAGE_STROKES);
+      pages.set(table, page);
+      others(id, { t: "ink", table, stroke: st });
+      return;
+    }
     // everything else: a token bucket per connection; floods get cut off
     me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
     me.at = now;
@@ -313,6 +373,9 @@ wss.on("connection", (ws, req) => {
       for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null });
       const since = Date.now() - HISTORY_AGE;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
+      send(ws, notesState());
+      send(ws, { t: "pages", pages: Object.fromEntries(pages) });
+      send(ws, { t: "played", played });
       others(id, { t: "join", id, look, name: me.name, seat: null });
       return;
     }
@@ -419,6 +482,27 @@ wss.on("connection", (ws, req) => {
         settle(b);
         tellTable(table);
       } else if (msg.a === "leave") leaveBoard(id);
+    } else if (msg.t === "note") {
+      // a sticky note: a line of text, and with pin the drawing on your table's notebook
+      const text = plain(msg.text, 90);
+      const table = me.seat === null ? null : TABLES[me.seat];
+      const ink = msg.pin && table ? (pages.get(table) ?? []).slice(-300) : null;
+      if (!text && !ink?.length) return;
+      if (notes.filter((n) => n.byId === id).length >= 3) return send(ws, { t: "hush", about: "notes" });
+      const color = Number.isInteger(msg.color) && msg.color >= 0 && msg.color < NOTE_COLORS.length ? msg.color : 0;
+      notes.push({ id: nextNote++, by: me.name, byId: id, text, color, ink: ink?.length ? ink : null, at: Date.now() });
+      while (notes.length > NOTE_MAX) notes.shift();
+      everyone(notesState());
+    } else if (msg.t === "unnote") {
+      const i = notes.findIndex((n) => n.id === msg.id && n.byId === id);
+      if (i < 0) return;
+      notes.splice(i, 1);
+      everyone(notesState());
+    } else if (msg.t === "wipe") {
+      if (me.seat === null || !TABLES[me.seat]) return;
+      const table = TABLES[me.seat];
+      pages.delete(table);
+      everyone({ t: "page", table, strokes: [] });
     } else if (msg.t === "seat") {
       const seat = msg.seat === null ? null : Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat <= MAX_SEAT ? msg.seat : undefined;
       if (seat === undefined || seat === me.seat) return;

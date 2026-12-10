@@ -18,6 +18,12 @@ export type Video = { id: string; title: string; channel: string; len: number };
 // what's playing and what's next. `skew` is server time minus this clock
 // skip: who's voted to skip what's playing, and how many votes it takes
 export type MusicState = { now: Song | null; queue: Song[]; skew: number; skip?: { votes: number[]; need: number } };
+// a pen stroke on a table's notebook: colour index, width, then x,y pairs on a 256 x 192 page
+export type Stroke = { c: number; w: number; p: number[] };
+// a sticky note on the pegboard; mine is the connection id of whoever put it up
+export type Note = { id: number; by: string; mine: number; text: string; color: number; ink: Stroke[] | null; at: number };
+// a song that played lately
+export type Played = { kind: "tape" | "yt"; id: string; title: string; channel: string; len: number; by: string; at: number };
 export type NetEvents = {
   // connected (again): everyone already here. anyone you knew before is replaced
   welcome: (id: number, peers: Peer[], history: Line[], music: MusicState) => void;
@@ -37,7 +43,15 @@ export type NetEvents = {
   // someone said something (you included: that's the echo)
   said: (line: Line) => void;
   // you're talking too fast (or queueing too much); that wasn't sent
-  hush: (about: "say" | "queue") => void;
+  hush: (about: "say" | "queue" | "notes") => void;
+  // the pegboard's notes, all of them
+  notes: (notes: Note[]) => void;
+  // every table's notebook page (on arrival), a new stroke on one, or one wiped
+  pages: (pages: Record<string, Stroke[]>) => void;
+  ink: (table: string, stroke: Stroke) => void;
+  page: (table: string, strokes: Stroke[]) => void;
+  // songs played lately, newest first
+  played: (list: Played[]) => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
@@ -94,9 +108,14 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       } else if (m.t === "join") on.join({ id: m.id, look: m.look, name: m.name, seat: m.seat });
       else if (m.t === "name") on.name(m.id, m.name);
       else if (m.t === "said") on.said({ id: m.id, name: m.name, text: m.text, scope: m.scope, at: m.at });
-      else if (m.t === "hush") on.hush(m.about === "queue" ? "queue" : "say");
+      else if (m.t === "hush") on.hush(m.about === "queue" || m.about === "notes" ? m.about : "say");
       else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
+      else if (m.t === "notes") on.notes(Array.isArray(m.notes) ? m.notes : []);
+      else if (m.t === "pages") on.pages(m.pages && typeof m.pages === "object" ? m.pages : {});
+      else if (m.t === "ink" && typeof m.table === "string" && m.stroke) on.ink(m.table, m.stroke);
+      else if (m.t === "page" && typeof m.table === "string") on.page(m.table, Array.isArray(m.strokes) ? m.strokes : []);
+      else if (m.t === "played") on.played(Array.isArray(m.played) ? m.played : []);
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
@@ -161,6 +180,19 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     find(q: string) {
       send({ t: "find", q });
+    },
+    // put a note up on the pegboard (pin: with your table's notebook drawing on it), or take yours down
+    note(text: string, color: number, pin: boolean) {
+      send({ t: "note", text, color, pin });
+    },
+    unnote(id: number) {
+      send({ t: "unnote", id });
+    },
+    ink(stroke: Stroke) {
+      send({ t: "ink", stroke });
+    },
+    wipe() {
+      send({ t: "wipe" });
     },
     skip(k: number) {
       send({ t: "skip", k });
