@@ -691,3 +691,25 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
 @media (prefers-reduced-motion: reduce) {
   .lid { transition: none; }
 }
+
+/* tavli: the board floats over the room */
+.tavli {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(760px, calc(100% - 32px));
+  transform: translate(-50%, -50%);
+  padding: 8px 10px 10px;
+  background: var(--shade);
+  border: 1px solid rgba(230, 220, 200, 0.14);
+  font-size: 12px;
+  transition: opacity 200ms ease;
+}
+.tavli[data-open="false"] { opacity: 0; visibility: hidden; pointer-events: none; }
+.tvHead, .tvFoot { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.tvHead { margin-bottom: 6px; color: var(--on); letter-spacing: 0.04em; }
+.tvFoot { margin-top: 8px; }
+.tvButtons { display: flex; gap: 14px; white-space: nowrap; }
+.tavli button { padding: 0; border: 0; background: none; cursor: pointer; color: inherit; font: inherit; }
+.tavli button:hover { color: var(--on); }
+.tvBoard { display: block; width: 100%; height: auto; aspect-ratio: 760 / 500; cursor: pointer; }

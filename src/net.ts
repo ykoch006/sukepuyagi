@@ -1,3 +1,4 @@
+import type { TableBoard } from "./tavli/board";
 import type { Appearance } from "./cafe/character";
 
 // the line to the café server. it says hello with your look, then relays seat
@@ -22,6 +23,8 @@ export type NetEvents = {
   music: (music: MusicState) => void;
   found: (q: string, items: Video[], error?: string) => void;
   pos: (id: number, at: Spot) => void;
+  // the tavli board at your table
+  tavli: (board: TableBoard) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -91,6 +94,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "said") on.said({ id: m.id, name: m.name, text: m.text, scope: m.scope, at: m.at });
       else if (m.t === "hush") on.hush(m.about === "queue" ? "queue" : "say");
       else if (m.t === "music") on.music(toMusic(m));
+      else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
@@ -149,6 +153,9 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     pos(at: Spot) {
       send({ t: "pos", ...at });
+    },
+    tavli(msg: { a: string; from?: number; to?: number; die?: number }) {
+      send({ t: "tavli", ...msg });
     },
     find(q: string) {
       send({ t: "find", q });

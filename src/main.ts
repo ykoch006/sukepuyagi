@@ -4,6 +4,7 @@ import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
 import type { Appearance } from "./cafe/character";
 import { Aura } from "./cafe/aura";
+import { createTavli } from "./tavli/board";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
 import { YouTubeScreen } from "./music/youtube";
@@ -197,6 +198,8 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   },
   seat: (id, seat) => {
     if (id === net.id) {
+      // a new table: the server sends its board, if there's a game on
+      board.clearTable();
       if (seat !== null) cafe?.confirmSeat(seat);
     } else cafe?.peerSeat(id, seat);
   },
@@ -205,11 +208,18 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
+  tavli: (b) => {
+    board.setTable(b);
+    // someone wants a game at your table: say so, once
+    const asking = !b.game && b.players.find((p) => p && p.id !== net.id);
+    if (asking && tavliPanel.dataset.open !== "true") chat.note(`${asking.name} wants to play tavli. open tavli to join.`);
+  },
   deny: () => {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
   },
   offline: () => {
+    board.clearTable();
     setMusic({ now: null, queue: [], skew: 0 }, false);
     cafe?.clearPeers();
     cafe?.setAsk(null);
@@ -529,7 +539,7 @@ const laptop = createLaptop({
       chat.open(false);
     }
     cafe?.focusLaptop(on);
-    cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
+    cafe?.setMovable(!on && wardrobe.dataset.open !== "true" && tavliPanel.dataset.open !== "true");
   },
   onLayout: () => placeScreen(),
 });
@@ -579,7 +589,7 @@ const editor = createEditor(
 );
 const setEditing = (on: boolean) => {
   editor.open(on);
-  cafe?.setMovable(!on && !laptop.isOpen);
+  cafe?.setMovable(!on && !laptop.isOpen && tavliPanel.dataset.open !== "true");
   youBtn.setAttribute("aria-expanded", String(on));
   if (on) {
     mixer.dataset.open = "false";
@@ -597,6 +607,31 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     chat.open(true);
   }
+});
+
+// ── tavli ──
+const tavliPanel = $<HTMLElement>(".tavli");
+const tavliBtn = $<HTMLButtonElement>('[data-action="tavli"]');
+const board = createTavli({
+  root: tavliPanel,
+  myId: () => net.id,
+  send: (msg) => net.tavli(msg),
+  online: () => net.online && cafe?.yourSeat != null,
+});
+const openTavli = (on: boolean) => {
+  tavliPanel.dataset.open = String(on);
+  tavliBtn.setAttribute("aria-expanded", String(on));
+  if (on) {
+    if (laptop.isOpen) openLaptop(false);
+    if (wardrobe.dataset.open === "true") setEditing(false);
+    board.paint();
+  }
+  cafe?.setMovable(!on && !laptop.isOpen && wardrobe.dataset.open !== "true");
+};
+tavliBtn.addEventListener("click", () => openTavli(tavliPanel.dataset.open !== "true"));
+$<HTMLButtonElement>('[data-tv="close"]').addEventListener("click", () => openTavli(false));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && tavliPanel.dataset.open === "true") openTavli(false);
 });
 
 viewBtn.addEventListener("click", () => cafe?.setView(cafe.view === "seat" ? "room" : "seat"));

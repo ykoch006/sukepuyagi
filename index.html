@@ -16,6 +16,7 @@
         <button type="button" data-action="laptop" aria-expanded="false" hidden>laptop</button>
         <button type="button" data-action="chat" aria-expanded="false">chat</button>
         <button type="button" data-action="names" aria-pressed="true">names</button>
+        <button type="button" data-action="tavli" aria-expanded="false">tavli</button>
         <button type="button" data-action="you" aria-expanded="false">you</button>
         <button type="button" data-action="sound" aria-expanded="false">sound</button>
         <button type="button" data-action="view">room view</button>
@@ -110,6 +111,18 @@
       <div class="chat" data-open="false" aria-label="chat"></div>
       <div class="box" hidden aria-hidden="true"><span class="boxLabel">you</span><i></i><i></i><i></i><i></i></div>
       <div class="wardrobe" data-open="false" aria-label="your look"></div>
+      <div class="tavli" data-open="false" aria-label="tavli">
+        <div class="tvHead"><span>tavli</span><button type="button" data-tv="close">close</button></div>
+        <canvas class="tvBoard" width="760" height="500"></canvas>
+        <div class="tvFoot">
+          <span class="tvStatus"></span>
+          <span class="tvButtons">
+            <button type="button" data-tv="join">play someone here</button>
+            <button type="button" data-tv="house">play the house</button>
+            <button type="button" data-tv="leave">resign</button>
+          </span>
+        </div>
+      </div>
 
       <p class="hint">click a free seat to sit, or walk with wasd. drag to look around, scroll to zoom.</p>
       <p class="prompt" hidden></p>
