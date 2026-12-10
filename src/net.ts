@@ -34,6 +34,8 @@ export type NetEvents = {
   pos: (id: number, at: Spot) => void;
   // the tavli board at your table
   tavli: (board: TableBoard) => void;
+  // chess or reversi at your table (checked as loosely as tavli's: shown, not trusted)
+  tgame: (state: unknown) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -149,6 +151,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "hush") on.hush(m.about === "queue" || m.about === "notes" ? m.about : "say");
       else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
+      else if (m.t === "tgame") on.tgame(m);
       else if (m.t === "notes") on.notes(Array.isArray(m.notes) ? m.notes : []);
       else if (m.t === "pages") on.pages(m.pages && typeof m.pages === "object" ? m.pages : {});
       else if (m.t === "ink" && typeof m.table === "string" && m.stroke) on.ink(m.table, m.stroke);
@@ -233,6 +236,9 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     tavli(msg: { a: string; from?: number; to?: number; die?: number }) {
       send({ t: "tavli", ...msg });
+    },
+    tgame(msg: { a: string; kind?: string; from?: number; to?: number; promo?: string; at?: number }) {
+      send({ t: "tgame", ...msg });
     },
     find(q: string) {
       send({ t: "find", q });

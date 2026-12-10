@@ -123,4 +123,9 @@ export function mountJournal(body: HTMLElement, { vault }: AppCtx) {
   });
   fill();
   paintList();
+  return {
+    take(d: string) {
+      if (isDay(d)) go(d);
+    },
+  };
 }

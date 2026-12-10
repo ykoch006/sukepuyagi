@@ -244,9 +244,9 @@ account all stay where they are.
 | journal: one entry a day, browse, search, optional mood, export; never leaves your account | ✅ |
 | calendar: month and day views, personal events, deadlines, reminders while the café is open | ✅ (a month grid with the chosen day beside it, rather than a separate day view) |
 | calculator: buttons and keyboard, history | ✅ |
-| focus: per-session goals, a table focus session (opt-in, server-timed), optional "focusing" status 🔗 regulars B | ⬜ |
-| statistics: time in the café, focus time, sessions, visits, aura earned, daily and weekly charts; private | ⬜ (needs a visits table) |
-| files: a folder view over notes, journal, photos, mixtapes, postcards, exports | ⬜ |
+| focus: per-session goals, a table focus session (opt-in, server-timed), optional "focusing" status 🔗 regulars B | 🟡 goals ✅ (said back when the focus ends, in the chat and a notice) · table sessions and the status 🔗 regulars B |
+| statistics: time in the café, focus time, sessions, visits, aura earned, daily and weekly charts; private | ✅ counted in each browser and kept as a private vault item per browser (`stat`), added up across an account's browsers; tiles for today and 7 days, two 14-day charts with a tip per bar, a table view · aura earned is shown on the wallet, not repeated here |
+| files: a folder view over notes, journal, photos, mixtapes, postcards, exports | 🟡 notes (with their folders), journal, tasks and calendar; search; open in their app; export everything · photos, mixtapes and postcards join when they exist |
 | synced for accounts across devices; local for guests; export and delete everything | ✅ server and store with node tests; in the browser: guest things moved in on sign-in, a second session saw them and added one, it arrived after "come back here", an edit made just before signing out arrived, signing out wiped the browser's copy, signing back in restored it, export and delete everything (on the server too) · 🟡 real discord sign-in, turso, and two real devices not tried |
 
 #### phase B note (2026-12-10)
@@ -260,9 +260,29 @@ account all stay where they are.
   laptop, because the chat is shut while the laptop is open; the phone layout.
 - size: first load +3.9 kB gzipped (vault, reminders, icons) and +1.4 kB of
   styles; each app is a 1.5 to 2.6 kB chunk, fetched when first opened.
-- left for later in this phase: focus goals and table sessions (they wait on
-  regulars phase B for statuses), statistics (they need a visits table), and
-  the files view.
+- left for later in this phase: table focus sessions and the "focusing"
+  status (they wait on regulars phase B for statuses).
+
+#### phase B, the rest (2026-12-10)
+
+- desktop folders (asked for alongside): new folder from the start menu or a
+  right-click, rename (F2), delete (apps go back on the desktop), drag apps in
+  and out, "put in" from the menu, keyboard menu (menu key, shift+F10). Kept
+  as a `pref` vault item, so they follow an account. `test/folders.test.mjs`.
+- statistics don't need a server table after all: each browser counts its own
+  minutes (here, seated, focusing), visits and finished focus sessions, and
+  keeps them as one private vault item; the app adds them up. Counts are
+  capped per day when read, so a doctored item can't show more than a day.
+  `test/stats.test.mjs`.
+- in the browser: folders made, renamed, filled by drag and by menu, emptied,
+  restored after a reload; files opened a note in notes; stats with two weeks
+  of made-up counts; a one-minute focus with a goal ended with "focus done:
+  read chapter 3" and one more session.
+
+#### still to do after this round (2026-12-10)
+
+phases C (waits on regulars B and C), D, F and G are not started. phase E's
+table games don't survive a reconnect yet.
 
 ### phase C: social 🔗 regulars B and C
 
@@ -292,11 +312,11 @@ account all stay where they are.
 
 | criterion | status |
 |---|---|
-| solitaire (klondike), minesweeper (three sizes) | ⬜ |
-| chess and reversi at your table, checked by the server, survive a reconnect, plus a local computer opponent | ⬜ |
+| solitaire (klondike), minesweeper (three sizes) | ✅ draw 1 or 3, undo, double-click to the foundations, finish by itself · first click never a mine, flags, chords, keyboard play, best times kept privately |
+| chess and reversi at your table, checked by the server, survive a reconnect, plus a local computer opponent | 🟡 against the computer ✅ (three strengths for chess, take back, resign, promotion choice) · the rules are in `shared/` with tests (chess move counts from the start match the known 20 / 400 / 8902) · at a table ✅ the server checks each move with the same rules (`server/tablegames.mjs`, `test/tablegames.test.mjs`); tried in the browser against a second connection, and a move made out of turn was refused · surviving a reconnect ⬜ (like tavli, leaving hands the win to whoever stayed) |
 | tavli unchanged | ✅ (in a window) |
-| a virtual pet that can't die or sulk, with persistent state and cosmetic unlocks only | ⬜ |
-| terminal: made-up commands, easter eggs, no eval, no private data | ⬜ |
+| a virtual pet that can't die or sulk, with persistent state and cosmetic unlocks only | ✅ three kinds; needs stop at a floor; away more than six hours, it slept · cosmetic unlocks wait for the shop (F) |
+| terminal: made-up commands, easter eggs, no eval, no private data | ✅ a fixed table of commands over your own apps and folders; tab completion and history; tests try `rm -rf /`, `__proto__`, `$(…)` |
 | no game earns aura faster than sitting | rule |
 
 ### phase F: customisation

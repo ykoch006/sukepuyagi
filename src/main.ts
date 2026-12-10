@@ -5,6 +5,7 @@ import { loadLook } from "./cafe/wardrobe";
 import type { Appearance } from "./cafe/character";
 import { Aura } from "./cafe/aura";
 import { createTavli } from "./tavli/board";
+import { tableGame } from "./laptop/os/tablegame";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -14,6 +15,7 @@ import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
 import { createVault } from "./laptop/os/vault";
 import { startReminders } from "./laptop/os/reminders";
+import { startStats } from "./laptop/os/stats";
 import { frameRates, reduceMotion, settings } from "./laptop/os/settings";
 import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
@@ -246,6 +248,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     if (id === net.id) {
       // a new table: the server sends its board, if there's a game on
       board.clearTable();
+      tableGame.sat(seat !== null);
       if (seat !== null) cafe?.confirmSeat(seat);
       corner.moved();
     } else cafe?.peerSeat(id, seat);
@@ -265,6 +268,14 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
+  tgame: (s) => {
+    const before = tableGame.state;
+    tableGame.receive(s);
+    // someone wants a game at your table: say so, once
+    const now = tableGame.state;
+    const asking = now.kind && !now.game && now.players.find((p) => p && p.id !== net.id);
+    if (asking && before.players.length === 0 && !(laptop.isOpen && laptop.app === now.kind)) chat.note(`${asking.name} wants to play ${now.kind}. open ${now.kind} on your laptop to join.`);
+  },
   tavli: (b) => {
     board.setTable(b);
     // someone wants a game at your table: say so, once
@@ -462,6 +473,8 @@ let mode: Mode = localStorage.getItem("sukepuyagi.musicMode") === "me" ? "me" : 
 const roomMusic = () => (net.online ? music : solo.state);
 const active = () => (mode === "me" ? priv.state : roomMusic());
 const myId = () => net.id ?? 0;
+tableGame.send = (m) => net.tgame(m);
+tableGame.me = myId;
 const isMine = (s: Song) => mode === "me" || s.byId === myId();
 const mine = () => (mode === "me" ? 0 : roomMusic().queue.filter((s) => s.byId === myId()).length);
 const setMusic = (m: MusicState, live: boolean) => {
@@ -699,9 +712,12 @@ const chime = (up: boolean) => {
     o.stop(t + 2.3);
   });
 };
-timer.onEnd = (ended, next) => {
+timer.onEnd = (ended, next, task) => {
   if (timer.settings.chime) chime(next === "focus");
-  chat.note(ended === "focus" ? "time for a break" : "back to it");
+  if (ended === "focus") stats.session();
+  const say = ended === "focus" ? (task ? `focus done: ${task}. time for a break` : "time for a break") : "back to it";
+  chat.note(say);
+  if (laptop.isOpen) laptop.notify(say);
 };
 const laptopEl = $<HTMLElement>(".laptop");
 let laptopReady: ReturnType<typeof createLaptop> | null = null;
@@ -741,6 +757,7 @@ const laptop = createLaptop({
   signedIn: () => aura.server,
 });
 laptopReady = laptop;
+const stats = startStats(vault, { seated: () => !!cafe?.seated, focusing: () => timer.running && timer.phase === "focus" });
 startReminders(vault, (text) => {
   chat.note(text);
   if (laptop.isOpen) laptop.notify(text);

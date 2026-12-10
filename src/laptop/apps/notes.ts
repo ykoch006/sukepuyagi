@@ -161,4 +161,13 @@ export function mountNotes(body: HTMLElement, { vault }: AppCtx) {
     else paint();
   });
   paint();
+  return {
+    take(id: string) {
+      if (!notes.get(id)) return;
+      // the folder filter might hide it
+      folders.value = "*";
+      find.value = "";
+      open(id);
+    },
+  };
 }

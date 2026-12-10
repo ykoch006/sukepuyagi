@@ -15,6 +15,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import * as Tavli from "../shared/tavli.ts";
+import { createTableGames } from "./tablegames.mjs";
 import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook } from "./clean.mjs";
 import { hashToken, openStore } from "./store.mjs";
 import { createAuth, originOf } from "./auth.mjs";
@@ -266,6 +267,17 @@ function leaveBoard(id) {
     else b.players.splice(side, 1);
     if (b.players.every((p) => p === null)) boards.delete(table);
     tellTable(table);
+  }
+}
+
+// ── chess and reversi at a table (tablegames.mjs) ──
+const tgames = createTableGames({ nameOf });
+function tellGame(table) {
+  const msg = JSON.stringify(tgames.state(table));
+  const players = tgames.state(table).players.map((p) => p?.id);
+  for (const [pid, p] of people) {
+    if (p.ws.readyState !== p.ws.OPEN) continue;
+    if ((p.seat !== null && TABLES[p.seat] === table) || players.includes(pid)) p.ws.send(msg);
   }
 }
 
@@ -708,6 +720,21 @@ wss.on("connection", (ws, req) => {
         settle(b);
         tellTable(table);
       } else if (msg.a === "leave") leaveBoard(id);
+    } else if (msg.t === "tgame") {
+      // chess or reversi at the table you're sitting at
+      const table = me.seat === null ? null : TABLES[me.seat];
+      if (msg.a === "leave") {
+        for (const t of tgames.leave(id)) tellGame(t);
+        return;
+      }
+      if (!table) return;
+      if (msg.a === "look") return send(ws, tgames.state(table));
+      const ok =
+        msg.a === "join" ? tgames.join(table, id, msg.kind)
+        : msg.a === "move" ? tgames.move(table, id, msg)
+        : msg.a === "resign" ? tgames.resign(table, id)
+        : false;
+      if (ok) tellGame(table);
     } else if (msg.t === "note") {
       // a sticky note: a line of text, and with pin the drawing on your table's notebook
       const text = plain(msg.text, 90);
@@ -766,6 +793,7 @@ wss.on("connection", (ws, req) => {
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
     leaveBoard(id);
+    for (const t of tgames.leave(id)) tellGame(t);
     // their skip vote goes with them, and fewer votes may now be enough
     skipVotes.delete(id);
     if (was?.look && playing) checkSkip();

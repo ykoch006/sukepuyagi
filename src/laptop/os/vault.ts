@@ -13,9 +13,9 @@
 // business; every app checks what it reads back (clean), because storage can
 // hold anything.
 
-export type Kind = "note" | "task" | "journal" | "event" | "calc" | "pref";
+export type Kind = "note" | "task" | "journal" | "event" | "calc" | "pref" | "stat";
 // the same sizes as server/vault.mjs, so nothing is sent that would be turned down
-export const MAX_SIZE: Record<Kind, number> = { note: 32_000, task: 2_000, journal: 16_000, event: 2_000, calc: 4_000, pref: 8_000 };
+export const MAX_SIZE: Record<Kind, number> = { note: 32_000, task: 2_000, journal: 16_000, event: 2_000, calc: 4_000, pref: 8_000, stat: 24_000 };
 const KINDS = Object.keys(MAX_SIZE) as Kind[];
 const PUT_MAX = 25;
 const PUT_BYTES = 40_000;
