@@ -331,6 +331,17 @@ async function friendsHear(account) {
   await Promise.all([account, ...list.filter((f) => f.state === "friend").map((f) => f.id)].map((a) => pushFriends(a)));
 }
 
+// ── mail, the noticeboard, reports ──
+// text with its line breaks kept: no other control characters, trimmed, capped
+const lines = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/\n{4,}/g, "\n\n\n").trim().slice(0, max) : "");
+const CARDS = 6;
+async function sendBox(p) {
+  if (!p.account) return;
+  const [mail, off] = await Promise.all([store.mailbox(p.account), store.mailOff(p.account)]);
+  send(p.ws, { t: "mailbox", mail, off });
+}
+const noticesMsg = async () => ({ t: "notices", notices: await store.notices() });
+
 // ── music ──
 /** @typedef {{id: string, title: string, channel: string, len: number}} Video */
 // kind "tape" is one of the café's own pieces, "yt" a youtube video
@@ -587,6 +598,7 @@ wss.on("connection", (ws, req) => {
         return ws.close(4004, "banned");
       }
       if (acct) {
+        me.role = acct.role;
         const prof = await store.profile(account);
         // signing in on this browser: an account that already has a look and
         // name keeps them. a new one takes what this browser had. coming back
@@ -617,7 +629,7 @@ wss.on("connection", (ws, req) => {
       for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
       const since = Date.now() - HISTORY_AGE;
       const you = acct
-        ? { look: token ? look : null, name, claimable: !acct.migrated_at, key: vaultKey(account), ...walletMsg(me), t: undefined }
+        ? { look: token ? look : null, name, claimable: !acct.migrated_at, key: vaultKey(account), admin: acct.role === "admin", ...walletMsg(me), t: undefined }
         : null;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState(), auth: { discord: auth.enabled }, you, token, signin });
       send(ws, notesState());
@@ -626,6 +638,8 @@ wss.on("connection", (ws, req) => {
       send(ws, { t: "mural", strokes: mural });
       others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
       if (me.account) friendsHear(me.account).catch(() => {});
+      store.notices().then((n) => send(ws, { t: "notices", notices: n }), () => {});
+      if (me.account) sendBox(me).catch(() => {});
       return;
     }
     if (!me.look) return;
@@ -821,6 +835,71 @@ wss.on("connection", (ws, req) => {
       else if (msg.a === "unblock") await store.unblock(me.account, them);
       else return;
       await Promise.all([friendsHear(me.account), friendsHear(them)]);
+    } else if (msg.t === "mail") {
+      // letters and postcards, between friends only; kept until deleted
+      if (!me.account) return send(ws, { t: "mailno", why: "signin" });
+      if (msg.a === "box") return sendBox(me);
+      if (msg.a === "off") {
+        await store.setMailOff(me.account, msg.off === true);
+        return sendBox(me);
+      }
+      if (["read", "archive", "unarchive", "delete"].includes(msg.a) && Number.isInteger(msg.id)) {
+        await store.markMail(me.account, msg.id, msg.a);
+        return sendBox(me);
+      }
+      if (msg.a !== "send") return;
+      const kind = msg.kind === "card" ? "card" : "letter";
+      const body = lines(msg.body, kind === "card" ? 280 : 2000);
+      if (!body) return send(ws, { t: "mailno", why: "empty" });
+      const card = kind === "card" ? { design: Number.isInteger(msg.design) && msg.design >= 0 && msg.design < CARDS ? msg.design : 0, stamp: Number.isInteger(msg.stamp) && msg.stamp >= 0 && msg.stamp < CARDS ? msg.stamp : 0 } : null;
+      const them = typeof msg.to === "string" && msg.to.length <= 40 ? await store.accountByPublicId(msg.to) : null;
+      const friend = them && (await store.friends(me.account)).some((f) => f.id === them && f.state === "friend");
+      if (!friend || (await store.blocked(me.account, them))) return send(ws, { t: "mailno", why: "notfriend" });
+      if (await store.mailOff(them)) return send(ws, { t: "mailno", why: "off" });
+      const r = await store.sendMail(me.account, them, kind, body, card);
+      if (gone()) return;
+      if (r.why) return send(ws, { t: "mailno", why: r.why });
+      send(ws, { t: "mailsent" });
+      await sendBox(me);
+      const c = connOf(them);
+      if (c) {
+        await sendBox(c);
+        send(c.ws, { t: "newmail", from: me.name, kind });
+      }
+    } else if (msg.t === "report") {
+      // a pegboard note or a letter you were sent, kept as it is now for an admin to look at
+      if (!me.account) return send(ws, { t: "mailno", why: "signin" });
+      let ok = false;
+      if (msg.kind === "note") {
+        const n = notes.find((x) => x.id === msg.id);
+        if (n) ok = await store.report(me.account, "note", people.get(n.byId)?.account ?? null, { id: n.id, by: n.by, text: n.text });
+      } else if (msg.kind === "mail" && Number.isInteger(msg.id)) {
+        const m = await store.mailFor(me.account, msg.id);
+        if (m) ok = await store.report(me.account, "mail", m.from_id, { kind: m.kind, body: m.body });
+      }
+      if (!gone()) send(ws, ok ? { t: "reported" } : { t: "mailno", why: "report" });
+    } else if (msg.t === "admin") {
+      // the noticeboard and reports: admins only (the account's role, from the store)
+      if (me.role !== "admin" || !me.account) return;
+      if (msg.a === "notice") {
+        const title = plain(msg.title, 80);
+        const body = lines(msg.body, 1000);
+        if (!title) return;
+        const eventAt = Number.isInteger(msg.eventAt) && msg.eventAt > 0 ? msg.eventAt : null;
+        await store.addNotice(me.account, title, body, eventAt);
+        everyone(await noticesMsg());
+      } else if (msg.a === "unnotice" && Number.isInteger(msg.id)) {
+        await store.removeNotice(msg.id);
+        everyone(await noticesMsg());
+      } else if (msg.a === "reports") send(ws, { t: "reports", reports: await store.reports() });
+      else if (msg.a === "close" && Number.isInteger(msg.id)) {
+        await store.closeReport(msg.id);
+        send(ws, { t: "reports", reports: await store.reports() });
+      } else if (msg.a === "unnote") {
+        const i = notes.findIndex((n) => n.id === msg.id);
+        if (i >= 0) notes.splice(i, 1);
+        everyone(notesState());
+      }
     } else if (msg.t === "tgame") {
       // chess or reversi at the table you're sitting at
       const table = me.seat === null ? null : TABLES[me.seat];
