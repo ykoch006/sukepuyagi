@@ -7,9 +7,10 @@ import type { Note } from "../../net";
 export type Mail = {
   id: number;
   mine: boolean;
-  kind: "letter" | "card";
+  kind: "letter" | "card" | "tape";
   body: string;
-  card: { design: number; stamp: number } | null;
+  // a postcard's design and stamp, or a gifted mixtape
+  card: any;
   at: number;
   read: boolean;
   archived: boolean;

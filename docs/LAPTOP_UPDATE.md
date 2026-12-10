@@ -303,7 +303,7 @@ table games don't survive a reconnect yet.
 |---|---|
 | photo mode: hide the HUD, move the camera a little, filters (original, 35mm, minidv, vhs, early digital, black and white), date stamp, watermark; only the café canvas | ⬜ |
 | album: kept in IndexedDB, download, attach to a postcard | ⬜ |
-| mixtapes: pick tracks (tapes and youtube references only), order, name, cover, gift, play, share with the table | ⬜ |
+| mixtapes: pick tracks (tapes and youtube references only), order, name, cover, gift, play, share with the table | ✅ name, up to 20 tracks (café tapes and youtube songs the café played lately, ids only), reorder, a cassette cover (colour, ink, pattern, label), kept as a private vault item (`mix`), put on in the café queue (its usual per-person limit applies), gifted by mail (checked on the server with `shared/mixtape.ts`) and kept from the mail · other phase D items deferred |
 | paint: pencil, brush, eraser, fill, shapes, palette, undo and redo, save, png export, pin to the pegboard | ⬜ |
 | webring: submit (https, checked, held for approval), cards and 88×31 buttons, categories, random, previous and next, favourites, report | ⬜ |
 | receipts: one per visit (date, drink, room, length, aura), a note, export; nobody else's data | ⬜ |
@@ -323,10 +323,10 @@ table games don't survive a reconnect yet.
 
 | criterion | status |
 |---|---|
-| chassis models seen on your table by everyone (original designs) | ⬜ |
-| keyboard, bezel, stickers and their placement, cursors, icon themes, boot animation and sound | ⬜ |
-| screensavers that stop drawing when the tab is hidden or the laptop is shut | ⬜ |
-| the basics free, extras bought with aura through the existing inventory | ⬜ |
+| chassis models seen on your table by everyone (original designs) | 🟡 five original chassis on your own screen (classic, slim, rounded, rugged, retro beige) · seen by others at your table ⬜ (the café still shows the lid colour and sticker) |
+| keyboard, bezel, stickers and their placement, cursors, icon themes, boot animation and sound | ✅ key colours, bezel colour, up to three bezel stickers, four icon styles, three pixel cursors, two new wallpapers, a boot screen (its sound follows settings › sounds) · sticker placement is fixed (bottom left of the bezel) |
+| screensavers that stop drawing when the tab is hidden or the laptop is shut | ✅ drifting clock, starfield, steam, bouncing cup; 20 frames a second at most, half resolution, off when hidden or shut, gone at any touch; reduced motion shows the clock only |
+| the basics free, extras bought with aura through the existing inventory | ✅ six shop pieces in `shared/aura.json`, bought with the same `buy` as hats (checked on the server when signed in) · tried in the browser on this machine only |
 
 ### phase G: final integration
 

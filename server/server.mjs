@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import * as Tavli from "../shared/tavli.ts";
 import { createTableGames } from "./tablegames.mjs";
+import { cleanMix } from "../shared/mixtape.ts";
 import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook } from "./clean.mjs";
 import { hashToken, openStore } from "./store.mjs";
 import { createAuth, originOf } from "./auth.mjs";
@@ -848,10 +849,13 @@ wss.on("connection", (ws, req) => {
         return sendBox(me);
       }
       if (msg.a !== "send") return;
-      const kind = msg.kind === "card" ? "card" : "letter";
-      const body = lines(msg.body, kind === "card" ? 280 : 2000);
+      const kind = msg.kind === "card" ? "card" : msg.kind === "tape" ? "tape" : "letter";
+      // a mixtape: checked track by track (café tapes that exist, youtube ids)
+      const mix = kind === "tape" ? cleanMix(msg.tape, new Set(TAPES.keys())) : null;
+      if (kind === "tape" && !mix?.tracks.length) return send(ws, { t: "mailno", why: "empty" });
+      const body = lines(msg.body, kind === "letter" ? 2000 : 280) || (mix ? "a mixtape for you" : "");
       if (!body) return send(ws, { t: "mailno", why: "empty" });
-      const card = kind === "card" ? { design: Number.isInteger(msg.design) && msg.design >= 0 && msg.design < CARDS ? msg.design : 0, stamp: Number.isInteger(msg.stamp) && msg.stamp >= 0 && msg.stamp < CARDS ? msg.stamp : 0 } : null;
+      const card = mix ?? (kind === "card" ? { design: Number.isInteger(msg.design) && msg.design >= 0 && msg.design < CARDS ? msg.design : 0, stamp: Number.isInteger(msg.stamp) && msg.stamp >= 0 && msg.stamp < CARDS ? msg.stamp : 0 } : null);
       const them = typeof msg.to === "string" && msg.to.length <= 40 ? await store.accountByPublicId(msg.to) : null;
       const friend = them && (await store.friends(me.account)).some((f) => f.id === them && f.state === "friend");
       if (!friend || (await store.blocked(me.account, them))) return send(ws, { t: "mailno", why: "notfriend" });

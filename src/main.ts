@@ -8,6 +8,7 @@ import { createTavli } from "./tavli/board";
 import { tableGame } from "./laptop/os/tablegame";
 import { friends } from "./laptop/os/friends";
 import { social } from "./laptop/os/social";
+import { musicHub } from "./laptop/os/musichub";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -278,7 +279,10 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   pages: (all) => corner.setPages(all),
   ink: (table, st) => corner.ink(table, st),
   page: (table, strokes) => corner.page(table, strokes),
-  played: (list) => corner.setPlayed(list),
+  played: (list) => {
+    corner.setPlayed(list);
+    musicHub.played = list;
+  },
   mural: (strokes) => mural.setAll(strokes),
   paint: (st) => mural.add(st),
   unpaint: (by, g) => mural.remove(by, g),
@@ -509,6 +513,7 @@ const myId = () => net.id ?? 0;
 tableGame.send = (m) => net.tgame(m);
 tableGame.me = myId;
 friends.sendAsk = (m) => net.friend(m);
+musicHub.queue = (kind, id, video) => queueSong(kind, id, video);
 social.send = (m) => net.raw(m);
 social.me = myId;
 friends.sendStatus = (st) => net.status(st);
@@ -794,6 +799,7 @@ const laptop = createLaptop({
     $<HTMLButtonElement>('.wardrobe [data-tab="account"]').click();
   },
   signedIn: () => aura.server,
+  aura,
 });
 laptopReady = laptop;
 const stats = startStats(vault, { seated: () => !!cafe?.seated, focusing: () => timer.running && timer.phase === "focus" });

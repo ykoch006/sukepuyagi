@@ -101,3 +101,30 @@ test("reports and the noticeboard: anyone signed in reports, only admins post", 
   await b.next("reported");
   for (const x of [a, b, admin]) x.close();
 });
+
+import { cleanMix, moveTrack } from "../shared/mixtape.ts";
+
+test("mixtapes: checked tracks and cover, reordering", () => {
+  const m = cleanMix({ name: "  late\nnight ", tracks: [{ kind: "tape", id: "awning" }, { kind: "tape", id: "nope" }, { kind: "yt", id: "dQw4w9WgXcQ", title: "x", len: 200 }, { kind: "yt", id: "../etc" }], cover: { color: "red", pattern: 9 } }, new Set(["awning"]));
+  assert.equal(m.name, "late night");
+  assert.deepEqual(m.tracks.map((t) => t.id), ["awning", "dQw4w9WgXcQ"]);
+  assert.deepEqual([m.cover.color, m.cover.pattern], ["#c98f8f", 0]);
+  assert.deepEqual(moveTrack(m, 0, 1).tracks.map((t) => t.id), ["dQw4w9WgXcQ", "awning"]);
+  assert.equal(moveTrack(m, 0, -1), m);
+  assert.equal(cleanMix({ tracks: Array.from({ length: 50 }, () => ({ kind: "tape", id: "awning" })) }, new Set(["awning"])).tracks.length, 20);
+});
+
+test("mixtapes go by mail to friends, checked on the server", async (t) => {
+  const { a, b, bo } = await pair(t);
+  a.send({ t: "mail", a: "send", kind: "tape", to: bo.publicId, tape: { name: "for you", tracks: [{ kind: "tape", id: "nope" }] } });
+  assert.equal((await a.next("mailno")).why, "empty", "no real tracks: not sent");
+  a.send({ t: "mail", a: "send", kind: "tape", to: bo.publicId, tape: { name: "for you", tracks: [{ kind: "tape", id: "awning" }, { kind: "tape", id: "steam" }], cover: { color: "#112233", pattern: 2, label: "rainy" } } });
+  await a.next("mailsent");
+  const got = (await b.next("mailbox", (m) => m.mail.length === 1)).mail[0];
+  assert.equal(got.kind, "tape");
+  assert.equal(got.body, "a mixtape for you");
+  assert.deepEqual(got.card.tracks.map((x) => x.id), ["awning", "steam"]);
+  assert.equal(got.card.cover.label, "rainy");
+  a.close();
+  b.close();
+});
