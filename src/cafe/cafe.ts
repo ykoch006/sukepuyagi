@@ -689,6 +689,12 @@ export function createCafe(
   resize();
 
   // ── loop ──
+  // how often to draw: settings (and low power) can lower both
+  let fpsFocused = FPS_FOCUSED;
+  let fpsBackground = FPS_BACKGROUND;
+  let frames = 0;
+  let frameWindow = performance.now();
+  let fpsMeasured = 0;
   let raf = 0;
   let last = performance.now();
   let pending = 0;
@@ -699,8 +705,14 @@ export function createCafe(
     raf = requestAnimationFrame(frame);
     pending += (now - last) / 1000;
     last = now;
-    const fps = document.hasFocus() ? FPS_FOCUSED : FPS_BACKGROUND;
+    const fps = document.hasFocus() ? fpsFocused : fpsBackground;
     if (fps !== Infinity && pending < 1 / fps - 0.002) return;
+    frames++;
+    if (now - frameWindow > 2000) {
+      fpsMeasured = Math.round((frames * 1000) / (now - frameWindow));
+      frames = 0;
+      frameWindow = now;
+    }
     // throttled tabs hand us long gaps: catch up in small steps so walks keep real time
     const dt = Math.min(2, pending);
     pending = 0;
@@ -773,6 +785,15 @@ export function createCafe(
   status();
 
   return {
+    // frames a second while focused and in the background (Infinity: every display refresh)
+    setFrameRates(focused: number, background: number) {
+      fpsFocused = focused > 0 ? focused : FPS_FOCUSED;
+      fpsBackground = background > 0 ? background : FPS_BACKGROUND;
+    },
+    // what it's drawing at, measured over the last couple of seconds
+    get fpsNow() {
+      return fpsMeasured;
+    },
     setView,
     editLook,
     setLook: (look: Appearance) => {

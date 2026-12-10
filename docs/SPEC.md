@@ -45,6 +45,8 @@ rain, café ambience, music (built); distant traffic, white noise, brown noise a
 
 ### The laptop
 - Sit down and click your laptop: its screen flips up with a small desktop. Apps: music (the shared queue or "just me"), a pomodoro timer, the laptop's own look, games (tavli), and later "regulars" (friends, familiar faces, requests and privacy settings).
+- The desktop (laptop update, phase A): pixel icons, windows you drag, resize, stack, minimise and maximise, a taskbar with a café menu, open windows, the timer and a clock, and a fullscreen view. Six original themes (café, classic, platinum, 98 blue, paper, night). Keyboard: alt+1…9 opens apps, alt+w closes, alt+m minimises, alt+. cycles, alt+f fullscreen, esc closes the laptop. On phones every window fills the screen.
+- Settings app: theme, text size, motion, system sounds (off by default), reopening windows, opening fullscreen, frame rate while focused, in the background and behind a fullscreen laptop, low power, and a list of shortcuts. Kept in this browser. The full plan for the laptop is in `docs/LAPTOP_UPDATE.md`.
 
 ### Aura
 - 1 a minute while seated, including in background tabs and in ghost mode.

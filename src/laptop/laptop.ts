@@ -1,12 +1,20 @@
 // your laptop, up close: sit down, click it, and its screen flips up in front
-// of you. a small desktop with four apps (music, timer, look, games) and a bar with
-// the time. the music app's insides are wired up in main; this runs the rest.
+// of you. a small desktop from around 2000: icons, windows you can drag,
+// stack, minimise and maximise, a taskbar with a café menu and a clock, and
+// themes. the music app's insides are wired up in main; the timer and look
+// apps are here; the window manager and the rest are in ./os.
 
 import { STICKERS, type Sticker } from "../cafe/character";
 import { ACCENTS, LIDS, WALLPAPERS, readPicture, saveKit, wallpaperCss, type Kit } from "./kit";
 import { PHASE_NAME, Pomodoro, clock } from "./timer";
+import { cleanDesk, createWindows, type AppDef, type DeskState } from "./os/windows";
+import { stored } from "./os/store";
+import { icon } from "./os/icons";
+import { applyTheme } from "./os/themes";
+import { createSfx } from "./os/sounds";
+import { reduceMotion, settings } from "./os/settings";
 
-export type AppId = "music" | "timer" | "look" | "games";
+export type AppId = "music" | "timer" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -18,6 +26,14 @@ type Options = {
   onOpen: (open: boolean) => void;
   // something moved that the video screen should follow
   onLayout: () => void;
+  // fullscreen laptop on or off
+  onFull: (full: boolean) => void;
+  // an app came to the front or changed size (canvases repaint)
+  onShow: (app: AppId) => void;
+  audio: () => AudioContext | null;
+  // for settings › account
+  openAccount: () => void;
+  signedIn: () => boolean;
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
@@ -33,12 +49,16 @@ const button = (cls: string, text: string, onClick: () => void) => {
   return b;
 };
 
-export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout }: Options) {
+export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, openAccount, signedIn }: Options) {
   const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
   const display = q<HTMLElement>(".display");
+  const desktop = q<HTMLElement>(".desktop");
+  const body = (id: string) => q<HTMLElement>(`[data-body="${id}"]`);
   let isOpen = false;
-  let current: AppId | null = "music";
+  let full = false;
   let settling = 0;
+  const narrow = matchMedia("(max-width: 720px)");
+  const sfx = createSfx(audio, () => settings.value.sounds);
 
   // ── look of the thing ──
   const paintKit = () => {
@@ -46,6 +66,12 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout }: Opti
     root.style.setProperty("--lid", kit.lid);
     root.style.setProperty("--accent", kit.accent);
   };
+  const paintSettings = () => {
+    const s = settings.value;
+    applyTheme(root, s.theme);
+    root.dataset.motion = reduceMotion(s) ? "less" : "full";
+  };
+  settings.onChange(paintSettings);
   const change = (patch: Partial<Kit>) => {
     const before = { ...kit };
     Object.assign(kit, patch);
@@ -60,35 +86,171 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout }: Opti
     onKit(kit);
   };
 
+  // ── the apps and their windows ──
+  const APPS: AppDef[] = [
+    { id: "music", title: "music", size: { w: 0.78, h: 0.8 }, min: { w: 320, h: 220 }, body: body("music"), desktop: true },
+    { id: "timer", title: "timer", size: { w: 0.6, h: 0.62 }, min: { w: 280, h: 200 }, body: body("timer"), desktop: true, onShow: () => paintTimer() },
+    { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
+    { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
+    {
+      id: "settings",
+      title: "settings",
+      size: { w: 0.66, h: 0.74 },
+      min: { w: 320, h: 240 },
+      desktop: true,
+      // only fetched the first time it's opened
+      mount: async (b) => {
+        const { mountSettings } = await import("./os/settingsApp");
+        mountSettings(b, { openAccount, signedIn });
+      },
+    },
+  ];
+  const ids = APPS.map((a) => a.id);
+  const desk = stored<DeskState>("sukepuyagi.desk", { order: ["music"], wins: {}, opened: 0 }, (r) => cleanDesk(r, ids));
+  const wins = createWindows({
+    desk: desktop,
+    apps: APPS,
+    state: desk,
+    sfx,
+    narrow: () => narrow.matches,
+    onLayout,
+    onChange: () => paintTasks(),
+  });
+  narrow.addEventListener("change", () => wins.placeAll());
+
+  // ── desktop icons: double-click (or a tap) opens ──
+  const icons = q<HTMLElement>(".deskIcons");
+  const coarse = matchMedia("(pointer: coarse)");
+  for (const app of APPS.filter((a) => a.desktop)) {
+    const li = el("li");
+    const b = el("button", "deskIcon");
+    b.type = "button";
+    b.dataset.app = app.id;
+    const img = el("img");
+    img.src = icon(app.id);
+    img.alt = "";
+    b.append(img, el("span", "", app.title));
+    b.addEventListener("click", () => {
+      for (const o of icons.querySelectorAll(".deskIcon")) o.removeAttribute("aria-selected");
+      b.setAttribute("aria-selected", "true");
+      if (coarse.matches) wins.open(app.id);
+    });
+    b.addEventListener("dblclick", () => wins.open(app.id));
+    b.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") wins.open(app.id);
+    });
+    li.append(b);
+    icons.append(li);
+  }
+  // a click on the empty desktop clears the selection
+  desktop.addEventListener("pointerdown", (e) => {
+    if (e.target === desktop || e.target === icons) for (const o of icons.querySelectorAll(".deskIcon")) o.removeAttribute("aria-selected");
+  });
+
+  // ── the taskbar ──
+  const startBtn = q<HTMLButtonElement>(".startBtn");
+  const startMenu = q<HTMLElement>(".startMenu");
+  const tasks = q<HTMLElement>(".tasks");
+  const fullBtn = q<HTMLButtonElement>(".fullBtn");
+  const startIcon = el("img");
+  startIcon.src = icon("cafe");
+  startIcon.alt = "";
+  startBtn.prepend(startIcon);
+  const menu = (on: boolean) => {
+    startMenu.hidden = !on;
+    startBtn.setAttribute("aria-expanded", String(on));
+  };
+  for (const app of APPS) {
+    const li = el("li");
+    const b = button("menuItem", app.title, () => {
+      menu(false);
+      wins.open(app.id);
+    });
+    b.setAttribute("role", "menuitem");
+    const img = el("img");
+    img.src = icon(app.id);
+    img.alt = "";
+    b.prepend(img);
+    li.append(b);
+    startMenu.append(li);
+  }
+  const closeItem = el("li", "menuSep");
+  closeItem.append(button("menuItem", "close the laptop", () => open(false)));
+  startMenu.append(closeItem);
+  startBtn.addEventListener("click", () => menu(startMenu.hidden));
+  root.addEventListener("pointerdown", (e) => {
+    if (!startMenu.hidden && !(e.target as HTMLElement).closest(".startMenu, .startBtn")) menu(false);
+  });
+  function paintTasks() {
+    const t = wins.top();
+    tasks.replaceChildren(
+      ...wins.order.map((id) => {
+        const app = APPS.find((a) => a.id === id)!;
+        const b = button("task", app.title, () => (wins.top() === id ? wins.minimise(id) : wins.focus(id)));
+        const img = el("img");
+        img.src = icon(id);
+        img.alt = "";
+        b.prepend(img);
+        b.setAttribute("aria-pressed", String(t === id));
+        return b;
+      }),
+    );
+    for (const b of icons.querySelectorAll<HTMLElement>(".deskIcon")) b.dataset.open = String(wins.isOpen(b.dataset.app!));
+  }
+  const setFull = (on: boolean) => {
+    full = on;
+    root.dataset.full = String(on);
+    fullBtn.setAttribute("aria-pressed", String(on));
+    fullBtn.textContent = on ? "window" : "full";
+    onFull(on && isOpen);
+    // the screen changes size once the css settles
+    window.setTimeout(onLayout, 30);
+  };
+  fullBtn.addEventListener("click", () => setFull(!full));
+
   // ── opening and closing ──
   const open = (on: boolean) => {
     if (on === isOpen) return;
     isOpen = on;
     root.dataset.open = String(on);
     root.setAttribute("aria-hidden", String(!on));
+    menu(false);
+    if (on) {
+      if (settings.value.openFull && !full) setFull(true);
+      if (settings.value.restore) wins.restore();
+      else for (const id of wins.order) wins.close(id);
+      sfx("boot");
+    }
+    onFull(full && on);
     // the screen is mid-flip for a moment: the video waits till it's settled
     root.dataset.settled = "false";
     clearTimeout(settling);
     settling = window.setTimeout(() => {
       root.dataset.settled = String(on);
       onLayout();
-    }, FLIP_MS);
+    }, root.dataset.motion === "less" ? 0 : FLIP_MS);
     onOpen(on);
     onLayout();
   };
   q<HTMLButtonElement>(".lapClose").addEventListener("click", () => open(false));
 
-  // ── apps ──
-  const show = (app: AppId | null) => {
-    current = app;
-    for (const a of root.querySelectorAll<HTMLElement>(".app")) a.hidden = a.dataset.app !== app;
-    for (const b of root.querySelectorAll<HTMLButtonElement>(".dock button")) b.setAttribute("aria-pressed", String(b.dataset.app === app));
-    onLayout();
-  };
-  for (const b of root.querySelectorAll<HTMLButtonElement>(".dock button")) b.addEventListener("click", () => show(current === b.dataset.app ? null : (b.dataset.app as AppId)));
-  for (const b of root.querySelectorAll<HTMLButtonElement>(".appClose")) b.addEventListener("click", () => show(null));
+  // ── keys, while it's open and you're not typing ──
+  window.addEventListener("keydown", (e) => {
+    if (!isOpen || !e.altKey || e.ctrlKey || e.metaKey) return;
+    if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+    const front = wins.top();
+    const desktopApps = APPS.filter((a) => a.desktop);
+    const n = /^Digit([1-9])$/.exec(e.code);
+    if (n && desktopApps[+n[1] - 1]) wins.open(desktopApps[+n[1] - 1].id);
+    else if (e.code === "KeyW" && front) wins.close(front);
+    else if (e.code === "KeyM" && front) wins.minimise(front);
+    else if (e.code === "Period") wins.cycle();
+    else if (e.code === "KeyF") setFull(!full);
+    else return;
+    e.preventDefault();
+  });
 
-  // ── the bar: time, and the timer when it's going ──
+  // ── the tray: time, and the timer when it's going ──
   const osClock = q<HTMLElement>(".osClock");
   const osTimer = q<HTMLElement>(".osTimer");
   const hud = document.querySelector<HTMLElement>(".pomoHud")!;
@@ -100,7 +262,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout }: Opti
     // out in the café too, while the laptop is shut
     hud.hidden = !going || isOpen;
     hud.textContent = label;
-    if (current === "timer" && isOpen) paintTimer();
+    if (isOpen && wins.showing("timer")) paintTimer();
   };
   window.setInterval(tick, 500);
 
@@ -261,24 +423,31 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout }: Opti
   }
 
   paintKit();
+  paintSettings();
   paintLook();
   paintTimer();
-  show(current);
+  paintTasks();
   tick();
 
   return {
     open,
-    show,
     get isOpen() {
       return isOpen;
     },
-    get app() {
-      return current;
+    get full() {
+      return full;
     },
-    // where the video should sit: in the music app, or in the desktop's corner
+    // the app in front, if any
+    get app() {
+      return wins.top() as AppId | null;
+    },
+    show: (id: AppId) => wins.open(id),
+    // where the video should sit: in the music window while it's in front,
+    // in the desktop's corner otherwise
     slot(): DOMRect | null {
       if (!isOpen || root.dataset.settled !== "true") return null;
-      return q<HTMLElement>(current === "music" ? ".ytSlot" : ".ytCorner").getBoundingClientRect();
+      const inFront = wins.top() === "music" && wins.showing("music");
+      return q<HTMLElement>(inFront ? ".ytSlot" : ".ytCorner").getBoundingClientRect();
     },
   };
 }

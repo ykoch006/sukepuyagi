@@ -12,6 +12,7 @@ import { YouTubeScreen } from "./music/youtube";
 import { loadKit, wallpaperTint } from "./laptop/kit";
 import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
+import { frameRates, reduceMotion, settings } from "./laptop/os/settings";
 import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
 import { titleLabel, trackVisits } from "./regular";
@@ -714,8 +715,34 @@ const laptop = createLaptop({
     cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
   },
   onLayout: () => placeScreen(),
+  onFull: () => applyFrameRates(),
+  onShow: (app) => {
+    if (app === "games") board.paint();
+  },
+  audio: () => sound.context,
+  openAccount: () => {
+    openLaptop(false);
+    setEditing(true);
+    $<HTMLButtonElement>('.wardrobe [data-tab="account"]').click();
+  },
+  signedIn: () => aura.server,
 });
 laptopReady = laptop;
+
+// ── settings that reach the whole café: frame rate, text size, motion ──
+function applyFrameRates() {
+  const r = frameRates(settings.value, laptop.isOpen && laptop.full);
+  cafe?.setFrameRates(r.focused, r.background);
+}
+const applySettings = () => {
+  const s = settings.value;
+  document.documentElement.style.setProperty("--text-scale", s.textSize === "small" ? "0.9" : s.textSize === "large" ? "1.15" : "1");
+  stage.dataset.motion = reduceMotion(s) ? "less" : "full";
+  applyFrameRates();
+};
+settings.onChange(applySettings);
+applySettings();
+if (import.meta.env.DEV) Object.assign(window, { settings });
 openLaptop = (on) => {
   if (on && !cafe?.seated) return;
   laptop.open(on);
@@ -790,7 +817,6 @@ const board = createTavli({
   send: (msg) => net.tavli(msg),
   online: () => net.online && cafe?.yourSeat != null,
 });
-$<HTMLButtonElement>('.dock [data-app="games"]').addEventListener("click", () => board.paint());
 
 // ── ordering at the counter ──
 const menu = $<HTMLElement>(".menu");

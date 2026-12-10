@@ -20,7 +20,9 @@ all.
 
 Click a free seat to sit, or walk with wasd. Press enter to chat. Drag to look
 around and scroll to zoom. Sound is top right. Once you're seated, the laptop
-has music, a pomodoro timer, its own look, and tavli.
+opens a small desktop: music, a pomodoro timer, its own look, tavli and
+settings, in windows you can drag and stack, with themes and a fullscreen view
+(alt+f). Settings also caps the café's frame rate and has a low-power mode.
 
 ## accounts
 
@@ -96,6 +98,7 @@ src/
     look.ts          low-res render + grain/dither/grade
     rain.ts, audio.ts
   laptop/            the laptop: apps, pomodoro timer, its look (kit)
+    os/              its desktop: windows, taskbar icons, themes, sounds, settings, kept data
   music/             the café's generated tapes and the youtube screen
   mural/             the shared mural wall: painting screen and brushes
   tavli/             the tavli board in the games app

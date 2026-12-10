@@ -50,6 +50,15 @@
 - [ ] availability status; block, mute and report (regulars update, phase B)
 - [ ] ghost mode (regulars update, phase B)
 
+## laptop update (plan and acceptance criteria in docs/LAPTOP_UPDATE.md)
+- [x] phase A: desktop foundation. windows, taskbar, icons, themes, fullscreen, shortcuts, remembered layout, settings with frame-rate caps and low power
+- [ ] phase B: productivity (notes, tasks, journal, calendar, calculator, focus, stats, files)
+- [ ] phase C: social (mail, postcards, guestbook, sessions, noticeboard); waits on the regulars update, phases B and C
+- [ ] phase D: creative (photo mode and album, mixtapes, paint, webring, receipts)
+- [ ] phase E: games (solitaire, minesweeper, chess, reversi, pet, terminal)
+- [ ] phase F: customisation (chassis, stickers, cursors, screensavers, boot)
+- [ ] phase G: music and radio, picture-in-picture, final testing
+
 ## phase 4 — café life (done; built after phase 3 and never listed here)
 - [x] the laptop: flips up when you click it. music, pomodoro timer, look (wallpaper, lid, sticker, highlight) and games apps
 - [x] music: a shared queue of the café's own generated tapes and youtube videos (searched by the server, played in sync), a "just me" private queue, skip votes, two songs each

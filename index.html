@@ -57,16 +57,12 @@
       <div class="laptop" data-open="false" aria-label="your laptop" aria-hidden="true">
         <div class="lid">
           <div class="display">
-            <div class="osBar">
-              <span class="osName">café</span>
-              <span class="osTimer"></span>
-              <span class="osClock"></span>
-              <button type="button" class="lapClose">close</button>
-            </div>
             <div class="desktop">
-              <section class="app" data-app="music" hidden>
-                <header class="appHead"><span>music</span><button type="button" class="appClose">×</button></header>
-                <div class="appBody musicApp">
+              <ul class="deskIcons" aria-label="desktop"></ul>
+              <div class="ytCorner"></div>
+              <!-- each app's insides; the window manager moves them into windows -->
+              <div class="appStash" hidden>
+                <div class="appBody musicApp" data-body="music">
                   <div class="music">
                     <div class="musicMode" role="group" aria-label="who hears it">
                       <button type="button" data-mode="room" aria-pressed="true">café</button>
@@ -85,18 +81,9 @@
                   </div>
                   <div class="ytSlot"><span>videos play here</span></div>
                 </div>
-              </section>
-              <section class="app" data-app="timer" hidden>
-                <header class="appHead"><span>timer</span><button type="button" class="appClose">×</button></header>
-                <div class="appBody timerApp"></div>
-              </section>
-              <section class="app" data-app="look" hidden>
-                <header class="appHead"><span>look</span><button type="button" class="appClose">×</button></header>
-                <div class="appBody lookApp"></div>
-              </section>
-              <section class="app" data-app="games" hidden>
-                <header class="appHead"><span>tavli</span><button type="button" class="appClose">×</button></header>
-                <div class="appBody gamesApp tavli">
+                <div class="appBody timerApp" data-body="timer"></div>
+                <div class="appBody lookApp" data-body="look"></div>
+                <div class="appBody gamesApp tavli" data-body="games">
                   <canvas class="tvBoard" width="760" height="500"></canvas>
                   <div class="tvFoot">
                     <span class="tvStatus"></span>
@@ -107,15 +94,19 @@
                     </span>
                   </div>
                 </div>
-              </section>
-              <div class="ytCorner"></div>
+              </div>
             </div>
-            <nav class="dock">
-              <button type="button" data-app="music">music</button>
-              <button type="button" data-app="timer">timer</button>
-              <button type="button" data-app="look">look</button>
-              <button type="button" data-app="games">games</button>
-            </nav>
+            <div class="taskbar">
+              <button type="button" class="startBtn" aria-expanded="false" aria-haspopup="menu">café</button>
+              <ul class="startMenu" role="menu" hidden></ul>
+              <div class="tasks" aria-label="open windows"></div>
+              <span class="tray">
+                <span class="osTimer"></span>
+                <button type="button" class="fullBtn" aria-pressed="false" title="fullscreen (alt+f)">full</button>
+                <span class="osClock"></span>
+                <button type="button" class="lapClose" title="close the laptop (esc)">close</button>
+              </span>
+            </div>
           </div>
         </div>
         <div class="base"></div>
