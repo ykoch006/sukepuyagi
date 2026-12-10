@@ -52,6 +52,8 @@ export type Appearance = {
   // your laptop, as others see it across the room: lid colour and a sticker
   laptop?: string;
   sticker?: Sticker;
+  // what you're drinking, from the counter's menu (not part of the figure itself)
+  drink?: string;
 };
 
 export const STICKERS = ["none", "star", "heart", "moon", "flower", "cat"] as const;

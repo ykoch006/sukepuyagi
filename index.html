@@ -14,9 +14,9 @@
       <span class="home">sukepuyagi</span>
       <div class="tools">
         <button type="button" data-action="laptop" aria-expanded="false" hidden>laptop</button>
+        <button type="button" data-action="order" aria-expanded="false" hidden>order</button>
         <button type="button" data-action="chat" aria-expanded="false">chat</button>
         <button type="button" data-action="names" aria-pressed="true">names</button>
-        <button type="button" data-action="tavli" aria-expanded="false">tavli</button>
         <button type="button" data-action="you" aria-expanded="false">you</button>
         <button type="button" data-action="sound" aria-expanded="false">sound</button>
         <button type="button" data-action="view">room view</button>
@@ -89,12 +89,27 @@
                 <header class="appHead"><span>look</span><button type="button" class="appClose">×</button></header>
                 <div class="appBody lookApp"></div>
               </section>
+              <section class="app" data-app="games" hidden>
+                <header class="appHead"><span>tavli</span><button type="button" class="appClose">×</button></header>
+                <div class="appBody gamesApp tavli">
+                  <canvas class="tvBoard" width="760" height="500"></canvas>
+                  <div class="tvFoot">
+                    <span class="tvStatus"></span>
+                    <span class="tvButtons">
+                      <button type="button" data-tv="join">play someone here</button>
+                      <button type="button" data-tv="house">play the house</button>
+                      <button type="button" data-tv="leave">resign</button>
+                    </span>
+                  </div>
+                </div>
+              </section>
               <div class="ytCorner"></div>
             </div>
             <nav class="dock">
               <button type="button" data-app="music">music</button>
               <button type="button" data-app="timer">timer</button>
               <button type="button" data-app="look">look</button>
+              <button type="button" data-app="games">games</button>
             </nav>
           </div>
         </div>
@@ -111,17 +126,11 @@
       <div class="chat" data-open="false" aria-label="chat"></div>
       <div class="box" hidden aria-hidden="true"><span class="boxLabel">you</span><i></i><i></i><i></i><i></i></div>
       <div class="wardrobe" data-open="false" aria-label="your look"></div>
-      <div class="tavli" data-open="false" aria-label="tavli">
-        <div class="tvHead"><span>tavli</span><button type="button" data-tv="close">close</button></div>
-        <canvas class="tvBoard" width="760" height="500"></canvas>
-        <div class="tvFoot">
-          <span class="tvStatus"></span>
-          <span class="tvButtons">
-            <button type="button" data-tv="join">play someone here</button>
-            <button type="button" data-tv="house">play the house</button>
-            <button type="button" data-tv="leave">resign</button>
-          </span>
-        </div>
+      <div class="menu" data-open="false" aria-label="the menu">
+        <div class="menuHead"><span>menu</span><button type="button" data-menu="close">close</button></div>
+        <ul class="menuList"></ul>
+        <p class="menuNote"></p>
+        <button type="button" class="menuFinish" hidden>finish your drink</button>
       </div>
 
       <p class="hint">click a free seat to sit, or walk with wasd. drag to look around, scroll to zoom.</p>

@@ -16,7 +16,8 @@ export type Song = { k: number; kind: "tape" | "yt"; id: string; title: string; 
 // a youtube search result
 export type Video = { id: string; title: string; channel: string; len: number };
 // what's playing and what's next. `skew` is server time minus this clock
-export type MusicState = { now: Song | null; queue: Song[]; skew: number };
+// skip: who's voted to skip what's playing, and how many votes it takes
+export type MusicState = { now: Song | null; queue: Song[]; skew: number; skip?: { votes: number[]; need: number } };
 export type NetEvents = {
   // connected (again): everyone already here. anyone you knew before is replaced
   welcome: (id: number, peers: Peer[], history: Line[], music: MusicState) => void;
@@ -46,6 +47,7 @@ const toMusic = (m: any): MusicState => ({
   now: m?.now ?? null,
   queue: Array.isArray(m?.queue) ? m.queue : [],
   skew: typeof m?.clock === "number" ? m.clock - Date.now() : 0,
+  skip: m?.skip && Array.isArray(m.skip.votes) ? { votes: m.skip.votes, need: Number(m.skip.need) || 1 } : undefined,
 });
 
 const RETRY_MIN = 1000;
@@ -159,6 +161,9 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     find(q: string) {
       send({ t: "find", q });
+    },
+    skip(k: number) {
+      send({ t: "skip", k });
     },
     drop(k: number) {
       send({ t: "drop", k });

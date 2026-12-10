@@ -5,6 +5,7 @@ import { createNav } from "./nav";
 import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
 import { Patron } from "./patron";
+import { disposeDrink, drinkModel, isDrink } from "./drinks";
 import type { Appearance, Sticker } from "./character";
 import { loadLook } from "./wardrobe";
 
@@ -358,6 +359,46 @@ export function createCafe(
 
   // ── editing your look: face you, keep you framed, draw a box round you ──
   let editing: "side" | "bottom" | null = null;
+
+  // ── drinks: on the table in front of you when seated, in your hand otherwise ──
+  const drinks = new Map<Patron, { id: string; obj: THREE.Group }>();
+  let making: { until: number; done: () => void } | null = null;
+  const MAKE_SECONDS = 4;
+  const holder = new THREE.Vector3();
+  function placeDrinks() {
+    for (const [p, d] of drinks) {
+      if (!patrons.includes(p) || p.look.drink !== d.id) {
+        d.obj.removeFromParent();
+        disposeDrink(d.obj);
+        drinks.delete(p);
+      }
+    }
+    for (const p of patrons) {
+      const id = p.look.drink;
+      if (!id || !isDrink(id)) continue;
+      let d = drinks.get(p);
+      if (!d) drinks.set(p, (d = { id, obj: drinkModel(id) }));
+      const seat = p.state === "seated" ? p.seat : null;
+      if (seat) {
+        // beside the laptop, on the sitter's right
+        if (d.obj.parent !== scene) scene.add(d.obj);
+        d.obj.scale.setScalar(1);
+        holder.set(-Math.cos(seat.yaw), 0, Math.sin(seat.yaw)).multiplyScalar(0.24);
+        d.obj.position.set(seat.desk.x + holder.x - Math.sin(seat.yaw) * 0.06, seat.desk.y, seat.desk.z + holder.z - Math.cos(seat.yaw) * 0.06);
+        d.obj.rotation.set(0, seat.yaw, 0);
+      } else {
+        // the hand on the side away from the bag
+        const arm = p.figure.arms[0];
+        if (!arm) continue;
+        if (d.obj.parent !== arm) arm.add(d.obj);
+        d.obj.scale.setScalar(1.15);
+        d.obj.position.set(0.015, -0.25, 0.06);
+        d.obj.rotation.set(0, 0, 0);
+      }
+    }
+  }
+  // standing by the counter (or sat at it), close enough to order
+  const nearCounter = () => you.x > -3.3 && you.x < 2.3 && you.z > -3.1 && you.z < -1.7;
   const editFocus = () => {
     const f = new THREE.Vector3(you.x, you.y + 0.62, you.z);
     // nudge the framing so you sit clear of the panel
@@ -557,8 +598,18 @@ export function createCafe(
       clock += step;
       for (const p of patrons) p.update(step, clock);
     }
-    // the barista turns now and then, as if moving between the machine and the counter
-    barista.yaw = Math.sin(clock * 0.15) * 0.9;
+    // the barista turns now and then, as if moving between the machine and the counter;
+    // making your drink they turn to the back bar, then round to hand it over
+    if (making) {
+      const left = making.until - clock;
+      barista.yaw = left > 1 ? Math.PI : Math.atan2(you.x - barista.x, you.z - barista.z);
+      if (left <= 0) {
+        const done = making.done;
+        making = null;
+        done();
+      }
+    } else barista.yaw = Math.sin(clock * 0.15) * 0.9;
+    placeDrinks();
 
     const seated = you.state === "seated";
     if (seated && !wasSeated && you.seat) {
@@ -614,6 +665,18 @@ export function createCafe(
     },
     get seated() {
       return you.state === "seated";
+    },
+    get nearCounter() {
+      return nearCounter();
+    },
+    get making() {
+      return making !== null;
+    },
+    // ask the barista for a drink; done() runs once it's in your hands
+    order: (done: () => void) => {
+      if (making) return false;
+      making = { until: clock + MAKE_SECONDS, done };
+      return true;
     },
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
     // ── the network's view of the room ──

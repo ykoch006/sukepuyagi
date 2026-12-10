@@ -158,9 +158,19 @@ let playing = null;
 const queue = [];
 let nextSong = 1;
 let songTimer = null;
-const musicState = () => ({ t: "music", now: playing, queue, clock: Date.now() });
+// votes to skip what's playing: half the room (rounded up) skips it
+const skipVotes = new Set();
+const inRoom = () => [...people.values()].filter((p) => p.look).length;
+const skipNeed = () => Math.max(1, Math.ceil(inRoom() / 2));
+const musicState = () => ({ t: "music", now: playing, queue, clock: Date.now(), skip: { votes: [...skipVotes], need: skipNeed() } });
+// someone voted or left: skip if there are enough votes now
+function checkSkip() {
+  if (playing && skipVotes.size >= skipNeed()) playNext();
+  else everyone(musicState());
+}
 function playNext() {
   clearTimeout(songTimer);
+  skipVotes.clear();
   const song = queue.shift() ?? null;
   playing = song && { ...song, at: Date.now() + SONG_GAP };
   if (playing) songTimer = setTimeout(playNext, SONG_GAP + playing.len * 1000);
@@ -219,7 +229,7 @@ const everyone = (msg) => others(-1, msg);
 const COLOR = /^#[0-9a-f]{6}$/i;
 const WORD = /^[a-z][a-z-]{0,23}$/;
 const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
-const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker"];
+const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink"];
 const FLAGS = ["headphones", "scarf"];
 function cleanLook(look) {
   if (!look || typeof look !== "object") return null;
@@ -366,6 +376,12 @@ wss.on("connection", (ws, req) => {
       queue.push({ k: nextSong++, ...song, by: me.name, byId: id });
       if (playing) everyone(musicState());
       else playNext();
+    } else if (msg.t === "skip") {
+      // vote to skip what's playing (again to take the vote back)
+      if (!playing || playing.k !== msg.k) return;
+      if (skipVotes.has(id)) skipVotes.delete(id);
+      else skipVotes.add(id);
+      checkSkip();
     } else if (msg.t === "drop") {
       // you can take back your own song, or skip it while it plays
       if (playing?.k === msg.k && playing.byId === id) playNext();
@@ -418,6 +434,9 @@ wss.on("connection", (ws, req) => {
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
     leaveBoard(id);
+    // their skip vote goes with them, and fewer votes may now be enough
+    skipVotes.delete(id);
+    if (was?.look && playing) checkSkip();
     // nobody left to listen: the music stops and the queue clears
     if (people.size === 0) {
       clearTimeout(songTimer);

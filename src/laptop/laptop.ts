@@ -1,12 +1,12 @@
 // your laptop, up close: sit down, click it, and its screen flips up in front
-// of you. a small desktop with three apps (music, timer, look) and a bar with
+// of you. a small desktop with four apps (music, timer, look, games) and a bar with
 // the time. the music app's insides are wired up in main; this runs the rest.
 
 import { STICKERS, type Sticker } from "../cafe/character";
 import { ACCENTS, LIDS, WALLPAPERS, readPicture, saveKit, wallpaperCss, type Kit } from "./kit";
 import { PHASE_NAME, Pomodoro, clock } from "./timer";
 
-export type AppId = "music" | "timer" | "look";
+export type AppId = "music" | "timer" | "look" | "games";
 const FLIP_MS = 650;
 
 type Options = {
