@@ -16,6 +16,7 @@ import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
 import { titleLabel, trackVisits } from "./regular";
 import { createCorner } from "./corner";
+import { createMural } from "./mural/editor";
 import { loadName, saveName } from "./names";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -175,6 +176,9 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     openShutter();
     setMusic(m, false);
     cafe?.setPeers(peers);
+    for (const p of peers) if (p.act) cafe?.peerAct(p.id, p.act);
+    // back after a drop: still painting
+    if (mural?.isOpen) net.act(mural.colour);
     cafe?.setAsk((seat) => net.seat(seat));
     // keep the seat you took while on your own, if nobody else has it
     const mine = cafe?.yourSeat ?? null;
@@ -223,6 +227,11 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   ink: (table, st) => corner.ink(table, st),
   page: (table, strokes) => corner.page(table, strokes),
   played: (list) => corner.setPlayed(list),
+  mural: (strokes) => mural.setAll(strokes),
+  paint: (st) => mural.add(st),
+  unpaint: (by, g) => mural.remove(by, g),
+  muraltrim: (n) => mural.trim(n),
+  act: (id, paint) => cafe?.peerAct(id, paint),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
@@ -263,7 +272,35 @@ const corner = createCorner({
   note: (t) => chat.note(t),
 });
 corner.ready();
-if (cafe) cafe.onBoard = (w) => corner.show(w);
+// the mural wall in the tatami room
+const mural = createMural({
+  net,
+  surface: () => cafe?.surfaces().mural ?? null,
+  near: () => !!cafe?.nearMural,
+  note: (t) => chat.note(t),
+  // you at the wall, brush in hand: shown on you here, and to everyone (at
+  // most about once a second as the colour changes)
+  painting: (c) => {
+    cafe?.setPainting(c);
+    paintWant = c;
+    if (!paintTimer) {
+      net.act(c);
+      paintSent = c;
+      paintTimer = window.setTimeout(function again() {
+        paintTimer = 0;
+        if (paintWant !== paintSent) {
+          net.act(paintWant);
+          paintSent = paintWant;
+          paintTimer = window.setTimeout(again, 900);
+        }
+      }, 900);
+    }
+  },
+});
+let paintWant: string | null = null;
+let paintSent: string | null = null;
+let paintTimer = 0;
+if (cafe) cafe.onBoard = (w) => (w === "mural" ? mural.open() : corner.show(w));
 const chat = createChat({
   panel: $<HTMLElement>(".chat"),
   button: $<HTMLButtonElement>('[data-action="chat"]'),

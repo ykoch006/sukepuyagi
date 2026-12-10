@@ -59,9 +59,10 @@ export function paintBoard(canvas: HTMLCanvasElement, notes: Note[]) {
   for (let y = 8; y < H; y += 14) for (let x = 8; x < W; x += 14) g.fillRect(x, y, 2, 2);
   if (!notes.length) {
     g.fillStyle = "rgba(40,30,20,0.55)";
-    g.font = "12px monospace";
+    g.font = "bold 16px monospace";
     g.textAlign = "center";
-    g.fillText("no notes yet. leave one!", W / 2, H / 2);
+    g.fillText("no notes yet.", W / 2, H / 2 - 10);
+    g.fillText("leave one!", W / 2, H / 2 + 12);
     return;
   }
   // up to 10 across two rows (the newest), 10 more behind if there are lots

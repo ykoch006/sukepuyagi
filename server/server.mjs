@@ -137,6 +137,31 @@ const cleanStroke = (st) => {
   return { c, w, p };
 };
 
+// ── the mural wall in the tatami room: one big shared painting, kept as the
+// strokes that made it. when it gets very full the oldest strokes go ──
+/** @typedef {{by: number, g: number, k: number, b: number, c: string, w: number, a: number, s: number, p: number[]}} MuralStroke */
+const MURAL_W = 1060;
+const MURAL_H = 590;
+const MURAL_STROKES = 20000;
+const MURAL_NUMBERS = 600000;
+const PAINT_BURST = 60;
+const PAINT_REFILL = 14;
+/** @type {MuralStroke[]} */
+const mural = [];
+let muralNumbers = 0;
+const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const cleanPaint = (st, by) => {
+  if (!st || typeof st !== "object" || !Array.isArray(st.p) || st.p.length < 2 || st.p.length > 400 || st.p.length % 2) return null;
+  if (!int(st.b, 0, 6) || !int(st.w, 1, 160) || !int(st.a, 5, 100) || !int(st.s, 0, 2 ** 31) || !int(st.g, 0, 1e9) || !int(st.k, 0, 1e9)) return null;
+  if (typeof st.c !== "string" || !/^#[0-9a-f]{6}$/i.test(st.c)) return null;
+  const p = [];
+  for (let i = 0; i < st.p.length; i += 2) {
+    if (!Number.isInteger(st.p[i]) || !Number.isInteger(st.p[i + 1])) return null;
+    p.push(Math.max(-40, Math.min(MURAL_W + 40, st.p[i])), Math.max(-40, Math.min(MURAL_H + 40, st.p[i + 1])));
+  }
+  return { by, g: st.g, k: st.k, b: st.b, c: st.c.toLowerCase(), w: st.w, a: st.a, s: st.s, p };
+};
+
 // ── songs played lately, for the shelf ──
 const PLAYED_MAX = 16;
 /** @type {{kind: string, id: string, title: string, channel: string, by: string, at: number}[]} */
@@ -358,6 +383,25 @@ wss.on("connection", (ws, req) => {
       others(id, { t: "ink", table, stroke: st });
       return;
     }
+    // mural paint: its own bucket as well. it comes back to the painter too,
+    // so everyone ends up with the strokes in the same order
+    if (msg?.t === "paint") {
+      me.paints = Math.min(PAINT_BURST, (me.paints ?? PAINT_BURST) + ((now - (me.paintedAt ?? now)) / 1000) * PAINT_REFILL);
+      me.paintedAt = now;
+      if (me.paints < 1 || !me.look) return;
+      me.paints -= 1;
+      const st = cleanPaint(msg.stroke, id);
+      if (!st) return;
+      mural.push(st);
+      muralNumbers += st.p.length;
+      everyone({ t: "paint", stroke: st });
+      if (mural.length > MURAL_STROKES || muralNumbers > MURAL_NUMBERS) {
+        const n = Math.ceil(mural.length * 0.05);
+        for (const old of mural.splice(0, n)) muralNumbers -= old.p.length;
+        everyone({ t: "muraltrim", n });
+      }
+      return;
+    }
     // everything else: a token bucket per connection; floods get cut off
     me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
     me.at = now;
@@ -370,12 +414,13 @@ wss.on("connection", (ws, req) => {
       me.look = look;
       me.name = cleanName(msg.name) ?? "guest";
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null });
+      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
       const since = Date.now() - HISTORY_AGE;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
       send(ws, notesState());
       send(ws, { t: "pages", pages: Object.fromEntries(pages) });
       send(ws, { t: "played", played });
+      send(ws, { t: "mural", strokes: mural });
       others(id, { t: "join", id, look, name: me.name, seat: null });
       return;
     }
@@ -498,6 +543,26 @@ wss.on("connection", (ws, req) => {
       if (i < 0) return;
       notes.splice(i, 1);
       everyone(notesState());
+    } else if (msg.t === "act") {
+      // what you're up to, for others to see: painting the mural (with this colour), or nothing
+      const act = typeof msg.paint === "string" && /^#[0-9a-f]{6}$/i.test(msg.paint) ? msg.paint.toLowerCase() : null;
+      if (act === (me.act ?? null)) return;
+      me.act = act;
+      others(id, { t: "act", id, paint: act });
+    } else if (msg.t === "unpaint") {
+      // take back your own: one gesture, or everything you've painted
+      const all = msg.all === true;
+      if (!all && !int(msg.g, 0, 1e9)) return;
+      let gone = 0;
+      for (let i = mural.length - 1; i >= 0; i--) {
+        const st = mural[i];
+        if (st.by === id && (all || st.g === msg.g)) {
+          muralNumbers -= st.p.length;
+          mural.splice(i, 1);
+          gone++;
+        }
+      }
+      if (gone) everyone(all ? { t: "unpaint", by: id, all: true } : { t: "unpaint", by: id, g: msg.g });
     } else if (msg.t === "wipe") {
       if (me.seat === null || !TABLES[me.seat]) return;
       const table = TABLES[me.seat];
