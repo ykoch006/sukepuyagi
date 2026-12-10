@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import * as Tavli from "../shared/tavli.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -102,6 +103,50 @@ const people = new Map();
 let nextId = 1;
 /** @type {{id: number, name: string, text: string, at: number}[]} */
 const history = [];
+
+// ── tavli: one board per table ──
+/** @type {Map<string, {players: (number | null)[], game: import("../shared/tavli.ts").Game | null, note: string}>} */
+const boards = new Map();
+const nameOf = (id) => people.get(id)?.name ?? "someone";
+function boardState(table) {
+  const b = boards.get(table);
+  return { t: "tavli", table, players: (b?.players ?? []).map((id) => (id === null ? null : { id, name: nameOf(id) })), game: b?.game ?? null, note: b?.note ?? "" };
+}
+// everyone sitting at that table, and the two playing
+function tellTable(table) {
+  const msg = JSON.stringify(boardState(table));
+  const b = boards.get(table);
+  for (const [pid, p] of people) {
+    if (p.ws.readyState !== p.ws.OPEN) continue;
+    if ((p.seat !== null && TABLES[p.seat] === table) || b?.players.includes(pid)) p.ws.send(msg);
+  }
+}
+// roll for whoever's turn it is; anyone who can't move passes straight on
+function settle(b) {
+  const g = b.game;
+  let passes = 0;
+  while (g && g.winner === null && Tavli.turnDone(g) && passes++ < 6) {
+    if (g.dice.length) b.note = `${nameOf(b.players[g.turn])} couldn't move`;
+    Tavli.nextTurn(g, Tavli.rollDice());
+  }
+}
+function leaveBoard(id) {
+  for (const [table, b] of boards) {
+    const side = b.players.indexOf(id);
+    if (side < 0) continue;
+    // mid-game, the one who stays wins; the board stays up to show it
+    if (b.game && b.game.winner === null) {
+      b.game.winner = side === 0 ? 1 : 0;
+      b.game.dice = [];
+      b.note = `${nameOf(id)} left the game`;
+    } else if (!b.game) b.note = "";
+    // once a game has started each player keeps their side, so an empty slot stays
+    if (b.game) b.players[side] = null;
+    else b.players.splice(side, 1);
+    if (b.players.every((p) => p === null)) boards.delete(table);
+    tellTable(table);
+  }
+}
 
 // ── music ──
 /** @typedef {{id: string, title: string, channel: string, len: number}} Video */
@@ -330,6 +375,33 @@ wss.on("connection", (ws, req) => {
         queue.splice(i, 1);
         everyone(musicState());
       }
+    } else if (msg.t === "tavli") {
+      if (me.seat === null) return;
+      const table = TABLES[me.seat];
+      let b = boards.get(table);
+      if (msg.a === "join") {
+        // a finished game makes way for a new one
+        if (b && b.game?.winner != null) b = undefined;
+        if (!b) boards.set(table, (b = { players: [], game: null, note: "" }));
+        if (b.players.includes(id) || b.players.length >= 2) return;
+        b.players.push(id);
+        b.note = b.players.length === 1 ? `${me.name} wants to play` : "";
+        if (b.players.length === 2) {
+          b.game = Tavli.newGame(Math.random() < 0.5 ? 0 : 1);
+          Tavli.startTurn(b.game, Tavli.rollDice());
+          settle(b);
+        }
+        tellTable(table);
+      } else if (msg.a === "move") {
+        const g = b?.game;
+        if (!g || g.winner !== null || b.players[g.turn] !== id) return;
+        const step = { from: msg.from, to: msg.to, die: msg.die };
+        if (![step.from, step.to, step.die].every(Number.isInteger) || !Tavli.isLegal(g, step)) return;
+        Tavli.apply(g, step);
+        b.note = g.winner !== null ? `${me.name} won` : "";
+        settle(b);
+        tellTable(table);
+      } else if (msg.a === "leave") leaveBoard(id);
     } else if (msg.t === "seat") {
       const seat = msg.seat === null ? null : Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat <= MAX_SEAT ? msg.seat : undefined;
       if (seat === undefined || seat === me.seat) return;
@@ -345,6 +417,7 @@ wss.on("connection", (ws, req) => {
     const was = people.get(id);
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
+    leaveBoard(id);
     // nobody left to listen: the music stops and the queue clears
     if (people.size === 0) {
       clearTimeout(songTimer);
