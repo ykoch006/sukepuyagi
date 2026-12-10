@@ -4,6 +4,8 @@ import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
 import type { Appearance } from "./cafe/character";
 import { Aura } from "./cafe/aura";
+import { createTavli } from "./tavli/board";
+import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
 import { YouTubeScreen } from "./music/youtube";
@@ -11,6 +13,7 @@ import { loadKit, wallpaperTint } from "./laptop/kit";
 import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
 import { createChat } from "./chat";
+import { createNameTags } from "./nametags";
 import { loadName, saveName } from "./names";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -36,6 +39,8 @@ const showWhere = () => {
   if (!status) return;
   if (status.phase === "arriving") where.textContent = "at the door";
   else if (status.phase === "walking") where.textContent = `heading to the ${status.seat}`;
+  else if (status.phase === "about") where.textContent = "on your feet";
+  else if (status.phase === "driving") where.textContent = "driving · e to get out";
   else {
     const mins = Math.floor((performance.now() - seatedAt) / 60000);
     const time = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
@@ -46,7 +51,9 @@ setInterval(showWhere, 15000);
 
 // your laptop's look travels with yours, so the room sees its lid and sticker
 const kit = loadKit();
-const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker });
+// and so does whatever you're drinking
+let drink: DrinkId | null = null;
+const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker, drink: drink ?? undefined });
 const laptopBtn = $<HTMLButtonElement>('[data-action="laptop"]');
 // set once the laptop exists
 let openLaptop = (_on: boolean) => {};
@@ -83,6 +90,8 @@ try {
       box.style.height = `${Math.round(r.height)}px`;
     },
     () => openLaptop(true),
+    (x, z, yaw, car) => net.pos(car === null ? { x, z, yaw } : { x, z, yaw, car }),
+    () => net.seat(null),
   );
   cafe.setLook(withKit(loadLook()));
   cafe.setScreenTint(wallpaperTint(kit.wallpaper));
@@ -193,6 +202,8 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   },
   seat: (id, seat) => {
     if (id === net.id) {
+      // a new table: the server sends its board, if there's a game on
+      board.clearTable();
       if (seat !== null) cafe?.confirmSeat(seat);
     } else cafe?.peerSeat(id, seat);
   },
@@ -200,11 +211,19 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   hush: (about) => chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little"),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
+  pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw, at.car),
+  tavli: (b) => {
+    board.setTable(b);
+    // someone wants a game at your table: say so, once
+    const asking = !b.game && b.players.find((p) => p && p.id !== net.id);
+    if (asking && !(laptop.isOpen && laptop.app === "games")) chat.note(`${asking.name} wants to play tavli. open games on your laptop to join.`);
+  },
   deny: () => {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
   },
   offline: () => {
+    board.clearTable();
     setMusic({ now: null, queue: [], skew: 0 }, false);
     cafe?.clearPeers();
     cafe?.setAsk(null);
@@ -228,6 +247,28 @@ const chat = createChat({
   online: () => net.online,
 });
 afterStatus = chat.refresh;
+
+// ── names over heads ──
+const stage = $<HTMLElement>(".stage");
+const namesBtn = $<HTMLButtonElement>('[data-action="names"]');
+const tags = createNameTags({
+  layer: $<HTMLElement>(".nametags"),
+  headAt: (id) => cafe?.headAt(id) ?? null,
+  people: function* () {
+    for (const id of cafe?.peerIds() ?? []) yield [id, names.get(id) ?? "guest"];
+  },
+});
+const paintNames = () => {
+  stage.dataset.names = tags.on ? "on" : "off";
+  namesBtn.setAttribute("aria-pressed", String(tags.on));
+  namesBtn.title = tags.on ? "hide names" : "show names";
+};
+namesBtn.addEventListener("click", () => {
+  tags.set(!tags.on);
+  paintNames();
+});
+paintNames();
+namesBtn.hidden = !url;
 
 // ── music ──
 // a shared queue of youtube videos and the café's own tapes (generated in the
@@ -434,6 +475,17 @@ function paintMusic() {
     const line = el("div", "line");
     line.append(el("span", "song", m.now.title));
     if (isMine(m.now)) line.append(dropButton(m.now.k, "skip"));
+    else if (mode === "room" && net.online && m.skip) {
+      // someone else's song: vote to skip it (half the room, rounded up, skips it)
+      const voted = net.id !== null && m.skip.votes.includes(net.id);
+      const b = el("button", "drop", `${voted ? "voted to skip" : "vote skip"} ${m.skip.votes.length}/${m.skip.need}`) as HTMLButtonElement;
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(voted));
+      b.title = voted ? "take your vote back" : "skip it when enough people agree";
+      const k = m.now.k;
+      b.addEventListener("click", () => net.skip(k));
+      line.append(b);
+    }
     const bar = el("div", "bar");
     bar.append(el("i", ""));
     musicNow.append(line, el("span", "by", mode === "me" ? m.now.channel : `${m.now.channel} · queued by ${byWho(m.now)}`), bar);
@@ -502,6 +554,7 @@ const laptop = createLaptop({
       chat.open(false);
     }
     cafe?.focusLaptop(on);
+    cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
   },
   onLayout: () => placeScreen(),
 });
@@ -551,6 +604,7 @@ const editor = createEditor(
 );
 const setEditing = (on: boolean) => {
   editor.open(on);
+  cafe?.setMovable(!on && !laptop.isOpen);
   youBtn.setAttribute("aria-expanded", String(on));
   if (on) {
     mixer.dataset.open = "false";
@@ -569,6 +623,115 @@ window.addEventListener("keydown", (e) => {
     chat.open(true);
   }
 });
+
+// ── tavli, in the laptop's games app ──
+const gamesApp = $<HTMLElement>(".gamesApp");
+const board = createTavli({
+  root: gamesApp,
+  myId: () => net.id,
+  send: (msg) => net.tavli(msg),
+  online: () => net.online && cafe?.yourSeat != null,
+});
+$<HTMLButtonElement>('.dock [data-app="games"]').addEventListener("click", () => board.paint());
+
+// ── ordering at the counter ──
+const menu = $<HTMLElement>(".menu");
+const orderBtn = $<HTMLButtonElement>('[data-action="order"]');
+const menuList = $<HTMLUListElement>(".menuList");
+const menuNote = $<HTMLElement>(".menuNote");
+const menuFinish = $<HTMLButtonElement>(".menuFinish");
+const wearDrink = (d: DrinkId | null) => {
+  drink = d;
+  cafe?.setLook(withKit(lookNow));
+  net.look(withKit(lookNow));
+};
+const paintMenu = () => {
+  const busy = !!cafe?.making;
+  for (const b of menuList.querySelectorAll<HTMLButtonElement>("button")) {
+    b.disabled = busy;
+    b.setAttribute("aria-pressed", String(b.dataset.drink === drink));
+  }
+  menuFinish.hidden = !drink || busy;
+};
+for (const item of MENU) {
+  const li = document.createElement("li");
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.drink = item.id;
+  b.textContent = item.name;
+  const small = document.createElement("small");
+  small.textContent = item.note;
+  b.append(small);
+  b.addEventListener("click", () => {
+    if (!cafe?.order(() => {
+      wearDrink(item.id);
+      menuNote.textContent = `here's your ${item.name}.`;
+      paintMenu();
+    }))
+      return;
+    menuNote.textContent = `the barista is making your ${item.name}…`;
+    paintMenu();
+  });
+  li.append(b);
+  menuList.append(li);
+}
+menuFinish.addEventListener("click", () => {
+  if (drink) menuNote.textContent = `you finished your ${drinkName(drink)}.`;
+  wearDrink(null);
+  paintMenu();
+});
+const openMenu = (on: boolean) => {
+  menu.dataset.open = String(on);
+  orderBtn.setAttribute("aria-expanded", String(on));
+  if (on) {
+    if (wardrobe.dataset.open === "true") setEditing(false);
+    if (!cafe?.making) menuNote.textContent = drink ? `you have a ${drinkName(drink)}.` : "";
+    paintMenu();
+  }
+};
+orderBtn.addEventListener("click", () => openMenu(menu.dataset.open !== "true"));
+$<HTMLButtonElement>('[data-menu="close"]').addEventListener("click", () => openMenu(false));
+// ── driving: the button shows by a car in the car park, and while you drive ──
+const driveBtn = $<HTMLButtonElement>('[data-action="drive"]');
+const toggleDrive = () => {
+  if (!cafe) return;
+  const was = cafe.driving;
+  if (!cafe.toggleDrive()) {
+    if (was) chat.note("nowhere to stand out here. drive back into town, or take \"back to café\".");
+    return;
+  }
+  if (!was) chat.note("wasd or the arrows to drive, space to brake, e to get out.");
+  paintDrive();
+};
+const paintDrive = () => {
+  const on = !!cafe?.driving;
+  driveBtn.hidden = !on && !cafe?.canDrive;
+  driveBtn.textContent = on ? "get out" : "drive";
+  homeBtn.hidden = !cafe?.away;
+};
+driveBtn.addEventListener("click", toggleDrive);
+// back to the café door in one go, from the road or the country (the car goes home)
+const homeBtn = $<HTMLButtonElement>('[data-action="home"]');
+homeBtn.addEventListener("click", () => {
+  cafe?.goHome();
+  paintDrive();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyE" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+  if (cafe?.driving || cafe?.canDrive) toggleDrive();
+});
+// the order button shows up by the counter; walk away and the menu closes
+setInterval(() => {
+  paintDrive();
+  const near = !!cafe?.nearCounter;
+  orderBtn.hidden = !near;
+  if (!near && menu.dataset.open === "true" && !cafe?.making) openMenu(false);
+}, 250);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && menu.dataset.open === "true") openMenu(false);
+});
+if (import.meta.env.DEV) Object.assign(window, { wearDrink });
 
 viewBtn.addEventListener("click", () => cafe?.setView(cafe.view === "seat" ? "room" : "seat"));
 

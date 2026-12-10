@@ -34,6 +34,12 @@ export class Patron {
   private afterRise: (() => void) | null = null;
   // called on reaching the end of a walk that has no seat at the end
   private arrive: (() => void) | null = null;
+  // walking by hand (keys), not along a path
+  private manual = false;
+  // how brisk the walk is: 1 indoors, faster out on the street
+  pace = 1;
+  // following someone else's walk: keep stepping briefly between their updates
+  private grace = 0;
 
   look: Appearance;
 
@@ -70,6 +76,7 @@ export class Patron {
 
   // walk the route, then climb onto the seat. if already seated, get up first.
   goTo(seat: Seat, route: THREE.Vector2[]) {
+    this.manual = false;
     const start = () => {
       this.seat = seat;
       this.arrive = null;
@@ -98,6 +105,66 @@ export class Patron {
     } else start();
   }
 
+  // walk by hand in this direction (world x/z; zero to stop). seated, it stands
+  // you up first. free says whether a spot on the floor can be stood on.
+  steer(dx: number, dz: number, dt: number, free: (x: number, z: number) => boolean) {
+    if (this.state === "seated" || this.state === "climb") {
+      this.getUp(() => {});
+      return;
+    }
+    if (this.state === "rise") return;
+    this.path = [];
+    this.seat = null;
+    this.arrive = null;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-3) {
+      if (this.manual) {
+        this.manual = false;
+        this.state = "idle";
+        this.speed = 0;
+      }
+      return;
+    }
+    this.manual = true;
+    this.state = "walk";
+    const ux = dx / len;
+    const uz = dz / len;
+    this.speed += (WALK * this.pace - this.speed) * Math.min(1, dt * 8);
+    const step = this.speed * dt;
+    // slide along whatever's in the way instead of stopping dead
+    const nx = this.x + ux * step;
+    const nz = this.z + uz * step;
+    if (free(nx, nz)) {
+      this.x = nx;
+      this.z = nz;
+    } else if (free(nx, this.z)) this.x = nx;
+    else if (free(this.x, nz)) this.z = nz;
+    this.yaw = lerpAngle(this.yaw, Math.atan2(ux, uz), Math.min(1, dt * 12));
+    this.phase += dt * (2.2 + this.speed * 1.55);
+  }
+
+  // someone else walking by hand: head for where they last said they were
+  follow(x: number, z: number, yaw: number) {
+    if (this.state === "rise") return;
+    if (this.state !== "seated" && this.state !== "climb" && Math.hypot(x - this.x, z - this.z) > 4) {
+      // too far to have walked (they jumped, or we just met): just be there
+      this.place(x, z, yaw);
+      return;
+    }
+    this.getUp(() => {
+      this.seat = null;
+      this.arrive = null;
+      this.manual = false;
+      this.path = [new THREE.Vector2(x, z)];
+      this.state = "walk";
+      this.grace = 0.35;
+    });
+  }
+
+  get walkingByHand() {
+    return this.manual;
+  }
+
   // where they stand on the floor, for routing from wherever they are now
   get standPoint() {
     if (this.seat && (this.state === "seated" || this.state === "climb" || this.state === "rise")) return this.seat.stand.clone();
@@ -105,7 +172,7 @@ export class Patron {
   }
 
   update(dt: number, time: number) {
-    if (this.state === "walk") this.walk(dt);
+    if (this.state === "walk" && !this.manual) this.walk(dt);
     else if (this.state === "climb" && this.seat) {
       this.t = Math.min(1, this.t + dt / CLIMB);
       const k = this.t * this.t * (3 - 2 * this.t);
@@ -141,6 +208,12 @@ export class Patron {
 
   private walk(dt: number) {
     const target = this.path[0];
+    if (!target && this.grace > 0 && !this.seat) {
+      // caught up with them: keep the stride going till the next update
+      this.grace -= dt;
+      this.phase += dt * (2.2 + this.speed * 1.55);
+      return;
+    }
     if (!target) {
       // reached the stand point: turn and climb on
       this.speed = 0;
@@ -160,7 +233,7 @@ export class Patron {
     const dx = target.x - this.x;
     const dz = target.y - this.z;
     const d = Math.hypot(dx, dz);
-    this.speed += (WALK - this.speed) * Math.min(1, dt * 6);
+    this.speed += (WALK * this.pace - this.speed) * Math.min(1, dt * 6);
     const step = this.speed * dt;
     if (d <= step) {
       this.x = target.x;

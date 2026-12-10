@@ -9,6 +9,8 @@ const LOG_MAX = 60;
 const BUBBLE_BASE = 4000;
 const BUBBLE_PER_CHAR = 60;
 const BUBBLE_MAX = 10000;
+// how many lines one person can have up at once; older ones go first
+const STACK_MAX = 3;
 
 type Pos = { x: number; y: number } | null;
 export type ChatOptions = {
@@ -67,35 +69,47 @@ export function createChat(o: ChatOptions) {
   };
 
   // ── bubbles ──
-  const bubbles = new Map<number | null, { el: HTMLElement; until: number }>();
+  // one stack per speaker over their head: newest at the bottom, each line
+  // leaving on its own timer
+  type Said = { el: HTMLElement; until: number };
+  const bubbles = new Map<number | null, { el: HTMLElement; lines: Said[] }>();
   let raf = 0;
   const place = () => {
     raf = 0;
     const now = performance.now();
     for (const [id, b] of bubbles) {
-      if (now > b.until) {
+      b.lines = b.lines.filter((l) => {
+        if (now <= l.until) return true;
+        l.el.remove();
+        return false;
+      });
+      if (!b.lines.length) {
         b.el.remove();
         bubbles.delete(id);
         continue;
       }
+      for (const l of b.lines) l.el.dataset.fading = String(l.until - now < 600);
       const at = o.headAt(id);
       b.el.hidden = !at;
       if (at) b.el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -100%)`;
-      b.el.dataset.fading = String(b.until - now < 600);
     }
     if (bubbles.size) raf = requestAnimationFrame(place);
   };
   const bubble = (id: number | null, line: Line) => {
     let b = bubbles.get(id);
     if (!b) {
-      b = { el: document.createElement("div"), until: 0 };
+      b = { el: document.createElement("div"), lines: [] };
       b.el.className = "bubble";
       o.bubbles.append(b.el);
       bubbles.set(id, b);
     }
-    b.el.dataset.scope = line.scope;
-    b.el.textContent = line.text;
-    b.until = performance.now() + Math.min(BUBBLE_MAX, BUBBLE_BASE + line.text.length * BUBBLE_PER_CHAR);
+    const el = document.createElement("p");
+    el.className = "said";
+    el.dataset.scope = line.scope;
+    el.textContent = line.text;
+    b.el.append(el);
+    b.lines.push({ el, until: performance.now() + Math.min(BUBBLE_MAX, BUBBLE_BASE + line.text.length * BUBBLE_PER_CHAR) });
+    while (b.lines.length > STACK_MAX) b.lines.shift()!.el.remove();
     if (!raf) raf = requestAnimationFrame(place);
   };
   const dropBubble = (id: number | null) => {

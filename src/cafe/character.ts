@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeChildren } from "./batch";
 
 // the /drive character: big smooth head with a painted pixel face, gumdrop coat,
@@ -51,6 +52,8 @@ export type Appearance = {
   // your laptop, as others see it across the room: lid colour and a sticker
   laptop?: string;
   sticker?: Sticker;
+  // what you're drinking, from the counter's menu (not part of the figure itself)
+  drink?: string;
 };
 
 export const STICKERS = ["none", "star", "heart", "moon", "flower", "cat"] as const;
@@ -330,9 +333,52 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   body.add(mesh(new THREE.LatheGeometry(profile, 32, Math.PI), tailored ? new THREE.MeshLambertMaterial({ map: tailored }) : smooth(look.coat)));
 
   if (look.bag) {
-    const bag = mesh(new THREE.CapsuleGeometry(0.06, 0.05, 4, 8), smooth(look.bag), -0.18, 0.2, 0.03);
-    bag.rotation.z = Math.PI / 2;
+    // a soft messenger bag on the left hip; its strap runs across the chest,
+    // over the right shoulder and down the back, lying on the coat
+    const leather = smooth(look.bag);
+    const flapMat = smooth(shade(look.bag, 0.82));
+    const bag = new THREE.Group();
+    bag.position.set(-0.2, 0.2, -0.015);
+    bag.rotation.set(0, 0.12, 0.06);
+    bag.add(mesh(new RoundedBoxGeometry(0.055, 0.115, 0.16, 2, 0.018), leather));
+    // the flap: over the top and two thirds down the outside
+    bag.add(mesh(new RoundedBoxGeometry(0.062, 0.016, 0.166, 2, 0.007), flapMat, 0, 0.052, 0));
+    bag.add(mesh(new RoundedBoxGeometry(0.014, 0.08, 0.166, 2, 0.006), flapMat, -0.027, 0.018, 0));
+    // a buckle and its little strap
+    bag.add(mesh(new THREE.BoxGeometry(0.006, 0.05, 0.016), smooth(shade(look.bag, 0.6)), -0.035, 0.0, 0));
+    bag.add(mesh(new THREE.BoxGeometry(0.008, 0.016, 0.026), smooth("#b9a47c"), -0.036, -0.012, 0));
     body.add(bag);
+
+    // the coat's radius at a height, from its profile, so the strap can lie on it
+    const radiusAt = (y: number) => {
+      for (let i = 1; i < profile.length; i++) {
+        const a = profile[i - 1];
+        const b = profile[i];
+        if (y <= b.y) return a.x + ((b.x - a.x) * (y - a.y)) / Math.max(1e-6, b.y - a.y);
+      }
+      return profile[profile.length - 1].x;
+    };
+    // round the body from the bag (left side) to the right shoulder, front and back
+    const strapPath = (from: number, to: number) => {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 14; i++) {
+        const t = i / 14;
+        const y = THREE.MathUtils.lerp(0.25, 0.5, t);
+        const angle = THREE.MathUtils.lerp(from, to, t);
+        const r = radiusAt(y) + 0.011;
+        pts.push(new THREE.Vector3(Math.sin(angle) * r, y, Math.cos(angle) * r));
+      }
+      return pts;
+    };
+    // over the top of the shoulder, joining the two
+    const front = strapPath(-1.45, 0.75);
+    // the back half goes the other way round, behind, to the same shoulder
+    const back = strapPath(-1.75, -(2 * Math.PI - 2.39));
+    const over = [front[front.length - 1], new THREE.Vector3(0.075, 0.535, 0.0), back[back.length - 1]];
+    for (const pts of [front, back, over]) {
+      const curve = new THREE.CatmullRomCurve3(pts);
+      body.add(mesh(new THREE.TubeGeometry(curve, pts.length * 3, 0.0085, 4, false), leather));
+    }
   }
 
   const arms: THREE.Group[] = [];

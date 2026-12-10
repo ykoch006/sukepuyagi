@@ -5,12 +5,17 @@ import { createNav } from "./nav";
 import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
 import { Patron } from "./patron";
+import { disposeDrink, drinkModel, isDrink } from "./drinks";
+import { CAR_KINDS, Car, SPECS, STEP, lightCar, makeBeam, poseCar, streetWorld } from "./drive";
+import { buildVehicle } from "./cars/vehicles";
+import type { Model } from "./cars/truck";
 import type { Appearance, Sticker } from "./character";
 import { loadLook } from "./wardrobe";
 
 export type ViewMode = "room" | "seat";
 export type Status = {
-  phase: "arriving" | "walking" | "seated";
+  // about: on your feet, walking around by hand
+  phase: "arriving" | "walking" | "seated" | "about" | "driving";
   seat: string | null;
   view: ViewMode;
 };
@@ -21,13 +26,11 @@ const FPS_FOCUSED = Infinity;
 // still drawn while you work in another window, just rarely
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
+// on foot outside you cover ground faster: it's a long way round the block
+const OUTDOOR_PACE = 2.6;
+// how far past the road the chase camera may hang (over the pavement)
+const SIDEWALK = 1.6;
 
-// placeholder regulars until other people can be here; they show what a taken seat looks like
-const REGULARS: { look: Appearance; seat: [string, number] }[] = [
-  { look: { skin: "#d9b49a", hair: "#4a2c1c", coat: "#5b3a3a" }, seat: ["table by the counter", 1] },
-  { look: { skin: "#f0d8c4", hair: "#c9c2b8", coat: "#2f4a3a", bag: "#6b5a40" }, seat: ["counter", 1] },
-  { look: { skin: "#a8765a", hair: "#151515", coat: "#3a4660" }, seat: ["tatami room", 2] },
-];
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
 // laptop stickers: tiny pixel drawings with a white die-cut edge, made once each
@@ -104,6 +107,10 @@ export function createCafe(
   onBox: (box: { left: number; top: number; width: number; height: number } | null) => void = () => {},
   // you clicked your own laptop
   onLaptop: () => void = () => {},
+  // walking by hand: where you are now (sent a few times a second while you move)
+  onMove: (x: number, z: number, yaw: number, car: number | null) => void = () => {},
+  // you got up from your seat by walking off
+  onLeaveSeat: () => void = () => {},
 ) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
   renderer.setPixelRatio(1);
@@ -134,16 +141,6 @@ export function createCafe(
   scene.add(you.figure.root);
   patrons.push(you);
 
-  for (const r of REGULARS) {
-    const seat = room.seats.filter((s) => s.label === r.seat[0])[r.seat[1]];
-    const p = new Patron(r.look, seat.id * 13.7);
-    p.place(seat.stand.x, seat.stand.y, seat.yaw);
-    p.goTo(seat, []);
-    scene.add(p.figure.root);
-    patrons.push(p);
-    taken.set(seat.id, p);
-    setLaptop(p, seat, false);
-  }
 
   const barista = new Patron(BARISTA, 77);
   barista.place(room.barista.x, room.barista.z, 0);
@@ -266,6 +263,42 @@ export function createCafe(
     wasSeated = false;
   };
 
+  // ── snow: flakes in a box that travels with the camera, each wrapping round
+  // inside it, so it's always snowing wherever you look outdoors ──
+  const FLAKES = 4500;
+  const SNOW = { w: 70, h: 30 };
+  const flakePos = new Float32Array(FLAKES * 3);
+  const flakeSeed = new Float32Array(FLAKES * 3);
+  for (let i = 0; i < FLAKES; i++) {
+    flakeSeed[i * 3] = Math.random() * SNOW.w;
+    flakeSeed[i * 3 + 1] = Math.random() * SNOW.h;
+    flakeSeed[i * 3 + 2] = Math.random() * SNOW.w;
+  }
+  const flakeGeo = new THREE.BufferGeometry();
+  flakeGeo.setAttribute("position", new THREE.BufferAttribute(flakePos, 3));
+  const snow = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: "#eef0f8", size: 0.07, sizeAttenuation: true, transparent: true, opacity: 0.85, depthWrite: false }));
+  snow.frustumCulled = false;
+  scene.add(snow);
+  const wrap = (v: number, n: number) => ((v % n) + n) % n;
+  const fallSnow = (t: number, at: THREE.Vector3, show: boolean) => {
+    snow.visible = show;
+    if (!show) return;
+    const p = flakePos;
+    for (let i = 0; i < FLAKES; i++) {
+      const sx = flakeSeed[i * 3];
+      const sy = flakeSeed[i * 3 + 1];
+      const sz = flakeSeed[i * 3 + 2];
+      // drifting down at ~1 m/s, swaying a little, a slow wind from the west
+      const y = wrap(sy - t * (0.8 + (i % 7) * 0.06), SNOW.h);
+      const x = wrap(sx + t * 0.6 + Math.sin(t * 0.7 + i) * 0.4 - at.x, SNOW.w);
+      const z = wrap(sz + Math.cos(t * 0.6 + i * 1.3) * 0.4 - at.z, SNOW.w);
+      p[i * 3] = at.x + x - SNOW.w / 2;
+      p[i * 3 + 1] = at.y + y - SNOW.h / 2;
+      p[i * 3 + 2] = at.z + z - SNOW.w / 2;
+    }
+    flakeGeo.attributes.position.needsUpdate = true;
+  };
+
   // marker over the seat under the pointer
   const marker = new THREE.Mesh(
     new THREE.ConeGeometry(0.07, 0.14, 4).rotateX(Math.PI),
@@ -275,12 +308,301 @@ export function createCafe(
   scene.add(marker);
   let hovered: Seat | null = null;
 
+  // ── walking by hand: wasd or the arrow keys, relative to the camera ──
+  const held = new Set<string>();
+  const KEYS: Record<string, [number, number]> = {
+    KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
+    KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+  };
+  let movable = true;
+  let roamed = false;
+  let sentAt = 0;
+  let following = false;
+  const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, select, [contenteditable]");
+  const keyDown = (e: KeyboardEvent) => {
+    if (!(e.code in KEYS) || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    held.add(e.code);
+    if (movable) e.preventDefault();
+  };
+  const keyUp = (e: KeyboardEvent) => held.delete(e.code);
+  const blur = () => held.clear();
+  window.addEventListener("keydown", keyDown);
+  window.addEventListener("keyup", keyUp);
+  window.addEventListener("blur", blur);
+  const walkByHand = (dt: number) => {
+    let ix = 0;
+    let iz = 0;
+    if (movable) for (const k of held) [ix, iz] = [ix + KEYS[k][0], iz + KEYS[k][1]];
+    const moving = ix !== 0 || iz !== 0;
+    if (!moving && !you.walkingByHand) return;
+    if (moving && you.seat) {
+      // walking off: the seat's free again
+      taken.delete(you.seat.id);
+      setLaptop(you, null, false);
+      wasSeated = false;
+      onLeaveSeat();
+    }
+    const yaw = rig.view.yaw;
+    // the camera looks along -(sin yaw, cos yaw); right is a quarter turn from that
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    you.steer(fx * iz + -fz * ix, fz * iz + fx * ix, dt, nav.walkable);
+    if (!you.walkingByHand && moving) return; // still getting up
+    roamed = true;
+    following = true;
+    const now = performance.now();
+    if (!moving || now - sentAt > 100) {
+      sentAt = now;
+      onMove(you.x, you.z, you.yaw, null);
+    }
+  };
+
+  // ── the car park's cars, and driving one ──
+  const lot = room.town.spaces.map((home, i) => {
+    const kind = CAR_KINDS[i % CAR_KINDS.length];
+    const model = buildVehicle(kind);
+    model.root.traverse((o) => (o.castShadow = true));
+    lightCar(model, false);
+    const mesh = model.root;
+    mesh.position.set(home.x, 0, home.z);
+    mesh.rotation.y = home.yaw;
+    scene.add(mesh);
+    return { home, mesh, model, kind, spec: SPECS[kind] };
+  });
+  const parkedRect = (i: number) => {
+    const h = lot[i].home;
+    const { halfW, halfL } = lot[i].spec;
+    return { x0: h.x - halfW, x1: h.x + halfW, z0: h.z - halfL, z1: h.z + halfL };
+  };
+  // other people's cars, out on the road
+  const peerCars = new Map<number, { i: number; mesh: THREE.Group; model: Model; car: Car; x: number; z: number; yaw: number }>();
+  const carTaken = (i: number) => (driving?.i === i) || [...peerCars.values()].some((c) => c.i === i);
+  // the drive game's physics, on the café's streets. buildings, walls and poles
+  // are solid; so are parked cars and other people's; whoever's driving isn't
+  const world = streetWorld(
+    room.town.drivable.slice(0, 4),
+    () => [
+      ...lot.map((_, i) => i).filter((i) => !carTaken(i)).map(parkedRect),
+      ...[...peerCars.values()].map((c) => ({ x0: c.x - 0.9, x1: c.x + 0.9, z0: c.z - 0.9, z1: c.z + 0.9 })),
+    ],
+    [...room.obstacles, ...room.town.walls],
+    room.town.country,
+  );
+  let acc = 0;
+  // the camera trails the car's heading loosely, as in the drive game
+  let camYaw = 0;
+  const baseFov = camera.fov;
+  const { beam, fit: fitBeam } = makeBeam();
+  // the beam stays in the scene, dark, when nobody's driving: taking a light out
+  // or putting one in makes every material recompile, a visible hitch
+  scene.add(beam, beam.target);
+  const parkBeam = () => {
+    beam.intensity = 0;
+    scene.add(beam, beam.target);
+  };
+  let driving: { i: number; car: Car } | null = null;
+  // the nearest free car within reach of you, on foot
+  const carNearby = () => {
+    if (driving || you.seat) return null;
+    let best: number | null = null;
+    let bestD = 3.6;
+    lot.forEach((c, i) => {
+      if (carTaken(i)) return;
+      const d = Math.hypot(c.home.x - you.x, c.home.z - you.z);
+      if (d < bestD) [best, bestD] = [i, d];
+    });
+    return best;
+  };
+  const getIn = () => {
+    const i = carNearby();
+    if (i === null) return false;
+    const h = lot[i].home;
+    const car = new Car(lot[i].spec);
+    car.placeAt(world, h.x, h.z, h.yaw);
+    driving = { i, car };
+    camYaw = h.yaw;
+    acc = 0;
+    fitBeam(lot[i].model.lamp);
+    lot[i].model.body.add(beam, beam.target);
+    beam.intensity = 18;
+    lightCar(lot[i].model, true);
+    you.place(h.x, h.z, h.yaw);
+    you.figure.root.visible = false;
+    following = true;
+    roamed = true;
+    onMove(h.x, h.z, h.yaw, i);
+    return true;
+  };
+  // out by the driver's door (or wherever there's room); the car goes back to its space
+  const getOut = (): boolean => {
+    if (!driving) return false;
+    const { car, i } = driving;
+    const fx = Math.sin(car.yaw);
+    const fz = Math.cos(car.yaw);
+    const tries = [
+      [fz * 1.4, -fx * 1.4],
+      [-fz * 1.4, fx * 1.4],
+      [-fx * 2.3, -fz * 2.3],
+      [fx * 2.3, fz * 2.3],
+    ];
+    const spot = tries.find(([dx, dz]) => nav.walkable(car.x + dx, car.z + dz));
+    // out in the country there's nowhere to stand: drive back, or go straight to the café
+    if (!spot) return false;
+    driving = null;
+    const h = lot[i].home;
+    lot[i].mesh.position.set(h.x, 0, h.z);
+    lot[i].mesh.rotation.y = h.yaw;
+    lightCar(lot[i].model, false);
+    const parked = new Car(lot[i].spec);
+    parked.placeAt(world, h.x, h.z, h.yaw);
+    poseCar(lot[i].model, parked);
+    camera.fov = baseFov;
+    camera.updateProjectionMatrix();
+    parkBeam();
+    you.place(car.x + spot[0], car.z + spot[1], car.yaw);
+    you.figure.root.visible = true;
+    onMove(you.x, you.z, you.yaw, null);
+    return true;
+  };
+  // the drive game's controls: w/s or the arrows, a/d to steer, space for the handbrake
+  const drive = (dt: number) => {
+    if (!driving) return;
+    const { car, i } = driving;
+    const has = (...codes: string[]) => movable && codes.some((c) => held.has(c));
+    const input = {
+      throttle: (has("KeyW", "ArrowUp") ? 1 : 0) - (has("KeyS", "ArrowDown") ? 1 : 0),
+      steer: (has("KeyD", "ArrowRight") ? 1 : 0) - (has("KeyA", "ArrowLeft") ? 1 : 0),
+      handbrake: has("Space"),
+    };
+    // fixed steps, as the drive game takes them
+    acc += Math.min(0.1, dt);
+    while (acc >= STEP) {
+      car.step(STEP, input, world);
+      acc -= STEP;
+    }
+    car.impact = car.landing = 0;
+    car.knocked = [];
+    poseCar(lot[i].model, car);
+    lightCar(lot[i].model, true, car.braking);
+    you.place(car.x, car.z, car.yaw);
+    you.figure.root.visible = false;
+    const now = performance.now();
+    if (now - sentAt > 100) {
+      sentAt = now;
+      onMove(car.x, car.z, car.yaw, i);
+    }
+  };
+  // the drive game's chase camera: further back and higher with speed, looking a
+  // little ahead, the view widening as you go
+  const chase = (dt: number, car: Car) => {
+    const dy = Math.atan2(Math.sin(car.yaw - camYaw), Math.cos(car.yaw - camYaw));
+    camYaw += dy * (1 - Math.exp(-dt * 3));
+    const speed = car.speed;
+    const dist = car.spec.camDist + speed * 0.07;
+    const hgt = car.spec.camHeight + speed * 0.03;
+    const ahead = 3;
+    const focusY = car.y + car.spec.camHeight * 0.27;
+    rig.frame({
+      focus: new THREE.Vector3(car.x + Math.sin(car.yaw) * ahead, focusY, car.z + Math.cos(car.yaw) * ahead),
+      yaw: camYaw + Math.PI,
+      pitch: Math.atan2(hgt - focusY, dist + ahead),
+      dist: Math.min(dist + ahead, chaseDist(car, dist + ahead)),
+    });
+    const fov = Math.min(baseFov + 18, baseFov + speed * 0.5);
+    if (Math.abs(camera.fov - fov) > 0.05) {
+      camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 4));
+      camera.updateProjectionMatrix();
+    }
+  };
+  // the chase camera comes in closer rather than sit inside a building behind you
+  const chaseDist = (car: Car, want: number) => {
+    const bx = -Math.sin(camYaw);
+    const bz = -Math.cos(camYaw);
+    for (let t = 1.5; t <= want; t += 0.25) {
+      const x = car.x + bx * t;
+      const z = car.z + bz * t;
+      if (room.obstacles.some((o) => o.x1 - o.x0 > 1 && o.z1 - o.z0 > 1 && x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1)) return Math.max(2.6, t - 0.6);
+      if (room.town.country.contains(x, z)) continue;
+      if (!room.town.drivable.some((r) => x > r.x0 - SIDEWALK && x < r.x1 + SIDEWALK && z > r.z0 - SIDEWALK && z < r.z1 + SIDEWALK)) return Math.max(2.6, t - 0.6);
+    }
+    return want;
+  };
+  // someone else's car glides to where they say it is
+  const movePeerCars = (dt: number) => {
+    const k = 1 - Math.exp(-dt * 10);
+    for (const [id, c] of peerCars) {
+      const p = peers.get(id);
+      if (!p) {
+        dropPeerCar(id);
+        continue;
+      }
+      p.figure.root.visible = false;
+      // glide towards the last reported spot, rolling the wheels as it goes
+      const pc = c.car;
+      const step = Math.hypot(c.x - pc.x, c.z - pc.z) * k;
+      pc.x += (c.x - pc.x) * k;
+      pc.z += (c.z - pc.z) * k;
+      pc.yaw += Math.atan2(Math.sin(c.yaw - pc.yaw), Math.cos(c.yaw - pc.yaw)) * k;
+      pc.y = world.height(pc.x, pc.z);
+      pc.frontSpin += step / pc.spec.wheelR;
+      pc.rearSpin = pc.frontSpin;
+      poseCar(c.model, pc);
+      p.place(pc.x, pc.z, pc.yaw);
+    }
+  };
+  const dropPeerCar = (id: number) => {
+    const c = peerCars.get(id);
+    if (!c) return;
+    peerCars.delete(id);
+    scene.remove(c.mesh);
+    lot[c.i].mesh.visible = true;
+    const p = peers.get(id);
+    if (p) p.figure.root.visible = true;
+  };
+
+  // where someone else is, standing or driving
+  const peerPos = (id: number, x: number, z: number, yaw: number, car?: number) => {
+    const p = peers.get(id);
+    if (!p) return;
+    if (p.seat) freeSeatOf(p);
+    setLaptop(p, null, false);
+    const had = peerCars.get(id);
+    if (car !== undefined && lot[car]) {
+      // driving: hide them and the parked car, show the car on the road
+      if (had && had.i !== car) dropPeerCar(id);
+      let c = peerCars.get(id);
+      if (!c) {
+        const model = buildVehicle(lot[car].kind);
+        lightCar(model, true);
+        const mesh = model.root;
+        mesh.position.set(x, 0, z);
+        mesh.rotation.y = yaw;
+        scene.add(mesh);
+        const pc = new Car(lot[car].spec);
+        pc.placeAt(world, x, z, yaw);
+        peerCars.set(id, (c = { i: car, mesh, model, car: pc, x, z, yaw }));
+        lot[car].mesh.visible = false;
+        // you were in it? not any more
+        if (driving?.i === car) getOut();
+      }
+      Object.assign(c, { x, z, yaw });
+      return;
+    }
+    if (had) {
+      // just got out: they're standing there
+      dropPeerCar(id);
+      p.place(x, z, yaw);
+      return;
+    }
+    p.follow(x, z, yaw);
+  };
+
   // ── state ──
   let view: ViewMode = "room";
   let wasSeated = false;
   let lastStatus = "";
   const status = () => {
-    const phase: Status["phase"] = you.state === "seated" ? "seated" : you.seat ? "walking" : "arriving";
+    const phase: Status["phase"] = driving ? "driving" : you.state === "seated" ? "seated" : you.seat ? "walking" : roamed ? "about" : "arriving";
     const s: Status = { phase, seat: you.seat?.label ?? null, view };
     const key = JSON.stringify(s);
     if (key === lastStatus) return;
@@ -299,6 +621,9 @@ export function createCafe(
   };
   const goSit = (seat: Seat) => {
     if (you.seat === seat) return;
+    // park first (the car goes back to its space), then walk over
+    if (driving) getOut();
+    following = false;
     const holder = taken.get(seat.id);
     if (holder && holder !== you) return;
     if (you.seat) taken.delete(you.seat.id);
@@ -319,6 +644,46 @@ export function createCafe(
 
   // ── editing your look: face you, keep you framed, draw a box round you ──
   let editing: "side" | "bottom" | null = null;
+
+  // ── drinks: on the table in front of you when seated, in your hand otherwise ──
+  const drinks = new Map<Patron, { id: string; obj: THREE.Group }>();
+  let making: { until: number; done: () => void } | null = null;
+  const MAKE_SECONDS = 4;
+  const holder = new THREE.Vector3();
+  function placeDrinks() {
+    for (const [p, d] of drinks) {
+      if (!patrons.includes(p) || p.look.drink !== d.id) {
+        d.obj.removeFromParent();
+        disposeDrink(d.obj);
+        drinks.delete(p);
+      }
+    }
+    for (const p of patrons) {
+      const id = p.look.drink;
+      if (!id || !isDrink(id)) continue;
+      let d = drinks.get(p);
+      if (!d) drinks.set(p, (d = { id, obj: drinkModel(id) }));
+      const seat = p.state === "seated" ? p.seat : null;
+      if (seat) {
+        // beside the laptop, on the sitter's right
+        if (d.obj.parent !== scene) scene.add(d.obj);
+        d.obj.scale.setScalar(1);
+        holder.set(-Math.cos(seat.yaw), 0, Math.sin(seat.yaw)).multiplyScalar(0.24);
+        d.obj.position.set(seat.desk.x + holder.x - Math.sin(seat.yaw) * 0.06, seat.desk.y, seat.desk.z + holder.z - Math.cos(seat.yaw) * 0.06);
+        d.obj.rotation.set(0, seat.yaw, 0);
+      } else {
+        // the hand on the side away from the bag
+        const arm = p.figure.arms[0];
+        if (!arm) continue;
+        if (d.obj.parent !== arm) arm.add(d.obj);
+        d.obj.scale.setScalar(1.15);
+        d.obj.position.set(0.015, -0.25, 0.06);
+        d.obj.rotation.set(0, 0, 0);
+      }
+    }
+  }
+  // standing by the counter (or sat at it), close enough to order
+  const nearCounter = () => you.x > -3.3 && you.x < 2.3 && you.z > -3.1 && you.z < -1.7;
   const editFocus = () => {
     const f = new THREE.Vector3(you.x, you.y + 0.62, you.z);
     // nudge the framing so you sit clear of the panel
@@ -516,10 +881,24 @@ export function createCafe(
     for (let left = dt; left > 1e-4; left -= 0.1) {
       const step = Math.min(0.1, left);
       clock += step;
-      for (const p of patrons) p.update(step, clock);
+      for (const p of patrons) {
+        // outside (the street, the roads, the car park) everyone walks quicker
+        p.pace = p.z > ROOM.z1 + 0.3 || p.x > ROOM.x1 + 8 ? OUTDOOR_PACE : 1;
+        p.update(step, clock);
+      }
     }
-    // the barista turns now and then, as if moving between the machine and the counter
-    barista.yaw = Math.sin(clock * 0.15) * 0.9;
+    // the barista turns now and then, as if moving between the machine and the counter;
+    // making your drink they turn to the back bar, then round to hand it over
+    if (making) {
+      const left = making.until - clock;
+      barista.yaw = left > 1 ? Math.PI : Math.atan2(you.x - barista.x, you.z - barista.z);
+      if (left <= 0) {
+        const done = making.done;
+        making = null;
+        done();
+      }
+    } else barista.yaw = Math.sin(clock * 0.15) * 0.9;
+    placeDrinks();
 
     const seated = you.state === "seated";
     if (seated && !wasSeated && you.seat) {
@@ -536,7 +915,38 @@ export function createCafe(
 
     for (const r of rains) r.update(Math.min(dt, 0.1));
     rig.update(Math.min(dt, 0.25));
+    // outdoors the view reaches the mountains; indoors it stays short for precision
+    const outside = camera.position.z > ROOM.z1 + 0.2 || camera.position.x > ROOM.x1 + 7.5 || camera.position.x < ROOM.x0 - 3;
+    const [near, far] = outside ? [0.15, 950] : [0.05, 80];
+    if (camera.far !== far) {
+      camera.near = near;
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+    // snowing outdoors (indoors the flakes would come through the ceiling)
+    fallSnow(now / 1000, camera.position, outside);
+    // the dusk haze thins out in the country, so the hills and mountains show
+    if (scene.fog instanceof THREE.Fog) {
+      const open = room.town.country.contains(camera.position.x, camera.position.z) ? 1 : 0;
+      const k = 1 - Math.exp(-dt * 1.5);
+      scene.fog.near += ((open ? 60 : 16) - scene.fog.near) * k;
+      scene.fog.far += ((open ? 420 : 55) - scene.fog.far) * k;
+    }
+    // and never down inside a hill
+    const ground = room.town.country.height(camera.position.x, camera.position.z);
+    if (camera.position.y < ground + 0.6) {
+      camera.position.y = ground + 0.6;
+      if (driving) camera.lookAt(driving.car.x, driving.car.y + 1, driving.car.z);
+    }
     room.update(clock, camera.position);
+    if (driving) {
+      drive(dt);
+      // a chase camera, behind and a little above
+      if (!editing) chase(dt, driving.car);
+    } else walkByHand(Math.min(dt, 0.1));
+    movePeerCars(Math.min(dt, 0.1));
+    // the camera keeps you in view while you walk about
+    if (!driving && following && !editing && you.seat === null) rig.frame({ focus: new THREE.Vector3(you.x, you.y + 0.8, you.z) });
     updateHover(clock);
     status();
     // the room is still; only redraw shadows while someone is moving, plus now and then
@@ -573,6 +983,51 @@ export function createCafe(
     get seated() {
       return you.state === "seated";
     },
+    // driving: get in by a car, out wherever you are
+    get canDrive() {
+      return carNearby() !== null;
+    },
+    get driving() {
+      return driving !== null;
+    },
+    toggleDrive: () => (driving ? getOut() : getIn()),
+    // straight back to the café door, from wherever you are (the car goes home)
+    goHome: () => {
+      if (driving) {
+        const { i } = driving;
+        driving = null;
+        const h = lot[i].home;
+        const parked = new Car(lot[i].spec);
+        parked.placeAt(world, h.x, h.z, h.yaw);
+        poseCar(lot[i].model, parked);
+        lightCar(lot[i].model, false);
+        parkBeam();
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix();
+        you.figure.root.visible = true;
+      }
+      if (you.seat) return;
+      you.place(room.entrance.x, room.entrance.y - 1.2, Math.PI);
+      following = true;
+      roamed = true;
+      rig.frame({ focus: new THREE.Vector3(you.x, 0.9, you.z), yaw: 0, pitch: 0.45, dist: 6 });
+      onMove(you.x, you.z, you.yaw, null);
+    },
+    get away() {
+      return driving !== null || you.z > ROOM.z1 + 3 || you.x > ROOM.x1 + 6 || you.x < ROOM.x0 - 1;
+    },
+    get nearCounter() {
+      return nearCounter();
+    },
+    get making() {
+      return making !== null;
+    },
+    // ask the barista for a drink; done() runs once it's in your hands
+    order: (done: () => void) => {
+      if (making) return false;
+      making = { until: clock + MAKE_SECONDS, done };
+      return true;
+    },
     sit: (id: number) => room.seats[id] && sitAt(room.seats[id]),
     // ── the network's view of the room ──
     // pass a function to ask the server for seats; null to go back to sitting freely
@@ -586,10 +1041,17 @@ export function createCafe(
       return you.seat?.id ?? null;
     },
     // replace everyone with the server's list; if one of them has your seat, you get up
-    setPeers: (list: { id: number; look: Appearance; seat: number | null }[]) => {
+    setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number; car?: number } | null }[]) => {
       for (const id of [...peers.keys()]) removePeer(id, false);
       if (you.seat && list.some((p) => p.seat === you.seat!.id)) standUp();
-      for (const p of list) addPeer(p.id, p.look, p.seat, false);
+      for (const p of list) {
+        addPeer(p.id, p.look, p.seat, false);
+        // standing somewhere, not in a seat: put them there
+        if (p.seat === null && p.pos) {
+          if (p.pos.car !== undefined) peerPos(p.id, p.pos.x, p.pos.z, p.pos.yaw, p.pos.car);
+          else peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw);
+        }
+      }
     },
     addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
     removePeer: (id: number) => removePeer(id),
@@ -603,6 +1065,14 @@ export function createCafe(
     clearPeers: () => {
       for (const id of [...peers.keys()]) removePeer(id, false);
     },
+    peerIds: () => [...peers.keys()],
+    // keys move you only while nothing else wants them (laptop, wardrobe)
+    setMovable: (on: boolean) => {
+      movable = on;
+      if (!on) held.clear();
+    },
+    // someone walking about by hand
+    peerPos,
     get peerCount() {
       return peers.size;
     },
@@ -615,7 +1085,7 @@ export function createCafe(
       const r = canvas.getBoundingClientRect();
       return { x: r.left + ((overHead.x + 1) / 2) * r.width, y: r.top + ((1 - overHead.y) / 2) * r.height };
     },
-    debug: { you, room, nav, rig, renderer, peers },
+    debug: { you, room, nav, rig, renderer, peers, car: () => driving?.car ?? null },
     get view() {
       return view;
     },
@@ -628,6 +1098,9 @@ export function createCafe(
       canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("wheel", wheel);
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("blur", blur);
       look.dispose();
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;

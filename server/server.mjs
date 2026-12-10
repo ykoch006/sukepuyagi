@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import * as Tavli from "../shared/tavli.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -23,6 +24,11 @@ const MAX_MESSAGE = 2048;
 // a burst allowance, refilled at this rate per second
 const BURST = 12;
 const REFILL = 3;
+// walking about sends positions often, so those have their own, roomier allowance
+const POS_BURST = 20;
+const POS_REFILL = 12;
+// the town and the countryside west of it
+const POS_LIMIT = 400;
 // which table each seat belongs to, by seat id; the client checks it matches the room
 const TABLES = JSON.parse(readFileSync(new URL("../shared/tables.json", import.meta.url), "utf8"));
 const MAX_SEAT = TABLES.length - 1;
@@ -99,6 +105,50 @@ let nextId = 1;
 /** @type {{id: number, name: string, text: string, at: number}[]} */
 const history = [];
 
+// ── tavli: one board per table ──
+/** @type {Map<string, {players: (number | null)[], game: import("../shared/tavli.ts").Game | null, note: string}>} */
+const boards = new Map();
+const nameOf = (id) => people.get(id)?.name ?? "someone";
+function boardState(table) {
+  const b = boards.get(table);
+  return { t: "tavli", table, players: (b?.players ?? []).map((id) => (id === null ? null : { id, name: nameOf(id) })), game: b?.game ?? null, note: b?.note ?? "" };
+}
+// everyone sitting at that table, and the two playing
+function tellTable(table) {
+  const msg = JSON.stringify(boardState(table));
+  const b = boards.get(table);
+  for (const [pid, p] of people) {
+    if (p.ws.readyState !== p.ws.OPEN) continue;
+    if ((p.seat !== null && TABLES[p.seat] === table) || b?.players.includes(pid)) p.ws.send(msg);
+  }
+}
+// roll for whoever's turn it is; anyone who can't move passes straight on
+function settle(b) {
+  const g = b.game;
+  let passes = 0;
+  while (g && g.winner === null && Tavli.turnDone(g) && passes++ < 6) {
+    if (g.dice.length) b.note = `${nameOf(b.players[g.turn])} couldn't move`;
+    Tavli.nextTurn(g, Tavli.rollDice());
+  }
+}
+function leaveBoard(id) {
+  for (const [table, b] of boards) {
+    const side = b.players.indexOf(id);
+    if (side < 0) continue;
+    // mid-game, the one who stays wins; the board stays up to show it
+    if (b.game && b.game.winner === null) {
+      b.game.winner = side === 0 ? 1 : 0;
+      b.game.dice = [];
+      b.note = `${nameOf(id)} left the game`;
+    } else if (!b.game) b.note = "";
+    // once a game has started each player keeps their side, so an empty slot stays
+    if (b.game) b.players[side] = null;
+    else b.players.splice(side, 1);
+    if (b.players.every((p) => p === null)) boards.delete(table);
+    tellTable(table);
+  }
+}
+
 // ── music ──
 /** @typedef {{id: string, title: string, channel: string, len: number}} Video */
 // kind "tape" is one of the café's own pieces, "yt" a youtube video
@@ -109,9 +159,19 @@ let playing = null;
 const queue = [];
 let nextSong = 1;
 let songTimer = null;
-const musicState = () => ({ t: "music", now: playing, queue, clock: Date.now() });
+// votes to skip what's playing: half the room (rounded up) skips it
+const skipVotes = new Set();
+const inRoom = () => [...people.values()].filter((p) => p.look).length;
+const skipNeed = () => Math.max(1, Math.ceil(inRoom() / 2));
+const musicState = () => ({ t: "music", now: playing, queue, clock: Date.now(), skip: { votes: [...skipVotes], need: skipNeed() } });
+// someone voted or left: skip if there are enough votes now
+function checkSkip() {
+  if (playing && skipVotes.size >= skipNeed()) playNext();
+  else everyone(musicState());
+}
 function playNext() {
   clearTimeout(songTimer);
+  skipVotes.clear();
   const song = queue.shift() ?? null;
   playing = song && { ...song, at: Date.now() + SONG_GAP };
   if (playing) songTimer = setTimeout(playNext, SONG_GAP + playing.len * 1000);
@@ -170,7 +230,7 @@ const everyone = (msg) => others(-1, msg);
 const COLOR = /^#[0-9a-f]{6}$/i;
 const WORD = /^[a-z][a-z-]{0,23}$/;
 const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
-const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker"];
+const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink"];
 const FLAGS = ["headphones", "scarf"];
 function cleanLook(look) {
   if (!look || typeof look !== "object") return null;
@@ -213,23 +273,38 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), alive: true };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true };
   people.set(id, me);
 
   ws.on("pong", () => (me.alive = true));
   ws.on("message", (data, binary) => {
-    // rate limit: a token bucket per connection; floods get cut off
     const now = Date.now();
-    me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
-    me.at = now;
-    if (--me.tokens < 0) return ws.close(1008, "slow down");
     if (binary) return;
     let msg;
     try {
       msg = JSON.parse(String(data));
     } catch {
+      msg = null;
+    }
+    // walking positions: a separate bucket, and extras are just dropped
+    if (msg?.t === "pos") {
+      me.moves = Math.min(POS_BURST, me.moves + ((now - me.movedAt) / 1000) * POS_REFILL);
+      me.movedAt = now;
+      if (me.moves < 1 || !me.look) return;
+      me.moves -= 1;
+      const { x, z, yaw } = msg;
+      if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || Math.abs(x) > POS_LIMIT || Math.abs(z) > POS_LIMIT) return;
+      me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 };
+      // driving one of the car park's cars (one driver per car)
+      const car = msg.car;
+      if (Number.isInteger(car) && car >= 0 && car < 12 && ![...people.entries()].some(([pid, p]) => pid !== id && p.pos?.car === car)) me.pos.car = car;
+      others(id, { t: "pos", id, ...me.pos });
       return;
     }
+    // everything else: a token bucket per connection; floods get cut off
+    me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
+    me.at = now;
+    if (--me.tokens < 0) return ws.close(1008, "slow down");
     if (!msg || typeof msg !== "object") return;
 
     if (msg.t === "hello" && !me.look) {
@@ -238,7 +313,7 @@ wss.on("connection", (ws, req) => {
       me.look = look;
       me.name = cleanName(msg.name) ?? "guest";
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat });
+      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.look, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null });
       const since = Date.now() - HISTORY_AGE;
       send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState() });
       others(id, { t: "join", id, look, name: me.name, seat: null });
@@ -305,6 +380,12 @@ wss.on("connection", (ws, req) => {
       queue.push({ k: nextSong++, ...song, by: me.name, byId: id });
       if (playing) everyone(musicState());
       else playNext();
+    } else if (msg.t === "skip") {
+      // vote to skip what's playing (again to take the vote back)
+      if (!playing || playing.k !== msg.k) return;
+      if (skipVotes.has(id)) skipVotes.delete(id);
+      else skipVotes.add(id);
+      checkSkip();
     } else if (msg.t === "drop") {
       // you can take back your own song, or skip it while it plays
       if (playing?.k === msg.k && playing.byId === id) playNext();
@@ -314,12 +395,40 @@ wss.on("connection", (ws, req) => {
         queue.splice(i, 1);
         everyone(musicState());
       }
+    } else if (msg.t === "tavli") {
+      if (me.seat === null) return;
+      const table = TABLES[me.seat];
+      let b = boards.get(table);
+      if (msg.a === "join") {
+        // a finished game makes way for a new one
+        if (b && b.game?.winner != null) b = undefined;
+        if (!b) boards.set(table, (b = { players: [], game: null, note: "" }));
+        if (b.players.includes(id) || b.players.length >= 2) return;
+        b.players.push(id);
+        b.note = b.players.length === 1 ? `${me.name} wants to play` : "";
+        if (b.players.length === 2) {
+          b.game = Tavli.newGame(Math.random() < 0.5 ? 0 : 1);
+          Tavli.startTurn(b.game, Tavli.rollDice());
+          settle(b);
+        }
+        tellTable(table);
+      } else if (msg.a === "move") {
+        const g = b?.game;
+        if (!g || g.winner !== null || b.players[g.turn] !== id) return;
+        const step = { from: msg.from, to: msg.to, die: msg.die };
+        if (![step.from, step.to, step.die].every(Number.isInteger) || !Tavli.isLegal(g, step)) return;
+        Tavli.apply(g, step);
+        b.note = g.winner !== null ? `${me.name} won` : "";
+        settle(b);
+        tellTable(table);
+      } else if (msg.a === "leave") leaveBoard(id);
     } else if (msg.t === "seat") {
       const seat = msg.seat === null ? null : Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat <= MAX_SEAT ? msg.seat : undefined;
       if (seat === undefined || seat === me.seat) return;
       const holder = seat === null ? null : seatHolder(seat);
       if (holder !== null && holder !== id) return send(ws, { t: "deny", seat });
       me.seat = seat;
+      if (seat !== null) me.pos = null;
       // the mover hears it too: that's their go-ahead to walk
       everyone({ t: "seat", id, seat });
     }
@@ -328,6 +437,10 @@ wss.on("connection", (ws, req) => {
     const was = people.get(id);
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
+    leaveBoard(id);
+    // their skip vote goes with them, and fewer votes may now be enough
+    skipVotes.delete(id);
+    if (was?.look && playing) checkSkip();
     // nobody left to listen: the music stops and the queue clears
     if (people.size === 0) {
       clearTimeout(songTimer);
