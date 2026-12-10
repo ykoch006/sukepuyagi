@@ -5,7 +5,43 @@
 
 import * as chess from "../../../../shared/chess";
 import * as rev from "../../../../shared/reversi";
+import { tableGame } from "../../os/tablegame";
 import { button, el, type AppCtx } from "../ui";
+
+// playing someone at your table: join, wait, leave. says what's going on,
+// or null once a game of this kind is on (the board says whose turn it is)
+function tableControls(kind: "chess" | "reversi") {
+  const box = el("div", "appTools");
+  const join = button("appBtn", "join", () => tableGame.send({ a: "join", kind }));
+  const leave = button("appBtn", "leave", () => tableGame.send({ a: "leave" }));
+  box.append(join, leave);
+  return {
+    el: box,
+    paint(): string | null {
+      const s = tableGame.state;
+      const side = tableGame.side();
+      join.hidden = leave.hidden = true;
+      if (!tableGame.seated) return "sit down at a table to play someone there.";
+      const other = s.kind && s.kind !== kind && (s.players.length > 0 || s.game);
+      const over = s.game && (kind === "chess" ? !!s.game.result : !!s.game.over);
+      if (other && !over) return `this table's playing ${s.kind}.`;
+      if (s.kind === kind && s.game) {
+        leave.hidden = side < 0 || !!over;
+        join.hidden = !over;
+        join.textContent = "play again";
+        return over ? s.note || "game over." : null;
+      }
+      if (side >= 0) {
+        leave.hidden = false;
+        return "waiting for someone at your table to join…";
+      }
+      join.hidden = false;
+      const asking = s.kind === kind ? s.players.find((p) => p) : null;
+      join.textContent = asking ? `play ${asking.name}` : `start a game here`;
+      return asking ? `${asking.name} wants to play.` : "nobody's playing at your table.";
+    },
+  };
+}
 
 const GLYPH: Record<string, string> = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
 const PIECE: Record<string, string> = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
@@ -46,8 +82,22 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
   let history: chess.Game[] = [];
   let thinking = false;
   let promoFor: chess.Move | null = null;
+  let atTable = false;
 
   const tools = el("div", "appTools");
+  const table = tableControls("chess");
+  const mode = button("appBtn", "vs the computer", () => {
+    atTable = !atTable;
+    mode.textContent = atTable ? "at your table" : "vs the computer";
+    for (const x of solo) x.hidden = atTable;
+    table.el.hidden = !atTable;
+    picked = null;
+    if (atTable) {
+      history = [];
+      if (tableGame.seated) tableGame.send({ a: "look" });
+    } else fresh();
+    paint();
+  });
   const side = button("appBtn", "you: white", () => {
     you = you === "w" ? "b" : "w";
     side.textContent = `you: ${you === "w" ? "white" : "black"}`;
@@ -73,11 +123,14 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
   });
   const resign = button("appBtn", "resign", () => {
     if (g.result) return;
+    if (atTable) return tableGame.send({ a: "resign" });
     history.push(g);
     g = chess.resign(g, you);
     paint();
   });
-  tools.append(button("appBtn", "new game", fresh), side, level, undo, resign);
+  const solo = [button("appBtn", "new game", fresh), side, level, undo];
+  tools.append(mode, ...solo, resign);
+  table.el.hidden = true;
   const status = el("p", "boardStatus");
   status.setAttribute("aria-live", "polite");
   const host = el("div", "boardGrid");
@@ -94,8 +147,19 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
     );
   const wrap = el("div", "boardWrap");
   wrap.append(host);
-  body.append(tools, status, wrap, promo);
+  body.append(tools, table.el, status, wrap, promo);
   const squares = grid(host, pick);
+  // what the table's game looks like now
+  tableGame.on(() => {
+    if (!atTable) return;
+    const s = tableGame.state;
+    const next = s.kind === "chess" && s.game ? ({ ...s.game, seen: {} } as chess.Game) : chess.start();
+    if (next.board.join() !== g.board.join()) history = [g];
+    g = next;
+    you = tableGame.side() === 1 ? "b" : "w";
+    picked = null;
+    paint();
+  });
 
   // the board turns round when you play black
   const view = (i: number) => (you === "w" ? i : 63 - i);
@@ -108,6 +172,11 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
     if (g.turn !== you) think();
   }
   function go(m: chess.Move) {
+    if (atTable) {
+      tableGame.send({ a: "move", from: m.from, to: m.to, promo: m.promo });
+      picked = null;
+      return;
+    }
     const n = chess.play(g, m);
     if (!n) return;
     history.push(g);
@@ -132,6 +201,7 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
   }
   function pick(cell: number) {
     if (thinking || g.result || g.turn !== you) return;
+    if (atTable && (tableGame.side() < 0 || tableGame.state.kind !== "chess")) return;
     const i = view(cell);
     const p = g.board[i];
     const mine = p && (p === p.toUpperCase() ? "w" : "b") === you;
@@ -167,6 +237,13 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
       s.setAttribute("aria-label", `${chess.square(i)}${p ? `, ${p === p.toUpperCase() ? "white" : "black"} ${PIECE[p.toLowerCase()]}` : ""}${targets.has(i) ? ", can move here" : ""}`);
     });
     const r = g.result;
+    const said = atTable ? table.paint() : null;
+    resign.hidden = atTable && (tableGame.side() < 0 || !!r || !tableGame.state.game);
+    if (atTable) {
+      undo.disabled = true;
+      status.textContent = said ?? (g.turn === you ? `your move, as ${you === "w" ? "white" : "black"}${check >= 0 ? " (check)" : ""}` : tableGame.side() < 0 ? `watching: ${g.turn === "w" ? "white" : "black"} to move` : `their move${tableGame.state.note ? ` · ${tableGame.state.note}` : ""}`);
+      return;
+    }
     status.textContent = r
       ? r.winner
         ? `${r.winner === you ? "you win" : "the computer wins"}: ${r.why}`
@@ -185,35 +262,65 @@ export function mountChess(body: HTMLElement, _ctx: AppCtx) {
 export function mountReversi(body: HTMLElement, _ctx: AppCtx) {
   body.classList.add("boardApp", "revApp");
   let g = rev.start();
-  const you: rev.Side = 1;
+  let you: rev.Side = 1;
   let thinking = false;
+  let atTable = false;
   const tools = el("div", "appTools");
+  const table = tableControls("reversi");
+  table.el.hidden = true;
   const hints = el("label", "appCheck");
   const hint = el("input");
   hint.type = "checkbox";
   hint.checked = true;
   hint.addEventListener("change", () => paint());
   hints.append(hint, el("span", "", "show moves"));
-  tools.append(
-    button("appBtn", "new game", () => {
+  const fresh = button("appBtn", "new game", () => {
+    g = rev.start();
+    paint();
+  });
+  const resign = button("appBtn", "resign", () => tableGame.send({ a: "resign" }));
+  const mode = button("appBtn", "vs the computer", () => {
+    atTable = !atTable;
+    mode.textContent = atTable ? "at your table" : "vs the computer";
+    fresh.hidden = atTable;
+    table.el.hidden = !atTable;
+    if (atTable) {
+      if (tableGame.seated) tableGame.send({ a: "look" });
+      sync();
+    } else {
+      you = 1;
       g = rev.start();
-      paint();
-    }),
-    hints,
-  );
+    }
+    paint();
+  });
+  tools.append(mode, fresh, resign, hints);
   const status = el("p", "boardStatus");
   status.setAttribute("aria-live", "polite");
   const host = el("div", "boardGrid");
   const wrap = el("div", "boardWrap");
   wrap.append(host);
-  body.append(tools, status, wrap);
+  body.append(tools, table.el, status, wrap);
   const squares = grid(host, (i) => {
     if (thinking || g.over || g.turn !== you) return;
+    if (atTable) {
+      if (tableGame.side() >= 0 && tableGame.state.kind === "reversi" && rev.flips(g.board, i, you).length) tableGame.send({ a: "move", at: i });
+      return;
+    }
     const n = rev.play(g, i);
     if (!n) return;
     g = n;
     paint();
     computer();
+  });
+  function sync() {
+    const s = tableGame.state;
+    g = s.kind === "reversi" && s.game ? (s.game as rev.Game) : rev.start();
+    you = tableGame.side() === 1 ? 2 : 1;
+  }
+  tableGame.on(() => {
+    if (!atTable) return;
+    sync();
+    paint();
   });
   function computer() {
     if (g.over || g.turn === you) return;
@@ -229,7 +336,8 @@ export function mountReversi(body: HTMLElement, _ctx: AppCtx) {
     }, 450);
   }
   function paint() {
-    const legal = new Set(!thinking && g.turn === you && hint.checked ? rev.moves(g) : []);
+    const playing = !atTable || (tableGame.side() >= 0 && tableGame.state.kind === "reversi" && !!tableGame.state.game);
+    const legal = new Set(playing && !thinking && g.turn === you && hint.checked ? rev.moves(g) : []);
     squares.forEach((s, i) => {
       const v = g.board[i];
       s.textContent = "";
@@ -238,6 +346,14 @@ export function mountReversi(body: HTMLElement, _ctx: AppCtx) {
       s.setAttribute("aria-label", `${"abcdefgh"[i % 8]}${8 - Math.floor(i / 8)}${v ? (v === 1 ? ", dark" : ", light") : legal.has(i) ? ", you can play here" : ""}`);
     });
     const { dark, light } = rev.count(g);
+    if (atTable) {
+      const said = table.paint();
+      resign.hidden = !playing || g.over;
+      const mine = you === 1 ? "dark" : "light";
+      status.textContent = said ?? `dark ${dark} · light ${light} · ${tableGame.side() < 0 ? `watching` : g.turn === you ? `your move (${mine})` : "their move"}${tableGame.state.note ? ` · ${tableGame.state.note}` : ""}`;
+      return;
+    }
+    resign.hidden = true;
     status.textContent = g.over
       ? `${dark > light ? "you win" : dark < light ? "the computer wins" : "a draw"}: ${dark}–${light}`
       : `you (dark) ${dark} · computer ${light}${thinking ? " · thinking…" : g.passed && g.turn === you ? " · the computer had to pass" : ""}`;
