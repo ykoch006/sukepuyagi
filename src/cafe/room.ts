@@ -6,6 +6,8 @@ import { buildCountry, type Country } from "./country";
 // a bay pushing out of the right wall, and a back garden through a glass door.
 // front window onto a wet street at +z. all geometry is procedural.
 
+// how high the barista stands behind the counter
+export const BARISTA_STEP = 0.45;
 export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
 export const DOOR = { x0: -0.7, x1: 0.7 };
 const ALCOVE = { x0: -6.5, x1: -3.4, z0: -5.7 };
@@ -555,6 +557,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // vertical slats across the front
   for (let x = CX0 + 0.04; x < CX1; x += 0.07) slab(x, x + 0.035, CZ1, CZ1 + 0.03, 0.06, 0.93, wood, false);
   obstacles.push({ x0: CX0 - 0.05, z0: CZ0, x1: CX1 + 0.05, z1: CZ1 + 0.08 });
+  // a raised wooden platform behind the counter for the barista to work from
+  slab(CX0, CX1, ROOM.z0, CZ0, 0, BARISTA_STEP - 0.02, wood);
+  slab(CX0, CX1, ROOM.z0, CZ0, BARISTA_STEP - 0.02, BARISTA_STEP, woodLight, false);
   for (const x of [-2.2, -0.8, 0.6]) {
     stool(x, -2.55);
     addSeat("counter", x, -2.55, Math.PI, 0.75, 1.05, 0.48);
@@ -1800,7 +1805,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     ],
     garden: GARDEN,
     entrance: new THREE.Vector2(0, ROOM.z1 + 1.2),
-    barista: new THREE.Vector3(-1.4, 0, -4.05),
+    barista: new THREE.Vector3(-1.4, BARISTA_STEP, -4.05),
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

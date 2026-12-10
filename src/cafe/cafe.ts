@@ -144,6 +144,8 @@ export function createCafe(
 
   const barista = new Patron(BARISTA, 77);
   barista.place(room.barista.x, room.barista.z, 0);
+  // up on the platform behind the counter
+  barista.y = room.barista.y;
   barista.figure.root.scale.setScalar(1.08);
   scene.add(barista.figure.root);
   patrons.push(barista);
