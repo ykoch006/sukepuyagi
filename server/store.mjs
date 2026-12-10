@@ -16,6 +16,8 @@ import { PRICES, planClaim, titleFor, utcDay } from "./economy.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const SESSION_DAYS = 60;
+// friends and requests sent, together, per account
+export const FRIENDS_MAX = 200;
 
 const SCHEMA = `
 create table if not exists accounts (
@@ -84,6 +86,16 @@ create table if not exists items (
   primary key (account_id, kind, id)
 );
 create index if not exists items_rev on items(account_id, rev);
+-- friends: one row each way. state is 'out' (I asked), 'in' (they asked),
+-- 'friend', or 'block' (mine only: they get no row, and can't ask again)
+create table if not exists friends (
+  account_id text not null references accounts(id) on delete cascade,
+  other_id text not null references accounts(id) on delete cascade,
+  state text not null,
+  at integer not null,
+  primary key (account_id, other_id)
+);
+create index if not exists friends_other on friends(other_id);
 create table if not exists item_revs (
   account_id text primary key references accounts(id) on delete cascade,
   rev integer not null default 0
@@ -201,7 +213,11 @@ export async function openStore(where, authToken) {
     // gone for good: profile, wallet, what they own, sessions and the ledger go with it
     deleteAccount(id) {
       return db.batch(
-        [...OWN_TABLES.map((t) => ({ sql: `delete from ${t} where account_id = ?`, args: [id] })), { sql: "delete from accounts where id = ?", args: [id] }],
+        [
+          ...OWN_TABLES.map((t) => ({ sql: `delete from ${t} where account_id = ?`, args: [id] })),
+          { sql: "delete from friends where account_id = ? or other_id = ?", args: [id, id] },
+          { sql: "delete from accounts where id = ?", args: [id] },
+        ],
         "write",
       );
     },
@@ -340,6 +356,57 @@ export async function openStore(where, authToken) {
         "write",
       );
     },
+    // ── friends ──
+    // everyone this account has a row for, with the name they go by
+    async friends(id) {
+      const rows = await all("select f.other_id, f.state, f.at, p.name, p.public_id from friends f join profiles p on p.account_id = f.other_id where f.account_id = ? order by f.at", id);
+      return rows.map((r) => ({ id: r.other_id, state: r.state, at: r.at, name: r.name ?? "someone", publicId: r.public_id }));
+    },
+    accountByPublicId(publicId) {
+      return one("select account_id from profiles where public_id = ?", String(publicId)).then((r) => r?.account_id ?? null);
+    },
+    // ask, or accept if they already asked. returns what happened
+    async befriend(me, them, now = Date.now()) {
+      if (!me || !them || me === them) return "no";
+      return tx(async (x) => {
+        const mine = (await x("select state from friends where account_id = ? and other_id = ?", me, them)).rows[0]?.state;
+        const theirs = (await x("select state from friends where account_id = ? and other_id = ?", them, me)).rows[0]?.state;
+        if (theirs === "block") return "no";
+        if (mine === "friend" || mine === "out") return mine;
+        if (mine === "in") {
+          await x("update friends set state = 'friend', at = ? where (account_id = ? and other_id = ?) or (account_id = ? and other_id = ?)", now, me, them, them, me);
+          return "friend";
+        }
+        const n = (await x("select count(*) as n from friends where account_id = ? and state in ('friend', 'out')", me)).rows[0].n;
+        if (Number(n) >= FRIENDS_MAX) return "full";
+        // a block of mine is lifted by asking
+        await x("insert or replace into friends (account_id, other_id, state, at) values (?, ?, 'out', ?)", me, them, now);
+        await x("insert or replace into friends (account_id, other_id, state, at) values (?, ?, 'in', ?)", them, me, now);
+        return "out";
+      });
+    },
+    // unfriend, cancel, or turn down: both rows go
+    unfriend(me, them) {
+      return run("delete from friends where (account_id = ? and other_id = ? and state != 'block') or (account_id = ? and other_id = ? and state != 'block')", me, them, them, me);
+    },
+    block(me, them, now = Date.now()) {
+      if (!me || !them || me === them) return;
+      return db.batch(
+        [
+          { sql: "delete from friends where account_id = ? and other_id = ?", args: [them, me] },
+          { sql: "insert or replace into friends (account_id, other_id, state, at) values (?, ?, 'block', ?)", args: [me, them, now] },
+        ],
+        "write",
+      );
+    },
+    unblock(me, them) {
+      return run("delete from friends where account_id = ? and other_id = ? and state = 'block'", me, them);
+    },
+    // does either block the other?
+    async blocked(a, b) {
+      return !!(await one("select 1 from friends where state = 'block' and ((account_id = ? and other_id = ?) or (account_id = ? and other_id = ?))", a, b, b, a));
+    },
+
     async itemsUsed(id) {
       return Number((await one("select coalesce(sum(size), 0) as n from items where account_id = ?", id)).n);
     },
