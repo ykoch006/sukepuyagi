@@ -6,13 +6,16 @@ import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
 import { Patron } from "./patron";
 import { disposeDrink, drinkModel, isDrink } from "./drinks";
+import { CAR_KINDS, Car, SPECS, lightCar, makeBeam, poseCar, roadTest } from "./drive";
+import { buildVehicle } from "./cars/vehicles";
+import type { Model } from "./cars/truck";
 import type { Appearance, Sticker } from "./character";
 import { loadLook } from "./wardrobe";
 
 export type ViewMode = "room" | "seat";
 export type Status = {
   // about: on your feet, walking around by hand
-  phase: "arriving" | "walking" | "seated" | "about";
+  phase: "arriving" | "walking" | "seated" | "about" | "driving";
   seat: string | null;
   view: ViewMode;
 };
@@ -23,6 +26,8 @@ const FPS_FOCUSED = Infinity;
 // still drawn while you work in another window, just rarely
 const FPS_BACKGROUND = 8;
 const CLICK_SLOP = 6;
+// on foot outside you cover ground faster: it's a long way round the block
+const OUTDOOR_PACE = 2.6;
 
 const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
 
@@ -101,7 +106,7 @@ export function createCafe(
   // you clicked your own laptop
   onLaptop: () => void = () => {},
   // walking by hand: where you are now (sent a few times a second while you move)
-  onMove: (x: number, z: number, yaw: number) => void = () => {},
+  onMove: (x: number, z: number, yaw: number, car: number | null) => void = () => {},
   // you got up from your seat by walking off
   onLeaveSeat: () => void = () => {},
 ) {
@@ -310,8 +315,181 @@ export function createCafe(
     const now = performance.now();
     if (!moving || now - sentAt > 100) {
       sentAt = now;
-      onMove(you.x, you.z, you.yaw);
+      onMove(you.x, you.z, you.yaw, null);
     }
+  };
+
+  // ── the car park's cars, and driving one ──
+  const lot = room.town.spaces.map((home, i) => {
+    const kind = CAR_KINDS[i % CAR_KINDS.length];
+    const model = buildVehicle(kind);
+    model.root.traverse((o) => (o.castShadow = true));
+    lightCar(model, false);
+    const mesh = model.root;
+    mesh.position.set(home.x, 0, home.z);
+    mesh.rotation.y = home.yaw;
+    scene.add(mesh);
+    return { home, mesh, model, kind, spec: SPECS[kind] };
+  });
+  const parkedRect = (i: number) => {
+    const h = lot[i].home;
+    const { halfW, halfL } = lot[i].spec;
+    return { x0: h.x - halfW, x1: h.x + halfW, z0: h.z - halfL, z1: h.z + halfL };
+  };
+  // other people's cars, out on the road
+  const peerCars = new Map<number, { i: number; mesh: THREE.Group; model: Model; x: number; z: number; yaw: number; v: number }>();
+  const carTaken = (i: number) => (driving?.i === i) || [...peerCars.values()].some((c) => c.i === i);
+  // parked cars are in the way, of course; whoever's driving isn't
+  const fits = roadTest(room.town.drivable, () => [
+    ...room.town.solid,
+    ...lot.map((_, i) => i).filter((i) => !carTaken(i)).map(parkedRect),
+    ...[...peerCars.values()].map((c) => ({ x0: c.x - 1, x1: c.x + 1, z0: c.z - 1, z1: c.z + 1 })),
+  ]);
+  const { beam, fit: fitBeam } = makeBeam();
+  let driving: { i: number; car: Car } | null = null;
+  // the nearest free car within reach of you, on foot
+  const carNearby = () => {
+    if (driving || you.seat) return null;
+    let best: number | null = null;
+    let bestD = 3.6;
+    lot.forEach((c, i) => {
+      if (carTaken(i)) return;
+      const d = Math.hypot(c.home.x - you.x, c.home.z - you.z);
+      if (d < bestD) [best, bestD] = [i, d];
+    });
+    return best;
+  };
+  const getIn = () => {
+    const i = carNearby();
+    if (i === null) return false;
+    const h = lot[i].home;
+    driving = { i, car: new Car(h.x, h.z, h.yaw, lot[i].spec.halfW, lot[i].spec.halfL) };
+    fitBeam(lot[i].model.lamp);
+    lot[i].model.body.add(beam, beam.target);
+    beam.intensity = 18;
+    lightCar(lot[i].model, true);
+    you.place(h.x, h.z, h.yaw);
+    you.figure.root.visible = false;
+    following = true;
+    roamed = true;
+    onMove(h.x, h.z, h.yaw, i);
+    return true;
+  };
+  // out by the driver's door (or wherever there's room); the car goes back to its space
+  const getOut = () => {
+    if (!driving) return;
+    const { car, i } = driving;
+    const fx = Math.sin(car.yaw);
+    const fz = Math.cos(car.yaw);
+    const tries = [
+      [fz * 1.4, -fx * 1.4],
+      [-fz * 1.4, fx * 1.4],
+      [-fx * 2.3, -fz * 2.3],
+      [fx * 2.3, fz * 2.3],
+    ];
+    const spot = tries.find(([dx, dz]) => nav.walkable(car.x + dx, car.z + dz)) ?? [0, 0];
+    driving = null;
+    const h = lot[i].home;
+    lot[i].mesh.position.set(h.x, 0, h.z);
+    lot[i].mesh.rotation.y = h.yaw;
+    lightCar(lot[i].model, false);
+    poseCar(lot[i].model, { steer: 0, v: 0 }, 0, lot[i].spec.wheelR);
+    beam.intensity = 0;
+    beam.removeFromParent();
+    beam.target.removeFromParent();
+    you.place(car.x + spot[0], car.z + spot[1], car.yaw);
+    you.figure.root.visible = true;
+    onMove(you.x, you.z, you.yaw, null);
+  };
+  const drive = (dt: number) => {
+    if (!driving) return;
+    const { car, i } = driving;
+    let throttle = 0;
+    let steer = 0;
+    if (movable)
+      for (const k of held) {
+        if (k === "KeyW" || k === "ArrowUp") throttle += 1;
+        if (k === "KeyS" || k === "ArrowDown") throttle -= 1;
+        if (k === "KeyA" || k === "ArrowLeft") steer += 1;
+        if (k === "KeyD" || k === "ArrowRight") steer -= 1;
+      }
+    car.step(dt, { throttle, steer, brake: movable && held.has("Space") }, fits);
+    lot[i].mesh.position.set(car.x, 0, car.z);
+    lot[i].mesh.rotation.y = car.yaw;
+    poseCar(lot[i].model, car, dt, lot[i].spec.wheelR);
+    lightCar(lot[i].model, true, car.braking);
+    you.place(car.x, car.z, car.yaw);
+    you.figure.root.visible = false;
+    const now = performance.now();
+    if (now - sentAt > 100) {
+      sentAt = now;
+      onMove(car.x, car.z, car.yaw, i);
+    }
+  };
+  // someone else's car glides to where they say it is
+  const movePeerCars = (dt: number) => {
+    const k = 1 - Math.exp(-dt * 10);
+    for (const [id, c] of peerCars) {
+      const p = peers.get(id);
+      if (!p) {
+        dropPeerCar(id);
+        continue;
+      }
+      p.figure.root.visible = false;
+      const m = c.mesh;
+      // how fast it's going, roughly, to roll the wheels
+      const step = Math.hypot(c.x - m.position.x, c.z - m.position.z) * k;
+      c.v += ((dt > 0 ? step / dt : 0) - c.v) * 0.2;
+      poseCar(c.model, { steer: 0, v: c.v }, dt, lot[c.i].spec.wheelR);
+      m.position.x += (c.x - m.position.x) * k;
+      m.position.z += (c.z - m.position.z) * k;
+      m.rotation.y += Math.atan2(Math.sin(c.yaw - m.rotation.y), Math.cos(c.yaw - m.rotation.y)) * k;
+      p.place(m.position.x, m.position.z, m.rotation.y);
+    }
+  };
+  const dropPeerCar = (id: number) => {
+    const c = peerCars.get(id);
+    if (!c) return;
+    peerCars.delete(id);
+    scene.remove(c.mesh);
+    lot[c.i].mesh.visible = true;
+    const p = peers.get(id);
+    if (p) p.figure.root.visible = true;
+  };
+
+  // where someone else is, standing or driving
+  const peerPos = (id: number, x: number, z: number, yaw: number, car?: number) => {
+    const p = peers.get(id);
+    if (!p) return;
+    if (p.seat) freeSeatOf(p);
+    setLaptop(p, null, false);
+    const had = peerCars.get(id);
+    if (car !== undefined && lot[car]) {
+      // driving: hide them and the parked car, show the car on the road
+      if (had && had.i !== car) dropPeerCar(id);
+      let c = peerCars.get(id);
+      if (!c) {
+        const model = buildVehicle(lot[car].kind);
+        lightCar(model, true);
+        const mesh = model.root;
+        mesh.position.set(x, 0, z);
+        mesh.rotation.y = yaw;
+        scene.add(mesh);
+        peerCars.set(id, (c = { i: car, mesh, model, x, z, yaw, v: 0 }));
+        lot[car].mesh.visible = false;
+        // you were in it? not any more
+        if (driving?.i === car) getOut();
+      }
+      Object.assign(c, { x, z, yaw });
+      return;
+    }
+    if (had) {
+      // just got out: they're standing there
+      dropPeerCar(id);
+      p.place(x, z, yaw);
+      return;
+    }
+    p.follow(x, z, yaw);
   };
 
   // ── state ──
@@ -319,7 +497,7 @@ export function createCafe(
   let wasSeated = false;
   let lastStatus = "";
   const status = () => {
-    const phase: Status["phase"] = you.state === "seated" ? "seated" : you.seat ? "walking" : roamed ? "about" : "arriving";
+    const phase: Status["phase"] = driving ? "driving" : you.state === "seated" ? "seated" : you.seat ? "walking" : roamed ? "about" : "arriving";
     const s: Status = { phase, seat: you.seat?.label ?? null, view };
     const key = JSON.stringify(s);
     if (key === lastStatus) return;
@@ -338,6 +516,8 @@ export function createCafe(
   };
   const goSit = (seat: Seat) => {
     if (you.seat === seat) return;
+    // park first (the car goes back to its space), then walk over
+    if (driving) getOut();
     following = false;
     const holder = taken.get(seat.id);
     if (holder && holder !== you) return;
@@ -596,7 +776,11 @@ export function createCafe(
     for (let left = dt; left > 1e-4; left -= 0.1) {
       const step = Math.min(0.1, left);
       clock += step;
-      for (const p of patrons) p.update(step, clock);
+      for (const p of patrons) {
+        // outside (the street, the roads, the car park) everyone walks quicker
+        p.pace = p.z > ROOM.z1 + 0.3 || p.x > ROOM.x1 + 8 ? OUTDOOR_PACE : 1;
+        p.update(step, clock);
+      }
     }
     // the barista turns now and then, as if moving between the machine and the counter;
     // making your drink they turn to the back bar, then round to hand it over
@@ -627,9 +811,15 @@ export function createCafe(
     for (const r of rains) r.update(Math.min(dt, 0.1));
     rig.update(Math.min(dt, 0.25));
     room.update(clock, camera.position);
-    walkByHand(Math.min(dt, 0.1));
+    if (driving) {
+      // in small steps, so a slow frame doesn't slow the car or skip through walls
+      for (let left = Math.min(dt, 0.25); left > 1e-4; left -= 0.03) drive(Math.min(0.03, left));
+      // a chase camera, behind and a little above
+      if (!editing) rig.frame({ focus: new THREE.Vector3(driving.car.x, 1.1, driving.car.z), yaw: driving.car.yaw + Math.PI, pitch: 0.28, dist: 7 });
+    } else walkByHand(Math.min(dt, 0.1));
+    movePeerCars(Math.min(dt, 0.1));
     // the camera keeps you in view while you walk about
-    if (following && !editing && you.seat === null) rig.frame({ focus: new THREE.Vector3(you.x, you.y + 0.8, you.z) });
+    if (!driving && following && !editing && you.seat === null) rig.frame({ focus: new THREE.Vector3(you.x, you.y + 0.8, you.z) });
     updateHover(clock);
     status();
     // the room is still; only redraw shadows while someone is moving, plus now and then
@@ -666,6 +856,14 @@ export function createCafe(
     get seated() {
       return you.state === "seated";
     },
+    // driving: get in by a car, out wherever you are
+    get canDrive() {
+      return carNearby() !== null;
+    },
+    get driving() {
+      return driving !== null;
+    },
+    toggleDrive: () => (driving ? (getOut(), true) : getIn()),
     get nearCounter() {
       return nearCounter();
     },
@@ -691,13 +889,16 @@ export function createCafe(
       return you.seat?.id ?? null;
     },
     // replace everyone with the server's list; if one of them has your seat, you get up
-    setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number } | null }[]) => {
+    setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number; car?: number } | null }[]) => {
       for (const id of [...peers.keys()]) removePeer(id, false);
       if (you.seat && list.some((p) => p.seat === you.seat!.id)) standUp();
       for (const p of list) {
         addPeer(p.id, p.look, p.seat, false);
         // standing somewhere, not in a seat: put them there
-        if (p.seat === null && p.pos) peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw);
+        if (p.seat === null && p.pos) {
+          if (p.pos.car !== undefined) peerPos(p.id, p.pos.x, p.pos.z, p.pos.yaw, p.pos.car);
+          else peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw);
+        }
       }
     },
     addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
@@ -719,13 +920,7 @@ export function createCafe(
       if (!on) held.clear();
     },
     // someone walking about by hand
-    peerPos: (id: number, x: number, z: number, yaw: number) => {
-      const p = peers.get(id);
-      if (!p) return;
-      if (p.seat) freeSeatOf(p);
-      setLaptop(p, null, false);
-      p.follow(x, z, yaw);
-    },
+    peerPos,
     get peerCount() {
       return peers.size;
     },
@@ -738,7 +933,7 @@ export function createCafe(
       const r = canvas.getBoundingClientRect();
       return { x: r.left + ((overHead.x + 1) / 2) * r.width, y: r.top + ((1 - overHead.y) / 2) * r.height };
     },
-    debug: { you, room, nav, rig, renderer, peers },
+    debug: { you, room, nav, rig, renderer, peers, car: () => driving?.car ?? null },
     get view() {
       return view;
     },

@@ -36,6 +36,8 @@ export class Patron {
   private arrive: (() => void) | null = null;
   // walking by hand (keys), not along a path
   private manual = false;
+  // how brisk the walk is: 1 indoors, faster out on the street
+  pace = 1;
   // following someone else's walk: keep stepping briefly between their updates
   private grace = 0;
 
@@ -127,7 +129,7 @@ export class Patron {
     this.state = "walk";
     const ux = dx / len;
     const uz = dz / len;
-    this.speed += (WALK - this.speed) * Math.min(1, dt * 8);
+    this.speed += (WALK * this.pace - this.speed) * Math.min(1, dt * 8);
     const step = this.speed * dt;
     // slide along whatever's in the way instead of stopping dead
     const nx = this.x + ux * step;
@@ -231,7 +233,7 @@ export class Patron {
     const dx = target.x - this.x;
     const dz = target.y - this.z;
     const d = Math.hypot(dx, dz);
-    this.speed += (WALK - this.speed) * Math.min(1, dt * 6);
+    this.speed += (WALK * this.pace - this.speed) * Math.min(1, dt * 6);
     const step = this.speed * dt;
     if (d <= step) {
       this.x = target.x;

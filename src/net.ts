@@ -5,7 +5,8 @@ import type { Appearance } from "./cafe/character";
 // choices and look changes both ways. if the server can't be reached the café
 // still works on its own; this keeps retrying quietly in the background.
 
-export type Spot = { x: number; z: number; yaw: number };
+// car: which of the car park's cars they're driving, if any
+export type Spot = { x: number; z: number; yaw: number; car?: number };
 // pos: where they're standing, if they're walking about rather than seated
 export type Peer = { id: number; look: Appearance; name: string; seat: number | null; pos?: Spot | null };
 export type Scope = "room" | "table";
@@ -97,7 +98,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "hush") on.hush(m.about === "queue" ? "queue" : "say");
       else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
-      else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
+      else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw, car: Number.isInteger(m.car) ? m.car : undefined });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
       else if (m.t === "look") on.look(m.id, m.look);

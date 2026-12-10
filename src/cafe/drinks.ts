@@ -120,7 +120,7 @@ export function drinkModel(id: DrinkId): THREE.Group {
   let g: THREE.Group;
   switch (id) {
     case "mr-brown":
-      g = can("#4a2a18", "#d6a84a", "#b8bcc2");
+      g = can("#1f4f9a", "#d6a84a", "#b8bcc2");
       break;
     case "diet-coke":
       g = can("#c7cbd1", "#c8202a");

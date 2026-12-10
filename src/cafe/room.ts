@@ -13,6 +13,9 @@ const BAY = { x1: 7.7, z0: -1.7, z1: 0.75 };
 // to the right is glass, with the garden door in the middle of it
 const KITCHEN = { x0: 1.95, x1: 2.85 };
 const GARDEN = { x0: 3.0, x1: 12, z0: -11, z1: -4.62 };
+// outside: a coin car park beside the café, and a loop of roads round the block across the lane
+const LOT = { x0: 14.6, x1: 30, z0: -4.3 };
+const TOWN = { x0: -32, x1: 38, z1: 46, westIn: -27.5, eastIn: 33.5, backIn: 41.5 };
 const GDOOR = { x0: 4.35, x1: 5.15 };
 
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
@@ -45,6 +48,15 @@ export type Room = {
   update: (time: number, eye: THREE.Vector3) => void;
   // send a car down the lane now (for testing)
   sendCar: () => void;
+  town: Town;
+};
+export type Space = { x: number; z: number; yaw: number };
+export type Town = {
+  // where a car can go, and what it can't go through
+  drivable: Rect[];
+  solid: Rect[];
+  // car park spaces, nose in
+  spaces: Space[];
 };
 
 // pale oak furniture, cream plaster, grey tile, black steel window frames
@@ -1046,7 +1058,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     g.fillRect(0, 0, 2, 64);
   });
   sky.magFilter = sky.minFilter = THREE.LinearFilter;
-  add(new THREE.PlaneGeometry(160, 30).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: sky, fog: false, side: THREE.DoubleSide }), 0, 18, STREET_Z + 30, false);
+  add(new THREE.CylinderGeometry(110, 110, 60, 24, 1, true), new THREE.MeshBasicMaterial({ map: sky, fog: false, side: THREE.BackSide }), 3, 28, 20, false);
 
   // paving outside the café, the lane with white edge lines, gutter covers
   slab(-30, 30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, lambert("#58586a"), false);
@@ -1329,9 +1341,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     building(x0 + w / 2, ROOM.z1 + T, 6, { w, floors, seed: Math.round(x0 * 7 + 400), wall, shop, siding, sign }, "+z", "#3c3a44");
   }
   building(10.6, ROOM.z1 + T, 3.6, { w: 7.9, floors: 2, seed: 77, wall: "#6a6670", shop: "shop", siding: true, sign: "#e8ecef" }, "+z", "#3c3a44");
-  building(22.275, ROOM.z1 + T, 6, { w: 15.45, floors: 3, seed: 78, wall: "#7a7468", shop: "shutter", siding: false, sign: "#6a2e2a" }, "+z", "#3c3a44");
+  // (east of that is the car park, built with the town further down)
   // the rest of the right neighbour reaches back to the garden fence
-  slab(7.9, 30, -4.3, ROOM.z1 + T - 3.6, 0, 7.6, lambert("#3c3a44"), false);
+  slab(7.9, LOT.x0, -4.3, ROOM.z1 + T - 3.6, 0, 7.6, lambert("#3c3a44"), false);
   slab(ROOM.x1 + T + 0.01, 7.9, BAY.z1 + T + 0.03, ROOM.z1 + T - 0.01, 0, 6.2, lambert("#3c3a44"), false);
   slab(ROOM.x1 + T + 0.01, 7.9, -4.3, BAY.z0 - T - 0.03, 0, 7.6, lambert("#3c3a44"), false);
   // upstairs over the café and its kitchen
@@ -1485,6 +1497,131 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   glint(-0.4, STREET_Z + 2.4, "#ff9a6a", 2.4);
 
   // fold every static mesh hung directly on the group into one per material:
+
+  // ── the town: a loop of roads round the block across the lane, and a car park ──
+  const asphalt = lambert("#34353f");
+  const kerb = lambert("#5a5a66");
+  const ground = (x0: number, x1: number, z0: number, z1: number, mat: THREE.Material) =>
+    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), mat, (x0 + x1) / 2, -0.055, (z0 + z1) / 2, false);
+  // the lane carries on past both ends of the row, then roads run up both sides and along the back
+  ground(30, TOWN.x1, STREET_Z, FAR_Z, asphalt);
+  ground(TOWN.x0, -30, STREET_Z, FAR_Z, asphalt);
+  slab(30, TOWN.x1, ROOM.z1 + T, STREET_Z, -0.2, -0.02, kerb, false);
+  slab(TOWN.x0, -30, ROOM.z1 + T, STREET_Z, -0.2, -0.02, kerb, false);
+  ground(TOWN.eastIn, TOWN.x1, FAR_Z, TOWN.z1, asphalt);
+  ground(TOWN.x0, TOWN.westIn, FAR_Z, TOWN.z1, asphalt);
+  ground(TOWN.westIn, TOWN.eastIn, TOWN.backIn, TOWN.z1, asphalt);
+  // dashed centre lines down the new roads
+  const dash = lambert("#c8c4b4");
+  for (let z = FAR_Z + 1; z < TOWN.backIn - 1; z += 3) {
+    ground((TOWN.eastIn + TOWN.x1) / 2 - 0.06, (TOWN.eastIn + TOWN.x1) / 2 + 0.06, z, z + 1.5, dash);
+    ground((TOWN.x0 + TOWN.westIn) / 2 - 0.06, (TOWN.x0 + TOWN.westIn) / 2 + 0.06, z, z + 1.5, dash);
+  }
+  for (let x = TOWN.westIn + 1; x < TOWN.eastIn - 1; x += 3) ground(x, x + 1.5, (TOWN.backIn + TOWN.z1) / 2 - 0.06, (TOWN.backIn + TOWN.z1) / 2 + 0.06, dash);
+
+  // buildings along a stretch of road, in varied widths and heights
+  const shops: Shop[] = ["door", "shop", "shutter", "izakaya", "door", "shutter"];
+  const walls = ["#6e6a62", "#7a7268", "#6a6a70", "#827a6c", "#5e5a62", "#76726c", "#6a6672", "#7c7a74"];
+  let townSeed = 900;
+  const row = (from: number, to: number, at: number, dir: "+z" | "-z" | "+x" | "-x", depth = 7) => {
+    const r = rng(townSeed++);
+    for (let a = from; a < to - 0.5; ) {
+      const w = Math.min(to - a, 3.6 + Math.floor(r() * 5) * 0.6);
+      const mid = a + w / 2;
+      const o: Front = {
+        w,
+        floors: 1 + Math.floor(r() * 4),
+        seed: townSeed++,
+        wall: walls[Math.floor(r() * walls.length)],
+        shop: shops[Math.floor(r() * shops.length)],
+        siding: r() < 0.5,
+        balcony: r() < 0.3,
+        sign: r() < 0.4 ? ["#f2e2b0", "#d8e8d0", "#6a2e2a", "#2e5a46"][Math.floor(r() * 4)] : undefined,
+      };
+      if (dir === "+z" || dir === "-z") building(mid, at, depth, o, dir, "#3c3a44");
+      else building(at, mid, depth, o, dir, "#3c3a44");
+      a += w;
+    }
+  };
+  // inside the loop: the block behind the opposite row
+  slab(TOWN.westIn, TOWN.eastIn, FAR_Z + 6, TOWN.backIn, 0, 6.5, lambert("#34323c"), false);
+  row(TOWN.westIn, TOWN.eastIn, TOWN.backIn, "+z");
+  row(FAR_Z + 6, TOWN.backIn - 7, TOWN.eastIn, "+x", 6);
+  row(FAR_Z + 6, TOWN.backIn - 7, TOWN.westIn, "-x", 6);
+  // outside the loop
+  row(ROOM.z1 + T - 0.01, TOWN.z1 + 6, TOWN.x1, "-x");
+  row(ROOM.z1 + T - 0.01, TOWN.z1 + 6, TOWN.x0, "+x");
+  row(TOWN.x0 - 7, TOWN.x1 + 7, TOWN.z1, "-z");
+  // the ends of the café's own row
+  row(TOWN.x0, -29, ROOM.z1 + T, "+z", 8);
+  row(LOT.x1, TOWN.x1, ROOM.z1 + T, "+z", 8);
+  // round the corners a couple more lamps
+  for (const [x, z] of [[TOWN.eastIn - 0.3, 26], [TOWN.westIn + 0.3, 26], [3, TOWN.backIn - 0.3]] as const) {
+    add(new THREE.CylinderGeometry(0.1, 0.13, 5, 7), concrete, x, 2.5, z, false);
+    add(new THREE.BoxGeometry(0.3, 0.1, 0.3), new THREE.MeshBasicMaterial({ color: "#e4f4ea" }), x, 5, z, false);
+    light(x, 4.6, z, 14, 14, "#b8e6cc");
+  }
+
+  // the car park: asphalt, white bays, a wheel stop in each, a yellow P sign
+  const lotZ1 = ROOM.z1 + T;
+  ground(LOT.x0, LOT.x1, LOT.z0, lotZ1, lambert("#3a3b46"));
+  building((LOT.x0 + LOT.x1) / 2, LOT.z0, 6, { w: LOT.x1 - LOT.x0, floors: 2, seed: 77701, wall: "#5e5a62", shop: "none", siding: true, balcony: true }, "+z", "#3c3a44");
+  const lots = 5;
+  const bayW = (LOT.x1 - LOT.x0 - 0.4) / lots;
+  const bayD = 5;
+  const spaces: Space[] = [];
+  const white = lambert("#d8d6cc");
+  for (let i = 0; i <= lots; i++) {
+    const x = LOT.x0 + 0.2 + i * bayW;
+    add(new THREE.PlaneGeometry(0.1, bayD).rotateX(-Math.PI / 2), white, x, -0.05, LOT.z0 + bayD / 2, false);
+    if (i < lots) {
+      spaces.push({ x: x + bayW / 2, z: LOT.z0 + bayD / 2 + 0.2, yaw: Math.PI });
+      add(new THREE.BoxGeometry(1.3, 0.1, 0.16), lambert("#b8b4a8"), x + bayW / 2, 0.05, LOT.z0 + 0.6, false);
+    }
+  }
+  add(new THREE.PlaneGeometry(LOT.x1 - LOT.x0 - 0.4, 0.1).rotateX(-Math.PI / 2), white, (LOT.x0 + LOT.x1) / 2, -0.05, LOT.z0 + bayD, false);
+  const pSign = pixelTexture(16, 16, (g) => {
+    g.fillStyle = "#e8c23a";
+    g.fillRect(0, 0, 16, 16);
+    g.fillStyle = "#1e3a8a";
+    g.fillRect(2, 2, 12, 12);
+    g.fillStyle = "#f4f2ea";
+    g.fillRect(5, 4, 2, 9);
+    g.fillRect(5, 4, 5, 2);
+    g.fillRect(5, 8, 5, 2);
+    g.fillRect(9, 5, 2, 4);
+  });
+  add(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6), iron, LOT.x0 + 0.5, 1.3, lotZ1 - 0.4, false);
+  add(new THREE.BoxGeometry(0.7, 0.7, 0.05), new THREE.MeshLambertMaterial({ map: pSign, emissive: "#ffffff", emissiveMap: pSign, emissiveIntensity: 0.5 }), LOT.x0 + 0.5, 2.7, lotZ1 - 0.4, false);
+  light((LOT.x0 + LOT.x1) / 2, 3.6, LOT.z0 + 3, 18, 14, "#f4e8c8");
+
+  const town: Town = {
+    drivable: [
+      { x0: TOWN.x0, x1: TOWN.x1, z0: ROOM.z1 + T + 0.1, z1: FAR_Z },
+      { x0: TOWN.eastIn, x1: TOWN.x1, z0: ROOM.z1 + T + 0.1, z1: TOWN.z1 },
+      { x0: TOWN.x0, x1: TOWN.westIn, z0: ROOM.z1 + T + 0.1, z1: TOWN.z1 },
+      { x0: TOWN.x0, x1: TOWN.x1, z0: TOWN.backIn, z1: TOWN.z1 },
+      { x0: LOT.x0, x1: LOT.x1, z0: LOT.z0, z1: lotZ1 + 0.2 },
+    ],
+    // telegraph poles on the pavements, and the lot's sign
+    solid: [
+      ...nearPoles.map((x) => ({ x0: x - 0.2, x1: x + 0.2, z0: STREET_Z - 0.45, z1: STREET_Z - 0.05 })),
+      ...farPoles.map((x) => ({ x0: x - 0.2, x1: x + 0.2, z0: FAR_Z - 0.45, z1: FAR_Z - 0.05 })),
+      { x0: LOT.x0 + 0.35, x1: LOT.x0 + 0.65, z0: lotZ1 - 0.55, z1: lotZ1 - 0.25 },
+    ],
+    spaces,
+  };
+  // and on foot: the pavements, the roads and the car park are open; the blocks are not
+  obstacles.push(
+    { x0: TOWN.x0 - 1, z0: -13, x1: ROOM.x0, z1: ROOM.z1 + T },
+    { x0: 12, z0: -13, x1: LOT.x0, z1: ROOM.z0 },
+    { x0: 14, z0: ROOM.z0, x1: LOT.x0, z1: ROOM.z1 + T },
+    { x0: LOT.x0, z0: -13, x1: LOT.x1, z1: LOT.z0 },
+    { x0: LOT.x1, z0: -13, x1: TOWN.x1 + 1, z1: ROOM.z1 + T },
+    { x0: TOWN.westIn, z0: FAR_Z, x1: TOWN.eastIn, z1: TOWN.backIn },
+    ...town.solid,
+  );
+
   // hundreds of draw calls become a few dozen. animated parts live in their own
   // sub-groups and seat pick boxes are invisible, so both stay as they are.
   mergeChildren(group);
@@ -1493,8 +1630,12 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     group,
     seats,
     obstacles,
-    navBounds: { x0: ROOM.x0, x1: GARDEN.x1, z0: GARDEN.z0, z1: ROOM.z1 + 2 },
+    navBounds: { x0: TOWN.x0, x1: TOWN.x1, z0: GARDEN.z0, z1: TOWN.z1 },
+    town,
     cameraBoxes: [
+      // outdoors: over the street and the roads, and the car park
+      new THREE.Box3(new THREE.Vector3(TOWN.x0 - 6, 0.35, ROOM.z1 + T + 0.15), new THREE.Vector3(TOWN.x1 + 6, 30, TOWN.z1 + 6)),
+      new THREE.Box3(new THREE.Vector3(LOT.x0 + 0.1, 0.35, LOT.z0 + 0.1), new THREE.Vector3(LOT.x1 - 0.1, 14, ROOM.z1 + T + 0.5)),
       new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
       new THREE.Box3(new THREE.Vector3(ALCOVE.x0 + 0.15, 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(ALCOVE.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
       new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, BAY.z0 + 0.15), new THREE.Vector3(BAY.x1 - 0.15, ROOM.h - 0.3, BAY.z1 - 0.15)),

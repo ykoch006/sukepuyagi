@@ -294,6 +294,9 @@ wss.on("connection", (ws, req) => {
       const { x, z, yaw } = msg;
       if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || Math.abs(x) > POS_LIMIT || Math.abs(z) > POS_LIMIT) return;
       me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 };
+      // driving one of the car park's cars (one driver per car)
+      const car = msg.car;
+      if (Number.isInteger(car) && car >= 0 && car < 12 && ![...people.entries()].some(([pid, p]) => pid !== id && p.pos?.car === car)) me.pos.car = car;
       others(id, { t: "pos", id, ...me.pos });
       return;
     }

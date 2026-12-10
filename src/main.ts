@@ -40,6 +40,7 @@ const showWhere = () => {
   if (status.phase === "arriving") where.textContent = "at the door";
   else if (status.phase === "walking") where.textContent = `heading to the ${status.seat}`;
   else if (status.phase === "about") where.textContent = "on your feet";
+  else if (status.phase === "driving") where.textContent = "driving · e to get out";
   else {
     const mins = Math.floor((performance.now() - seatedAt) / 60000);
     const time = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
@@ -89,7 +90,7 @@ try {
       box.style.height = `${Math.round(r.height)}px`;
     },
     () => openLaptop(true),
-    (x, z, yaw) => net.pos({ x, z, yaw }),
+    (x, z, yaw, car) => net.pos(car === null ? { x, z, yaw } : { x, z, yaw, car }),
     () => net.seat(null),
   );
   cafe.setLook(withKit(loadLook()));
@@ -210,7 +211,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   hush: (about) => chat.note(about === "queue" ? "two of your songs are already waiting" : "slow down a little"),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
-  pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
+  pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw, at.car),
   tavli: (b) => {
     board.setTable(b);
     // someone wants a game at your table: say so, once
@@ -690,8 +691,29 @@ const openMenu = (on: boolean) => {
 };
 orderBtn.addEventListener("click", () => openMenu(menu.dataset.open !== "true"));
 $<HTMLButtonElement>('[data-menu="close"]').addEventListener("click", () => openMenu(false));
+// ── driving: the button shows by a car in the car park, and while you drive ──
+const driveBtn = $<HTMLButtonElement>('[data-action="drive"]');
+const toggleDrive = () => {
+  if (!cafe) return;
+  const was = cafe.driving;
+  if (!cafe.toggleDrive()) return;
+  if (!was) chat.note("wasd or the arrows to drive, space to brake, e to get out.");
+  paintDrive();
+};
+const paintDrive = () => {
+  const on = !!cafe?.driving;
+  driveBtn.hidden = !on && !cafe?.canDrive;
+  driveBtn.textContent = on ? "get out" : "drive";
+};
+driveBtn.addEventListener("click", toggleDrive);
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "KeyE" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+  if (cafe?.driving || cafe?.canDrive) toggleDrive();
+});
 // the order button shows up by the counter; walk away and the menu closes
 setInterval(() => {
+  paintDrive();
   const near = !!cafe?.nearCounter;
   orderBtn.hidden = !near;
   if (!near && menu.dataset.open === "true" && !cafe?.making) openMenu(false);
