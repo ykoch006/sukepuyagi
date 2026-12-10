@@ -11,6 +11,7 @@ import { loadKit, wallpaperTint } from "./laptop/kit";
 import { Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
 import { createChat } from "./chat";
+import { createNameTags } from "./nametags";
 import { loadName, saveName } from "./names";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -228,6 +229,28 @@ const chat = createChat({
   online: () => net.online,
 });
 afterStatus = chat.refresh;
+
+// ── names over heads ──
+const stage = $<HTMLElement>(".stage");
+const namesBtn = $<HTMLButtonElement>('[data-action="names"]');
+const tags = createNameTags({
+  layer: $<HTMLElement>(".nametags"),
+  headAt: (id) => cafe?.headAt(id) ?? null,
+  people: function* () {
+    for (const id of cafe?.peerIds() ?? []) yield [id, names.get(id) ?? "guest"];
+  },
+});
+const paintNames = () => {
+  stage.dataset.names = tags.on ? "on" : "off";
+  namesBtn.setAttribute("aria-pressed", String(tags.on));
+  namesBtn.title = tags.on ? "hide names" : "show names";
+};
+namesBtn.addEventListener("click", () => {
+  tags.set(!tags.on);
+  paintNames();
+});
+paintNames();
+namesBtn.hidden = !url;
 
 // ── music ──
 // a shared queue of youtube videos and the café's own tapes (generated in the

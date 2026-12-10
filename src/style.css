@@ -275,10 +275,36 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
 .chatSay input:disabled { opacity: 0.6; }
 
 .bubbles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+/* names over heads; bubbles sit just above them while they're shown */
+.nametags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.nametag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin-top: -2px;
+  padding: 1px 5px;
+  background: rgba(7, 9, 15, 0.55);
+  color: var(--ink);
+  font-size: 11px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+.stage[data-names="on"] .bubble { margin-top: -20px; }
+.tools button[aria-pressed="false"] { color: var(--mute); text-decoration: line-through; }
 .bubble {
   position: absolute;
   left: 0;
   top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: 220px;
+  will-change: transform;
+}
+.said {
+  margin: 0;
   max-width: 220px;
   padding: 4px 8px 5px;
   background: rgba(236, 228, 212, 0.94);
@@ -286,11 +312,12 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
-  will-change: transform;
   transition: opacity 500ms ease;
 }
-/* a little tail down to the speaker */
-.bubble::after {
+/* older lines above sit back a little */
+.said:not(:last-child) { opacity: 0.8; }
+.said:last-child { position: relative; margin-bottom: 5px; }
+.said:last-child::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -300,9 +327,9 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   border-bottom: 0;
   border-top-color: rgba(236, 228, 212, 0.94);
 }
-.bubble[data-scope="table"] { background: rgba(216, 201, 166, 0.94); }
-.bubble[data-scope="table"]::after { border-top-color: rgba(216, 201, 166, 0.94); }
-.bubble[data-fading="true"] { opacity: 0; }
+.said[data-scope="table"] { background: rgba(216, 201, 166, 0.94); }
+.said[data-scope="table"]:last-child::after { border-top-color: rgba(216, 201, 166, 0.94); }
+.said[data-fading="true"] { opacity: 0; }
 
 .wNameField { display: flex; gap: 10px; align-items: center; }
 .wNameField button { color: var(--mute); }

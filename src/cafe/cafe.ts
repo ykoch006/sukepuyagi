@@ -603,6 +603,7 @@ export function createCafe(
     clearPeers: () => {
       for (const id of [...peers.keys()]) removePeer(id, false);
     },
+    peerIds: () => [...peers.keys()],
     get peerCount() {
       return peers.size;
     },
