@@ -64,6 +64,11 @@ export type Room = {
   notesSpot: { x: number; z: number };
   // the pegboard and record shelf, to click on from anywhere
   boardPicks: THREE.Object3D[];
+  // the tatami room's mural wall: what it's painted on, the mesh to click, and
+  // a spot by the tatami room to count as near it
+  mural: Surface;
+  muralPick: THREE.Object3D;
+  muralSpot: { x: number; z: number };
   update: (time: number, eye: THREE.Vector3) => void;
   // send a car down the lane now (for testing)
   sendCar: () => void;
@@ -130,6 +135,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const machines: Machine[] = [];
   // surfaces painted at run time: the notebook on each table, the pegboard, the record shelf
   const notebooks = new Map<string, Surface>();
+  let muralPick: THREE.Object3D | null = null;
   const surface = (w: number, h: number): Surface => {
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -617,6 +623,19 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
   shoji(TX0, TZ0, TX1, TZ0);
   shoji(TX0, TZ1, TX1, TZ1);
+
+  // ── the mural wall: the tatami room's whole back wall, for everyone to
+  // paint on together (the painting itself is drawn at run time) ──
+  const muralWall = surface(1060, 590);
+  {
+    const w = TZ1 - TZ0;
+    const h = ROOM.h - DAIS;
+    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), TX0 + 0.012, DAIS + h / 2, (TZ0 + TZ1) / 2, false);
+    m.rotation.y = Math.PI / 2;
+    muralPick = m;
+    // a thin wooden rail along the foot of it
+    slab(TX0, TX0 + 0.04, TZ0, TZ1, DAIS, DAIS + 0.06, woodLight, false);
+  }
   shoji(TX1, TZ1 - 0.9, TX1, TZ1);
 
   // ── reading alcove: a bookshelf along its back wall and a two-top ──
@@ -2172,6 +2191,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     shelf,
     notesSpot: { x: -4.2, z: -1.85 },
     boardPicks: clickables,
+    mural: muralWall,
+    muralPick: muralPick!,
+    muralSpot: { x: -4.25, z: 0.35 },
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

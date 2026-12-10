@@ -16,6 +16,7 @@ import { createChat } from "./chat";
 import { createNameTags } from "./nametags";
 import { titleLabel, trackVisits } from "./regular";
 import { createCorner } from "./corner";
+import { createMural } from "./mural/editor";
 import { loadName, saveName } from "./names";
 
 const $ = <T extends Element>(sel: string) => document.querySelector(sel) as T;
@@ -223,6 +224,10 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   ink: (table, st) => corner.ink(table, st),
   page: (table, strokes) => corner.page(table, strokes),
   played: (list) => corner.setPlayed(list),
+  mural: (strokes) => mural.setAll(strokes),
+  paint: (st) => mural.add(st),
+  unpaint: (by, g) => mural.remove(by, g),
+  muraltrim: (n) => mural.trim(n),
   music: (m) => setMusic(m, true),
   found: (q, items, error) => showFound(q, items, error),
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
@@ -263,7 +268,14 @@ const corner = createCorner({
   note: (t) => chat.note(t),
 });
 corner.ready();
-if (cafe) cafe.onBoard = (w) => corner.show(w);
+// the mural wall in the tatami room
+const mural = createMural({
+  net,
+  surface: () => cafe?.surfaces().mural ?? null,
+  near: () => !!cafe?.nearMural,
+  note: (t) => chat.note(t),
+});
+if (cafe) cafe.onBoard = (w) => (w === "mural" ? mural.open() : corner.show(w));
 const chat = createChat({
   panel: $<HTMLElement>(".chat"),
   button: $<HTMLButtonElement>('[data-action="chat"]'),

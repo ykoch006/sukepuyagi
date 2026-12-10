@@ -1,4 +1,5 @@
 import type { TableBoard } from "./tavli/board";
+import type { MuralStroke } from "./mural/paint";
 import type { Appearance } from "./cafe/character";
 
 // the line to the café server. it says hello with your look, then relays seat
@@ -52,6 +53,12 @@ export type NetEvents = {
   page: (table: string, strokes: Stroke[]) => void;
   // songs played lately, newest first
   played: (list: Played[]) => void;
+  // the mural wall: all of it (on arrival), a stroke (yours come back too),
+  // someone's taken some of theirs back, or the oldest have gone
+  mural: (strokes: MuralStroke[]) => void;
+  paint: (stroke: MuralStroke) => void;
+  unpaint: (by: number, g: number | null) => void;
+  muraltrim: (n: number) => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
@@ -116,6 +123,10 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "ink" && typeof m.table === "string" && m.stroke) on.ink(m.table, m.stroke);
       else if (m.t === "page" && typeof m.table === "string") on.page(m.table, Array.isArray(m.strokes) ? m.strokes : []);
       else if (m.t === "played") on.played(Array.isArray(m.played) ? m.played : []);
+      else if (m.t === "mural") on.mural(Array.isArray(m.strokes) ? m.strokes : []);
+      else if (m.t === "paint" && m.stroke && Array.isArray(m.stroke.p)) on.paint(m.stroke);
+      else if (m.t === "unpaint" && Number.isInteger(m.by)) on.unpaint(m.by, m.all ? null : Number(m.g));
+      else if (m.t === "muraltrim" && Number.isInteger(m.n)) on.muraltrim(m.n);
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
@@ -193,6 +204,13 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     wipe() {
       send({ t: "wipe" });
+    },
+    paint(stroke: Omit<MuralStroke, "by">) {
+      send({ t: "paint", stroke });
+    },
+    // take back one of your gestures, or (null) all of them
+    unpaint(g: number | null) {
+      send(g === null ? { t: "unpaint", all: true } : { t: "unpaint", g });
     },
     skip(k: number) {
       send({ t: "skip", k });

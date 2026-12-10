@@ -127,7 +127,7 @@ export function createCafe(
   const cat = createCat(nav);
   scene.add(cat.root);
   let onPet: () => void = () => {};
-  let onBoard: (which: "notes" | "records") => void = () => {};
+  let onBoard: (which: "notes" | "records" | "mural") => void = () => {};
 
   const g = room.garden;
   const rains = [
@@ -551,12 +551,13 @@ export function createCafe(
   };
 
   // the pegboard or the record shelf under the pointer
-  const boardAt = (x: number, y: number): "notes" | "records" | null => {
+  const boardAt = (x: number, y: number): "notes" | "records" | "mural" | null => {
     const r = canvas.getBoundingClientRect();
     ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(room.boardPicks, false)[0];
-    if (!hit || hit.distance > 9) return null;
+    const hit = ray.intersectObjects([...room.boardPicks, room.muralPick], false)[0];
+    if (!hit || hit.distance > 12) return null;
+    if (hit.object === room.muralPick) return "mural";
     return room.boardPicks.indexOf(hit.object) === room.boardPicks.length - 1 ? "records" : "notes";
   };
 
@@ -641,7 +642,7 @@ export function createCafe(
       if (onCat(pointer.x, pointer.y)) thing = `${cat.name} · give it a pet`;
       else {
         const b = boardAt(pointer.x, pointer.y);
-        if (b) thing = b === "notes" ? "the pegboard · read and leave notes" : "records played lately";
+        if (b) thing = b === "notes" ? "the pegboard · read and leave notes" : b === "mural" ? "the mural wall · paint on it together" : "records played lately";
       }
     }
     if (thing !== overThing) {
@@ -810,7 +811,7 @@ export function createCafe(
       onPet = fn;
     },
     // clicking the pegboard or the record shelf
-    set onBoard(fn: (which: "notes" | "records") => void) {
+    set onBoard(fn: (which: "notes" | "records" | "mural") => void) {
       onBoard = fn;
     },
     get nearBoard() {
@@ -823,7 +824,12 @@ export function createCafe(
       const l = you.state === "seated" ? you.seat?.label : null;
       return l && room.notebooks.has(l) ? l : null;
     },
-    surfaces: () => ({ notebooks: room.notebooks, pegboard: room.pegboard, shelf: room.shelf }),
+    surfaces: () => ({ notebooks: room.notebooks, pegboard: room.pegboard, shelf: room.shelf, mural: room.mural }),
+    // by the tatami room, or sat in it
+    get nearMural() {
+      const n = room.muralSpot;
+      return you.seat?.label === "tatami room" || (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 3);
+    },
     get nearCounter() {
       return nearCounter();
     },
