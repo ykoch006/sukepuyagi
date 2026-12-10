@@ -1,6 +1,7 @@
 import type { TableBoard } from "./tavli/board";
 import type { MuralStroke } from "./mural/paint";
-import type { Appearance } from "./cafe/character";
+import type { Appearance, SpecialId } from "./cafe/character";
+import type { Wallet, You } from "./account";
 
 // the line to the café server. it says hello with your look, then relays seat
 // choices and look changes both ways. if the server can't be reached the café
@@ -61,6 +62,20 @@ export type NetEvents = {
   muraltrim: (n: number) => void;
   // someone started or stopped painting the mural (with this colour)
   act: (id: number, paint: string | null) => void;
+  // who you are to the server: signed in (you), or a guest (null). can says
+  // whether this server can sign people in. signin: a token or code that
+  // didn't work ("forget" it, or the sign-in "expired")
+  account: (you: You | null, can: boolean, signin: "forget" | "expired" | null) => void;
+  wallet: (w: Wallet) => void;
+  // the one carry-over of this browser's progress happened (or had already)
+  claimed: (ok: boolean, plan: { owned: SpecialId[]; aura: number; days: number; minutes: number } | null) => void;
+  // the server turned something down
+  nope: (about: string, item: string, why: string) => void;
+  // signed out or account deleted: you're a guest again, reconnecting
+  signedOut: (why: "signedout" | "deleted") => void;
+  // this account is in the café from another tab or device; this one waits
+  elsewhere: () => void;
+  banned: (until: number) => void;
   // lost the line: everyone else is gone until it comes back
   offline: () => void;
   full: () => void;
@@ -79,7 +94,14 @@ const RETRY_MAX = 30000;
 // so keep knocking at a steady pace instead of backing off
 const WAKE_RETRY = 2000;
 
-export function createNet(url: string | null, getLook: () => Appearance, getName: () => string, on: NetEvents) {
+type Credentials = {
+  // a saved session token, or a one-time code just back from discord
+  get: () => { token?: string; code?: string };
+  // the server handed over a new token (null: forget the old one)
+  set: (token: string | null) => void;
+};
+
+export function createNet(url: string | null, getLook: () => Appearance, getName: () => string, on: NetEvents, creds: Credentials) {
   let ws: WebSocket | null = null;
   let me: number | null = null;
   let retry = RETRY_MIN;
@@ -89,6 +111,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
   let wantSeat: number | null = null;
   // reached the server at least once this visit
   let met = false;
+  // another tab has this account: don't fight it for the connection
+  let parked = false;
 
   const send = (msg: object) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -100,7 +124,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     ws = sock;
     sock.onopen = () => {
       retry = RETRY_MIN;
-      send({ t: "hello", look: getLook(), name: getName() });
+      send({ t: "hello", look: getLook(), name: getName(), ...creds.get() });
     };
     sock.onmessage = (e) => {
       let m: any;
@@ -112,6 +136,9 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       if (m.t === "welcome") {
         me = m.id;
         met = true;
+        if (typeof m.token === "string") creds.set(m.token);
+        else if (m.signin === "forget" || m.signin === "expired") creds.set(null);
+        on.account(m.you && typeof m.you === "object" ? (m.you as You) : null, !!m.auth?.discord, m.signin === "forget" || m.signin === "expired" ? m.signin : null);
         on.welcome(m.id, m.peers, (m.history ?? []).map((h: any) => ({ ...h, scope: "room" })), toMusic(m.music));
         if (wantSeat !== null) send({ t: "seat", seat: wantSeat });
       } else if (m.t === "join") on.join({ id: m.id, look: m.look, name: m.name, seat: m.seat });
@@ -139,6 +166,17 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
         if (wantSeat === m.seat) wantSeat = null;
         on.deny(m.seat);
       } else if (m.t === "full") on.full();
+      else if (m.t === "wallet" && typeof m.balance === "number") on.wallet({ balance: m.balance, owned: Array.isArray(m.owned) ? m.owned : [], title: String(m.title ?? ""), minutes: Number(m.minutes) || 0, days: Number(m.days) || 0 });
+      else if (m.t === "claimed") on.claimed(!!m.ok, m.plan ?? null);
+      else if (m.t === "nope") on.nope(String(m.about ?? ""), String(m.item ?? ""), String(m.why ?? ""));
+      else if (m.t === "signedout" || m.t === "deleted") {
+        creds.set(null);
+        on.signedOut(m.t);
+      } else if (m.t === "elsewhere") parked = true;
+      else if (m.t === "banned") {
+        closed = true;
+        on.banned(Number(m.until) || 0);
+      }
     };
     sock.onclose = () => {
       if (ws !== sock) return;
@@ -147,6 +185,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       me = null;
       if (was !== null) on.offline();
       if (closed) return;
+      if (parked) return on.elsewhere();
       if (!met) {
         timer = window.setTimeout(connect, WAKE_RETRY);
         return;
@@ -224,6 +263,26 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     drop(k: number) {
       send({ t: "drop", k });
+    },
+    buy(item: SpecialId) {
+      if (me === null) return false;
+      send({ t: "buy", item });
+      return true;
+    },
+    claim(local: { balance: number; owned: string[]; days: number; minutes: number }) {
+      send({ t: "claim", local });
+    },
+    signOut(everywhere: boolean) {
+      send({ t: "signout", everywhere });
+    },
+    deleteAccount() {
+      send({ t: "deleteaccount", sure: true });
+    },
+    // take the café back from the other tab
+    resume() {
+      if (!parked) return;
+      parked = false;
+      connect();
     },
     close() {
       closed = true;

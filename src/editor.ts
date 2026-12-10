@@ -26,20 +26,20 @@ const ROWS: Row[] = [
 
 export type NameField = { get: () => string; set: (name: string) => void };
 
-export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura, name: NameField, onChange: (look: Appearance) => void, onClose: () => void) {
+export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura, name: NameField, onChange: (look: Appearance) => void, onClose: () => void, accountPane: HTMLElement) {
   // only wear specials you actually own
   let look: Appearance = { ...initial, specials: (initial.specials ?? []).filter((id) => aura.owned.has(id)) };
 
   const head = document.createElement("div");
   head.className = "wardrobeHead";
   head.innerHTML =
-    `<span class="wTabs"><button type="button" data-tab="look">your look</button><button type="button" data-tab="special">special</button></span>` +
+    `<span class="wTabs"><button type="button" data-tab="look">your look</button><button type="button" data-tab="special">special</button><button type="button" data-tab="account">account</button></span>` +
     `<span><button type="button" data-act="shuffle">shuffle</button><button type="button" data-act="done">done</button></span>`;
   panel.append(head);
   const lookPane = document.createElement("div");
   const specialPane = document.createElement("div");
   specialPane.className = "wSpecial";
-  panel.append(lookPane, specialPane);
+  panel.append(lookPane, specialPane, accountPane);
 
   const paints: (() => void)[] = [];
 
@@ -137,9 +137,14 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
     act.type = "button";
     act.addEventListener("click", () => {
       if (!aura.owned.has(id)) {
-        if (!aura.buy(id)) return;
-        wear(id, true);
-      } else wear(id, !worn(id));
+        act.disabled = true;
+        aura.buy(id, (ok) => {
+          if (ok) wear(id, true);
+          commit();
+        });
+        return;
+      }
+      wear(id, !worn(id));
       commit();
     });
     el.append(name, price, act);
@@ -155,17 +160,19 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
     });
   }
   paints.push(() => {
-    balance.innerHTML = `<b>${Math.floor(aura.balance)}</b> aura <span>· earned while you sit, ${RATE} a minute</span>`;
+    balance.innerHTML = `<b>${Math.floor(aura.balance)}</b> aura <span>· earned while you sit, ${RATE} a minute${aura.server ? ", kept on the café's server" : ", kept in this browser"}</span>`;
   });
   aura.onChange(() => paint());
 
-  const tab = (t: "look" | "special") => {
+  type Tab = "look" | "special" | "account";
+  const tab = (t: Tab) => {
     lookPane.hidden = t !== "look";
     specialPane.hidden = t !== "special";
+    accountPane.hidden = t !== "account";
     (head.querySelector('[data-act="shuffle"]') as HTMLElement).hidden = t !== "look";
     for (const b of head.querySelectorAll<HTMLElement>("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === t));
   };
-  for (const b of head.querySelectorAll<HTMLElement>("[data-tab]")) b.addEventListener("click", () => tab(b.dataset.tab as "look" | "special"));
+  for (const b of head.querySelectorAll<HTMLElement>("[data-tab]")) b.addEventListener("click", () => tab(b.dataset.tab as Tab));
   tab("look");
 
   const paint = () => paints.forEach((p) => p());
@@ -184,5 +191,22 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
 
   return {
     open: (on: boolean) => (panel.dataset.open = String(on)),
+    // the server says you look like this now (signing in on a new browser)
+    setLook(next: Appearance) {
+      look = { ...next };
+      saveLook(look);
+      paint();
+    },
+    // what you own changed: take off anything you no longer have
+    owned() {
+      const keep = (look.specials ?? []).filter((id) => aura.owned.has(id));
+      if (keep.length !== (look.specials ?? []).length) {
+        look.specials = keep;
+        commit();
+      } else paint();
+    },
+    get look() {
+      return { ...look };
+    },
   };
 }

@@ -38,3 +38,25 @@ services:
       # for youtube search in the music app; set it in the dashboard, never in the repo
       - key: YOUTUBE_API_KEY
         sync: false
+      # accounts (docs/REGULARS.md). all set in the dashboard; while they're
+      # unset the café behaves as before: guests only, any origin may connect.
+      # the site's origin(s), e.g. https://sukepuyagi-site.onrender.com
+      - key: SITE_URL
+        sync: false
+      # this server's own address, for discord's redirect
+      - key: PUBLIC_URL
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      # render puts one proxy in front; check x-forwarded-for before setting it
+      - key: TRUST_PROXY_HOPS
+        sync: false
+      # the free plan has no persistent disk, so a local database would be
+      # wiped on every restart or deploy. accounts live in a free hosted
+      # turso database instead (README: keeping accounts for free with turso)
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_AUTH_TOKEN
+        sync: false

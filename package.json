@@ -9,9 +9,11 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "server": "node server/server.mjs",
-    "build:solo": "tsc --noEmit && vite build --mode solo"
+    "build:solo": "tsc --noEmit && vite build --mode solo",
+    "test": "node --expose-gc --test --test-timeout=30000 test/*.test.mjs"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "three": "0.187.0",
     "ws": "^8.23.1"
   },

@@ -337,6 +337,33 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
 .wNameField button:hover { color: var(--ink); }
 .wName { margin-bottom: 6px; }
 
+/* the account tab: a few plain lines and buttons */
+.wAccount p { margin: 0 0 8px; max-width: 46ch; }
+.wAccount .wAside { color: var(--mute); }
+.wAccount .wWarn { color: var(--ink); }
+.wActs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 10px; }
+.wActs button { color: var(--ink); }
+.wActs button:hover { text-decoration: underline; }
+.wActs .wDanger { color: #e08a7a; }
+
+/* this account is in the café in another tab */
+.elsewhere {
+  position: absolute;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  left: 50%;
+  top: 42%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-shadow: 0 1px 2px rgba(8, 10, 18, 0.9);
+  z-index: 20;
+}
+
 .hint {
   left: 16px;
   bottom: 14px;
