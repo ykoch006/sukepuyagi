@@ -18,6 +18,17 @@ to change the port, or `VITE_SERVER_URL` at build time to point the site at a
 server somewhere else. `npm run build:solo` builds a café with no server at
 all.
 
+## ci
+
+Every pull request, and every push to `main`, runs
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) on GitHub Actions:
+`npm ci`, `npm test` and `npm run build` (typecheck and production build) on
+Node.js 22, with npm's download cache kept between runs. It only reads the
+code: no secrets, no write access. The tests need no real credentials. Their
+servers use a fresh database file each, local stand-ins for YouTube and
+Discord, and never pick up `DATABASE_URL`, Discord or YouTube keys from the
+environment they run in.
+
 Click a free seat to sit, or walk with wasd. Press enter to chat. Drag to look
 around and scroll to zoom. Sound is top right. Once you're seated, the laptop
 opens a small desktop: music, a pomodoro timer, its own look, tavli and

@@ -1,0 +1,32 @@
+# tests and a production build for every pull request and every push to main
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# read the code, nothing else
+permissions:
+  contents: read
+
+# a newer push to the same branch or pull request replaces a run still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
