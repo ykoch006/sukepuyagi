@@ -12,8 +12,9 @@ import { profiles } from "./laptop/os/profiles";
 import { createVoice } from "./cafe/voice";
 import { createPip, pipSupported } from "./pip";
 import TABLES from "../shared/tables.json";
-import { STARTER, cleanLayout, type Layout } from "../shared/furniture";
-import type { HomeLink } from "./places/apartment";
+import { STARTER, SHELF_MAX, cleanLayout, cleanShelf, type Door, type Layout, type Shelf } from "../shared/furniture";
+import { cleanMix, type Mixtape } from "../shared/mixtape";
+import type { HomeLink, Folk, enterApartment } from "./places/apartment";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -98,6 +99,10 @@ let leaveVoice = () => {};
 // set once the laptop exists
 let openLaptop = (_on: boolean) => {};
 
+// where you are: the café, or a room (yours or a friend's), and that room while you're in it
+let place: "cafe" | "home" = "cafe";
+type Room = Awaited<ReturnType<typeof enterApartment>>;
+let here: Room | null = null;
 // set once the chat exists; the café reports its first status while it's being built
 let afterStatus = () => {};
 let cafe: ReturnType<typeof createCafe> | null = null;
@@ -262,7 +267,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   join: (p) => {
     cafe?.addPeer(p.id, p.look);
     names.set(p.id, p.name);
-    chat.note(`${p.name} came in`);
+    if (place === "cafe") chat.note(`${p.name} came in`);
     showCount();
   },
   leave: (id) => {
@@ -270,7 +275,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     chat.dropBubble(id);
     const name = names.get(id);
     names.delete(id);
-    if (name) chat.note(`${name} left`);
+    if (name && place === "cafe") chat.note(`${name} left`);
     showCount();
   },
   look: (id, look) => cafe?.peerLook(id, look),
@@ -372,6 +377,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
       showCount();
     }, 6000);
   },
+  apt: (m) => onApt(m),
   home: (m) => {
     const w = homeWait;
     homeWait = null;
@@ -842,7 +848,7 @@ const laptop = createLaptop({
       soundBtn.setAttribute("aria-expanded", "false");
       chat.open(false);
     }
-    cafe?.focusLaptop(on);
+    if (place === "cafe") cafe?.focusLaptop(on);
     cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
   },
   onLayout: () => placeScreen(),
@@ -875,6 +881,7 @@ startReminders(vault, (text) => {
 function applyFrameRates() {
   const r = frameRates(settings.value, laptop.isOpen && laptop.full);
   cafe?.setFrameRates(r.focused, r.background);
+  here?.setRates();
 }
 const applySettings = () => {
   const s = settings.value;
@@ -886,7 +893,8 @@ settings.onChange(applySettings);
 applySettings();
 if (import.meta.env.DEV) Object.assign(window, { settings });
 openLaptop = (on) => {
-  if (on && !cafe?.seated) return;
+  // at your table in the café, or at your desk at home
+  if (on && !cafe?.seated && place !== "home") return;
   laptop.open(on);
 };
 laptopBtn.addEventListener("click", () => openLaptop(!laptop.isOpen));
@@ -1177,30 +1185,122 @@ const homeLink: HomeLink = {
     aura.onChange(() => on && fn());
     return () => (on = false);
   },
+  shelf: () => shelfNow(),
+  playTape: (i) => {
+    const m = mixesNow()[i];
+    if (!m) return;
+    void import("./laptop/apps/mixtapes").then(({ playMix }) => {
+      playMix(m);
+      chat.note(`put on ${m.name || "a mixtape"}.`);
+    });
+  },
+  openLaptop: () => openLaptop(true),
+  door: null,
+  setDoor: (d) => net.door(d),
+  letIn: (publicId, yes) => friends.letIn(publicId, yes),
+  step: (x, z, yaw, sit) => net.homePos(x, z, yaw, sit),
 };
+
+// ── your shelves: your mixtapes, and the songs on them as records. visitors
+// see names and colours only, kept on the server when they change ──
+const TAPE_IDS = new Set(TRACKS.map((t) => t.id));
+const mixes = vault.collection<Mixtape>("mix", (r) => cleanMix(r, TAPE_IDS));
+const mixesNow = () => mixes.all().sort((a, b) => b.at - a.at);
+function shelfNow(): Shelf {
+  const all = mixesNow();
+  const records = new Map<string, { title: string; channel: string }>();
+  for (const m of all) for (const t of m.tracks) if (records.size < SHELF_MAX && !records.has(t.title)) records.set(t.title, { title: t.title, channel: t.channel ?? "" });
+  return cleanShelf({ tapes: all.map((m) => ({ name: m.name, color: m.cover.color, ink: m.cover.ink, pattern: m.cover.pattern })), records: [...records.values()] });
+}
+let shelfTimer = 0;
+mixes.onChange(() => {
+  clearTimeout(shelfTimer);
+  shelfTimer = window.setTimeout(() => {
+    const s = shelfNow();
+    if (!visiting) here?.setShelf(s);
+    if (signedHome()) net.home({ a: "shelf", shelf: s });
+  }, 800);
+});
+
+// ── visits: the door, the bell, invitations, and who's in the room ──
+let doorNow: Door = "closed";
+// the server's said how your door is (so you're signed in)
+let doorKnown = false;
+let folkNow: Folk[] = [];
+// whose room you're in, when it isn't yours
+let visiting: { publicId: string; name: string } | null = null;
+const VISIT_END: Record<string, string> = { left: "they've gone out, so back to the café.", closed: "they've closed their door, so back to the café.", gone: "you couldn't get back in, so back to the café." };
+function onApt(m: any) {
+  if (m.t === "door") {
+    doorNow = m.door;
+    doorKnown = !m.guest;
+    if (!m.guest && !visiting) here?.setDoor(m.door);
+  } else if (m.t === "doorbell") {
+    friends.rang(String(m.publicId), String(m.name));
+    if (place === "home" && !visiting) here?.ring(String(m.publicId), String(m.name));
+    const line = `${m.name} rang your bell.${place === "home" ? "" : " answer in regulars on your laptop."}`;
+    chat.note(line);
+    if (laptop.isOpen) laptop.notify(line);
+    chime(false);
+  } else if (m.t === "invited") {
+    const line = `${m.name} invited you over. go over from regulars on your laptop.`;
+    chat.note(line);
+    if (laptop.isOpen) laptop.notify(line);
+  } else if (m.t === "homeok") friends.said(m.a === "rang" ? `rang ${m.name}'s bell.` : `invited ${m.name} over.`);
+  else if (m.t === "visiting" && m.host) {
+    folkNow = [];
+    void travel("home", { publicId: String(m.host.publicId), name: String(m.host.name), layout: cleanLayout(m.layout ?? STARTER, () => true), shelf: cleanShelf(m.shelf) });
+  } else if (m.t === "homefolk") {
+    folkNow = Array.isArray(m.people) ? m.people : [];
+    here?.setFolk(folkNow, net.id);
+  } else if (m.t === "homepos" && Number.isInteger(m.id)) here?.stepOf(m.id, m);
+  else if (m.t === "visitroom" && visiting) here?.setLayout(cleanLayout(m.layout, () => true));
+  else if (m.t === "visitend" && visiting) {
+    chat.note(VISIT_END[m.why] ?? VISIT_END.left);
+    void travel("cafe");
+  }
+}
 const roomBtn = $<HTMLButtonElement>('[data-action="apartment"]');
 const toCafeBtn = $<HTMLButtonElement>('[data-action="tocafe"]');
-let place: "cafe" | "home" = "cafe";
-let here: { leave(): void; setLook(l: Appearance): void } | null = null;
 let trip = 0;
-async function travel(to: "cafe" | "home") {
-  if (to === place) return;
+const rates = () => ({ ...frameRates(settings.value, laptop.isOpen && laptop.full), lowPower: settings.value.lowPower, reduceMotion: reduceMotion(settings.value) });
+// to the café, your room, or (with visit) a friend's room the server let you into
+async function travel(to: "cafe" | "home", visit?: { publicId: string; name: string; layout: Layout; shelf: Shelf }) {
+  if (to === place && !visit && !visiting) return;
+  if (visit && visiting?.publicId === visit.publicId) return;
   const mine = ++trip;
+  const from = place;
   place = to;
+  visiting = visit ? { publicId: visit.publicId, name: visit.name } : null;
+  net.visiting(visiting?.publicId ?? null);
   stage.dataset.place = to;
-  roomBtn.hidden = to === "home";
+  roomBtn.hidden = to === "home" && !visit;
   toCafeBtn.hidden = to === "cafe";
+  openLaptop(false);
+  // from one room to another: the last one goes first
+  here?.leave();
+  here = null;
   if (to === "home") {
-    openLaptop(false);
-    setEditing(false);
-    leaveVoice();
-    cafe?.pause(true);
-    sound.hushCafe(true);
-    net.place("home");
-    let entered: { leave(): void; setLook(l: Appearance): void };
+    if (from === "cafe") {
+      setEditing(false);
+      leaveVoice();
+      cafe?.pause(true);
+      sound.hushCafe(true);
+    }
+    // the server already moved you into a friend's room
+    if (!visit) {
+      folkNow = [];
+      net.place("home");
+      if (signedHome()) {
+        net.door(null);
+        net.home({ a: "shelf", shelf: shelfNow() });
+      }
+    }
+    homeLink.door = signedHome() || doorKnown ? doorNow : null;
+    let entered: Room;
     try {
       const { enterApartment } = await import("./places/apartment");
-      entered = await enterApartment(stage, homeLink, { reduceMotion: reduceMotion(settings.value) });
+      entered = await enterApartment(stage, homeLink, { visit, rates });
     } catch (err) {
       console.error("room:", err);
       stage.querySelector(".place")?.remove();
@@ -1210,10 +1310,14 @@ async function travel(to: "cafe" | "home") {
     }
     // changed your mind while it was loading
     if (mine !== trip) entered.leave();
-    else here = entered;
+    else {
+      here = entered;
+      here.setFolk(folkNow, net.id);
+      // the server may have said how the door is while the room was loading
+      if (doorKnown && !visit) here.setDoor(doorNow);
+    }
   } else {
-    here?.leave();
-    here = null;
+    folkNow = [];
     sound.hushCafe(false);
     net.place("cafe");
     cafe?.pause(false);
@@ -1223,6 +1327,8 @@ async function travel(to: "cafe" | "home") {
   }
 }
 roomBtn.addEventListener("click", () => void travel("home"));
+// reloaded while at home: straight back there (a visit comes back through the server)
+if (net.startsHome) void travel("home");
 toCafeBtn.addEventListener("click", () => void travel("cafe"));
 
 // hand focus back after a hud click so the canvas keeps the keyboard

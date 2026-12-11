@@ -76,3 +76,131 @@ test("going home leaves the café's room: seat freed, hidden from others, no sea
   await wait(150);
   assert.ok(!b.got.some((m) => m.t === "join" && m.id === dw.id));
 });
+
+// three friends of ana's (bo, cy) and a stranger (di), all signed in
+async function befriended(t) {
+  const db = tempDb(t);
+  const ids = await Promise.all(["8100001", "8100002", "8100003", "8100004"].map((d) => seedAccount(db, d)));
+  const srv = await startServer(t, { DB_PATH: db });
+  const names = ["ana", "bo", "cy", "di"];
+  const cs = [];
+  const welcome = [];
+  for (let i = 0; i < 4; i++) {
+    cs.push(client(srv.url));
+    welcome.push(await cs[i].hello({ token: ids[i].token, name: names[i] }));
+  }
+  const [a, b, c] = cs;
+  const pid = {};
+  for (const i of [1, 2]) {
+    a.send({ t: "friend", a: "ask", peer: welcome[i].id });
+    const asked = await cs[i].next("friends", (m) => m.friends.some((f) => f.state === "in"));
+    pid.ana = asked.friends[0].publicId;
+    cs[i].send({ t: "friend", a: "ask", publicId: pid.ana });
+  }
+  const list = await a.next("friends", (m) => m.friends.filter((f) => f.state === "friend").length === 2);
+  for (const f of list.friends) pid[f.name] = f.publicId;
+  return { srv, cs, pid, welcome, ids };
+}
+
+test("visits: a closed door, the bell, letting in, the room's own talk and steps", async (t) => {
+  const { cs, pid, welcome } = await befriended(t);
+  const [a, b, c, d] = cs;
+  a.send({ t: "place", at: "home" });
+  // closed by default: nobody gets in, and friends don't see her home
+  b.send({ t: "friend", a: "visit", publicId: pid.ana });
+  assert.equal((await b.next("friendno")).why, "doorclosed");
+  // a stranger can't even ring
+  d.send({ t: "friend", a: "visit", publicId: pid.ana });
+  assert.equal((await d.next("friendno")).why, "notfriend");
+  a.send({ t: "door", door: "friends" });
+  assert.equal((await a.next("door")).door, "friends");
+  const shown = await b.next("friends", (m) => m.friends.some((f) => f.home === "friends"));
+  assert.equal(shown.friends[0].where, null);
+  // bo rings, ana lets him in
+  b.send({ t: "friend", a: "visit", publicId: pid.ana });
+  assert.equal((await b.next("homeok")).a, "rang");
+  const bell = await a.next("doorbell");
+  assert.equal(bell.name, "bo");
+  a.send({ t: "friend", a: "letin", publicId: bell.publicId });
+  const v = await b.next("visiting");
+  assert.equal(v.host.name, "ana");
+  assert.ok(Array.isArray(v.shelf.tapes));
+  const folk = await a.next("homefolk", (m) => m.people.length === 2);
+  assert.deepEqual(folk.people.map((p) => p.name).sort(), ["ana", "bo"]);
+  // cy rings and is turned away
+  c.send({ t: "friend", a: "visit", publicId: pid.ana });
+  const bell2 = await a.next("doorbell");
+  a.send({ t: "friend", a: "turnaway", publicId: bell2.publicId });
+  assert.equal((await c.next("friendno", (m) => m.why === "notnow")).why, "notnow");
+  // steps and talk stay in the room: cy, in the café, hears neither
+  b.send({ t: "homepos", x: 1.5, z: 2, yaw: 0 });
+  assert.equal((await a.next("homepos")).id, welcome[1].id);
+  b.send({ t: "say", text: "nice room" });
+  assert.equal((await a.next("said")).text, "nice room");
+  await wait(400);
+  assert.ok(!c.got.some((m) => (m.t === "said" && m.text === "nice room") || m.t === "homepos"));
+  // ana goes back to the café: bo is sent out too
+  a.send({ t: "place", at: "cafe" });
+  assert.equal((await b.next("visitend")).why, "left");
+  for (const x of cs) x.close();
+});
+
+test("visits: invited only, ghost mode, shutting the door, blocks", async (t) => {
+  const { cs, pid } = await befriended(t);
+  const [a, b, c] = cs;
+  a.send({ t: "door", door: "invited" });
+  await a.next("door");
+  a.send({ t: "place", at: "home" });
+  // not invited: no bell to ring
+  b.send({ t: "friend", a: "visit", publicId: pid.ana });
+  assert.equal((await b.next("friendno")).why, "invitedonly");
+  // invited: straight in
+  a.send({ t: "friend", a: "invite", publicId: pid.bo });
+  assert.equal((await a.next("homeok")).a, "invited");
+  assert.equal((await b.next("invited")).name, "ana");
+  assert.ok((await b.next("friends", (m) => m.friends[0]?.invited)).friends[0].invited);
+  b.send({ t: "friend", a: "visit", publicId: pid.ana });
+  await b.next("visiting");
+  // ghost mode: she isn't home to anyone, and nobody new gets in
+  a.send({ t: "friend", a: "invite", publicId: pid.cy });
+  await a.next("homeok");
+  a.send({ t: "status", avail: "invisible", text: "" });
+  await c.next("friends", (m) => m.friends[0]?.online === false && m.friends[0].home === null);
+  c.send({ t: "friend", a: "visit", publicId: pid.ana });
+  assert.equal((await c.next("friendno")).why, "nothome");
+  a.send({ t: "status", avail: "around", text: "" });
+  // shutting the door sends bo home
+  a.send({ t: "door", door: "closed" });
+  assert.equal((await b.next("visitend")).why, "closed");
+  // and a block ends a visit too
+  a.send({ t: "door", door: "invited" });
+  await a.next("door", (m) => m.door === "invited");
+  c.send({ t: "friend", a: "visit", publicId: pid.ana });
+  await c.next("visiting");
+  a.send({ t: "friend", a: "block", publicId: pid.cy });
+  assert.equal((await c.next("visitend")).why, "closed");
+  for (const x of cs) x.close();
+});
+
+test("visits: a guest's dropped connection walks back in; the host's lingers", async (t) => {
+  const { srv, cs, pid, ids } = await befriended(t);
+  const [a, b] = cs;
+  a.send({ t: "door", door: "friends" });
+  await a.next("door");
+  a.send({ t: "place", at: "home" });
+  b.send({ t: "friend", a: "visit", publicId: pid.ana });
+  const bell = await a.next("doorbell");
+  a.send({ t: "friend", a: "letin", publicId: bell.publicId });
+  await b.next("visiting");
+  // bo's connection drops; he comes back into the room without ringing
+  const token = ids[1].token;
+  for (const m of a.got) m.__seen = true;
+  b.close();
+  await b.closed;
+  await a.next("homefolk", (m) => m.people.length === 1);
+  const b2 = client(srv.url);
+  await b2.hello({ token, name: "bo", place: "home", visit: pid.ana });
+  assert.equal((await b2.next("visiting")).host.name, "ana");
+  await a.next("homefolk", (m) => m.people.length === 2);
+  for (const x of [a, b2, ...cs.slice(2)]) x.close();
+});

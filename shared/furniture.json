@@ -18,6 +18,8 @@
     { "id": "armchair", "name": "armchair", "w": 1, "d": 1, "item": "furn-armchair" },
     { "id": "crate", "name": "record crate", "w": 1, "d": 1, "item": "furn-crate" },
     { "id": "turntable", "name": "turntable", "w": 1, "d": 1, "item": "furn-turntable" },
-    { "id": "neon", "name": "neon sign", "w": 2, "d": 1, "item": "furn-neon" }
+    { "id": "neon", "name": "neon sign", "w": 2, "d": 1, "item": "furn-neon" },
+    { "id": "tapes", "name": "tape shelf", "w": 1, "d": 1 },
+    { "id": "records", "name": "record display", "w": 2, "d": 1, "item": "furn-records" }
   ]
 }

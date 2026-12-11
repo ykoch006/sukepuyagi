@@ -49,6 +49,8 @@ export type NetEvents = {
   voices: (ids: number[]) => void;
   // your apartment's layout (null: none kept yet; guest: kept on this browser instead)
   home: (m: { layout: unknown; guest?: boolean; saved?: boolean }) => void;
+  // apartments: the door, the bell, invitations, a visit and who's in the room
+  apt: (m: any) => void;
   // someone came back on a new connection: the figure moves to the new id
   renew: (from: number, to: number, look: Appearance, name: string) => void;
   rtc: (from: number, data: any) => void;
@@ -128,7 +130,19 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
   let timer = 0;
   let closed = false;
   // where you are: the café, or your apartment (said again on every hello)
-  let place: "cafe" | "home" = "cafe";
+  // kept for this tab, so a reload takes you back to your room or a friend's
+  let saved = "";
+  try {
+    saved = sessionStorage.getItem("sukepuyagi.place") ?? "";
+  } catch {}
+  let place: "cafe" | "home" = saved === "home" || saved.startsWith("visit:") ? "home" : "cafe";
+  // whose room you're visiting (their public id), so a reconnect walks back in
+  let visit: string | null = saved.startsWith("visit:") ? saved.slice(6) : null;
+  const keepPlace = () => {
+    try {
+      sessionStorage.setItem("sukepuyagi.place", visit ? `visit:${visit}` : place);
+    } catch {}
+  };
   // the seat you hold, resent after a reconnect so you keep it
   let wantSeat: number | null = null;
   // reached the server at least once this visit
@@ -151,7 +165,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       try {
         resume = sessionStorage.getItem("sukepuyagi.resume");
       } catch {}
-      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume, place });
+      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume, place, ...(visit ? { visit } : {}) });
     };
     sock.onmessage = (e) => {
       let m: any;
@@ -197,7 +211,14 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
-      else if (m.t === "home") on.home({ layout: m.layout ?? null, guest: !!m.guest, saved: !!m.saved });
+      else if (["door", "doorbell", "invited", "visiting", "homefolk", "homepos", "visitend", "visitroom", "homeok"].includes(m.t)) {
+        if (m.t === "visitend" && visit) {
+          visit = null;
+          place = "cafe";
+          keepPlace();
+        }
+        on.apt(m);
+      } else if (m.t === "home") on.home({ layout: m.layout ?? null, guest: !!m.guest, saved: !!m.saved });
       else if (m.t === "renew" && Number.isInteger(m.from) && Number.isInteger(m.to)) on.renew(m.from, m.to, m.look, String(m.name ?? ""));
       else if (m.t === "voices" && Array.isArray(m.ids)) on.voices(m.ids.filter(Number.isInteger));
       else if (m.t === "rtc" && Number.isInteger(m.from)) on.rtc(m.from, m.data);
@@ -275,9 +296,26 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     place(at: "cafe" | "home") {
       place = at;
+      keepPlace();
       send({ t: "place", at });
     },
-    home(msg: { a: "get" } | { a: "save"; layout: unknown }) {
+    // in someone's room (their public id), or not
+    visiting(publicId: string | null) {
+      visit = publicId;
+      if (publicId) place = "home";
+      keepPlace();
+    },
+    // at home in your own room when this tab last loaded
+    get startsHome() {
+      return place === "home" && !visit;
+    },
+    door(door: string | null) {
+      send({ t: "door", ...(door ? { door } : {}) });
+    },
+    homePos(x: number, z: number, yaw: number, sit: boolean) {
+      send({ t: "homepos", x, z, yaw, sit });
+    },
+    home(msg: { a: "get" } | { a: "save"; layout: unknown } | { a: "shelf"; shelf: unknown }) {
       send({ t: "home", ...msg });
     },
     // an invitation link: a free seat at that table, if there is one

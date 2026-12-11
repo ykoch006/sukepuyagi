@@ -567,6 +567,20 @@ export async function openStore(where, authToken) {
       await run("update prefs set data = ? where account_id = ?", JSON.stringify(data), id);
     },
 
+    // your apartment's door and what's on its shelves, with the other prefs
+    async door(id) {
+      const d = parse((await one("select data from prefs where account_id = ?", id))?.data, {}).door;
+      return ["friends", "invited"].includes(d) ? d : "closed";
+    },
+    async shelf(id) {
+      return parse((await one("select data from prefs where account_id = ?", id))?.data, {}).shelf ?? null;
+    },
+    async setPref(id, key, value) {
+      const data = parse((await one("select data from prefs where account_id = ?", id))?.data, {});
+      data[key] = value;
+      await run("update prefs set data = ? where account_id = ?", JSON.stringify(data), id);
+    },
+
     // ── the noticeboard and reports ──
     notices(limit = 30) {
       return all("select id, title, body, event_at, at from notices order by at desc limit ?", limit).then((r) =>
