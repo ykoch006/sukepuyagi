@@ -8,14 +8,18 @@ export type Piece = { id: string; name: string; w: number; d: number; flat?: boo
 // a placed piece: its catalogue id, the cell of its corner nearest the room's
 // corner, and quarter turns
 export type Placed = { p: string; x: number; z: number; r: number };
-export type Layout = { items: Placed[] };
+// the room itself: walls, floor and light, picked from the lists below
+export type Layout = { items: Placed[]; wall: string; floor: string; light: string };
 
 export const ROOM = CATALOGUE.room as { w: number; d: number };
 export const CAP = CATALOGUE.cap as number;
 export const EACH = CATALOGUE.each as number;
 export const PIECES = CATALOGUE.pieces as Piece[];
 export const PIECE = new Map(PIECES.map((p) => [p.id, p]));
-export const EMPTY: Layout = { items: [] };
+export const WALLS = CATALOGUE.walls as string[];
+export const FLOORS = CATALOGUE.floors as string[];
+export const LIGHTS = CATALOGUE.lights as string[];
+const pick = (list: string[], v: unknown) => (typeof v === "string" && list.includes(v) ? v : list[0]);
 
 // the cells a piece covers once turned
 export const size = (piece: Piece, r: number) => (r % 2 ? { w: piece.d, d: piece.w } : { w: piece.w, d: piece.d });
@@ -26,7 +30,8 @@ export const usable = (piece: Piece, owned: (item: string) => boolean) => !piece
 // keeps what's real, owned, inside the room and not overlapping (rugs only
 // overlap other rugs' cells); anything else is dropped, earlier pieces first
 export function cleanLayout(raw: unknown, owned: (item: string) => boolean): Layout {
-  const list = raw && typeof raw === "object" && Array.isArray((raw as Layout).items) ? (raw as Layout).items : [];
+  const r0 = (raw && typeof raw === "object" ? raw : {}) as Partial<Layout>;
+  const list = Array.isArray(r0.items) ? r0.items : [];
   const items: Placed[] = [];
   const taken = [new Set<number>(), new Set<number>()];
   const count = new Map<string, number>();
@@ -46,11 +51,14 @@ export function cleanLayout(raw: unknown, owned: (item: string) => boolean): Lay
     count.set(piece.id, (count.get(piece.id) ?? 0) + 1);
     items.push({ p: piece.id, x, z, r });
   }
-  return { items };
+  return { items, wall: pick(WALLS, r0.wall), floor: pick(FLOORS, r0.floor), light: pick(LIGHTS, r0.light) };
 }
 
 // a first room, so it never starts bare
 export const STARTER: Layout = {
+  wall: WALLS[0],
+  floor: FLOORS[0],
+  light: LIGHTS[0],
   items: [
     { p: "rug", x: 3, z: 2, r: 0 },
     { p: "bed", x: 0, z: 0, r: 0 },

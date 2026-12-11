@@ -1314,8 +1314,11 @@ textarea.appField { resize: none; line-height: 1.5; }
 .placeBar button { padding: 0; border: 0; background: none; cursor: pointer; }
 .placeBar button[aria-expanded="true"] { color: var(--on); }
 .placeHint { color: var(--mute); font-size: 12px; }
-.tray { position: absolute; left: 16px; bottom: 40px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(560px, calc(100% - 32px)); padding: 8px; background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); font-size: 12px; }
+.tray { position: absolute; left: 16px; bottom: 40px; z-index: 2; display: grid; gap: 6px; max-width: min(560px, calc(100% - 32px)); padding: 8px; background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); font-size: 12px; }
 .tray button { padding: 3px 7px; border: 1px solid rgba(230, 220, 200, 0.14); background: rgba(255, 255, 255, 0.03); cursor: pointer; }
 .tray button:hover { color: var(--on); }
+.trayRow { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.trayRow > span { width: 62px; color: var(--mute); }
+.tray button[aria-pressed="true"] { color: var(--on); border-color: rgba(240, 200, 120, 0.5); }
 .tray button[data-locked="true"] { color: var(--mute); }
 .tray button:disabled { opacity: 0.4; cursor: default; }

@@ -110,3 +110,16 @@ export function buildPiece(piece: Piece, cell: number, light: boolean) {
   }
   return g;
 }
+
+// where you can sit on a piece: spots on its own footprint (metres from its
+// centre), facing its front. y is the seat height
+const SITS: Record<string, (W: number, D: number) => { x: number; z: number; y: number }[]> = {
+  chair: () => [{ x: 0, z: 0.02, y: 0.47 }],
+  armchair: () => [{ x: 0, z: 0.06, y: 0.44 }],
+  sofa: (W) => [-W / 3, 0, W / 3].map((x) => ({ x, z: 0.06, y: 0.44 })),
+  bed: (_W, D) => [{ x: 0, z: D / 2 - 0.3, y: 0.44 }],
+};
+export function sitsOf(piece: Piece, cell: number) {
+  const s = size(piece, 0);
+  return SITS[piece.id]?.(s.w * cell, s.d * cell) ?? [];
+}

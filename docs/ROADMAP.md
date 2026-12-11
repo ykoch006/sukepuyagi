@@ -76,7 +76,8 @@ from boxes by the client, and placed on a grid.
 - [x] furniture on a grid: pick from what you have, place, rotate, pick up, store
 - [x] the basics free; more pieces bought with aura through the existing shop
 - [x] the layout kept with your account (on this browser for guests), checked on the server: real pieces, only ones you own, inside the room, no overlaps
-- [ ] wall, floor and lighting choices
+- [x] you in your room: walk about (click or wasd, round the furniture) and sit on chairs, the sofa, the armchair or the bed
+- [x] wall, floor and lighting choices (five walls, five floors, four lights)
 - [ ] your laptop at your own desk (the same laptop as the café)
 - [ ] a record display for records you've collected, and your mixtapes on a shelf
 - [ ] invite friends over; privacy: closed by default, friends only, or invited only. blocks stop visits on the server

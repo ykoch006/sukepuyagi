@@ -16,6 +16,9 @@ test("apartment layouts: kept with the account, checked on the server", async (t
     t: "home",
     a: "save",
     layout: {
+      wall: "plaster",
+      floor: "lava",
+      light: "neon",
       items: [
         { p: "bed", x: 0, z: 0, r: 0 },
         { p: "bed", x: 1, z: 1, r: 0 }, // overlaps the first
@@ -31,6 +34,8 @@ test("apartment layouts: kept with the account, checked on the server", async (t
   });
   const saved = await a.next("home", (m) => m.saved);
   assert.deepEqual(saved.layout.items.map((i) => i.p), ["bed", "sofa", "rug", "desk"]);
+  // real choices stay, made-up ones fall back to the first
+  assert.deepEqual([saved.layout.wall, saved.layout.floor, saved.layout.light], ["plaster", "dark planks", "neon"]);
   // a guest has nothing kept on the server
   const g = client(srv.url);
   await g.hello();
