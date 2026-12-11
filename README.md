@@ -30,7 +30,7 @@ Guests need nothing: your look, name and aura are kept in the browser. If you
 sign in with discord, the server keeps them, so they follow you to any
 browser. Aura is then counted by the server.
 
-The laptop's notes, tasks, journal, calendar and calculator history work the
+The laptop's notes, tasks, journal and calendar work the
 same way: a guest's stay in the browser; signed in, they're kept with the
 account on the server and only ever sent back to that account. The first
 sign-in in a browser moves the guest's things across, and signing out wipes
@@ -110,7 +110,7 @@ src/
   laptop/            the laptop: pomodoro timer, its look (kit), the desktop
     os/              windows, taskbar, icons, themes, sounds, settings, reminders,
                      and the vault: private app data, synced for accounts
-    apps/            notes, tasks, journal, calendar, calculator (each loaded on first open)
+    apps/            notes, tasks, journal, calendar, regulars, mixtapes… (each loaded on first open)
   music/             the café's generated tapes and the youtube screen
   mural/             the shared mural wall: painting screen and brushes
   tavli/             the tavli board in the games app

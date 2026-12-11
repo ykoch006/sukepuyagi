@@ -20,7 +20,7 @@ import type { SpecialId } from "../cafe/character";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "calculator" | "solitaire" | "minesweeper" | "chess" | "reversi" | "pet" | "terminal" | "regulars" | "mail" | "guestbook" | "noticeboard" | "mixtapes" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "solitaire" | "minesweeper" | "terminal" | "regulars" | "mail" | "guestbook" | "noticeboard" | "mixtapes" | "look" | "games" | "settings";
 const FLIP_MS = 650;
 
 type Options = {
@@ -44,6 +44,9 @@ type Options = {
   signedIn: () => boolean;
   // aura, for the look app's shop pieces
   aura: Aura;
+  // the café's own settings panel (sound, names, look and account), opened
+  // over the laptop from the taskbar; says whether it's now open
+  cafeSettings: () => boolean;
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
@@ -59,7 +62,7 @@ const button = (cls: string, text: string, onClick: () => void) => {
   return b;
 };
 
-export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, vault, openAccount, signedIn, aura }: Options) {
+export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull, onShow, audio, vault, openAccount, signedIn, aura, cafeSettings }: Options) {
   const owns = (item: string) => aura.owned.has(item as SpecialId);
   const q = <T extends Element>(sel: string) => root.querySelector(sel) as T;
   const display = q<HTMLElement>(".display");
@@ -142,26 +145,22 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
   }
   const APPS: AppDef[] = [
     { id: "music", title: "music", size: { w: 0.78, h: 0.8 }, min: { w: 320, h: 220 }, body: body("music"), desktop: true },
+    lazy("mixtapes", "mixtapes", { w: 0.72, h: 0.82 }, { w: 340, h: 300 }, () => import("./apps/mixtapes").then((m) => m.mountMixtapes)),
     { id: "timer", title: "timer", size: { w: 0.6, h: 0.62 }, min: { w: 280, h: 200 }, body: body("timer"), desktop: true, onShow: () => paintTimer() },
     // the everyday ones: each fetched the first time it's opened
-    lazy("regulars", "regulars", { w: 0.56, h: 0.8 }, { w: 300, h: 300 }, () => import("./apps/regulars").then((m) => m.mountRegulars)),
+    lazy("regulars", "regulars", { w: 0.74, h: 0.84 }, { w: 340, h: 320 }, () => import("./apps/regulars").then((m) => m.mountRegulars)),
     lazy("mail", "mail", { w: 0.74, h: 0.82 }, { w: 340, h: 300 }, () => import("./apps/mail").then((m) => m.mountMail)),
     lazy("guestbook", "guestbook", { w: 0.6, h: 0.8 }, { w: 300, h: 280 }, () => import("./apps/guestbook").then((m) => m.mountGuestbook)),
     lazy("noticeboard", "noticeboard", { w: 0.56, h: 0.8 }, { w: 300, h: 280 }, () => import("./apps/noticeboard").then((m) => m.mountNoticeboard)),
-    lazy("mixtapes", "mixtapes", { w: 0.72, h: 0.82 }, { w: 340, h: 300 }, () => import("./apps/mixtapes").then((m) => m.mountMixtapes)),
     lazy("notes", "notes", { w: 0.74, h: 0.8 }, { w: 340, h: 240 }, () => import("./apps/notes").then((m) => m.mountNotes)),
     lazy("tasks", "tasks", { w: 0.6, h: 0.78 }, { w: 320, h: 240 }, () => import("./apps/tasks").then((m) => m.mountTasks)),
     lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),
     lazy("calendar", "calendar", { w: 0.76, h: 0.84 }, { w: 340, h: 300 }, () => import("./apps/calendar").then((m) => m.mountCalendar)),
     lazy("files", "files", { w: 0.72, h: 0.76 }, { w: 340, h: 240 }, () => import("./apps/files").then((m) => m.mountFiles)),
     lazy("stats", "stats", { w: 0.64, h: 0.8 }, { w: 320, h: 300 }, () => import("./apps/stats").then((m) => m.mountStats)),
-    lazy("calculator", "calculator", { w: 0.46, h: 0.66 }, { w: 260, h: 300 }, () => import("./apps/calculator").then((m) => m.mountCalculator)),
     { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
     lazy("solitaire", "solitaire", { w: 0.78, h: 0.86 }, { w: 360, h: 340 }, () => import("./apps/games/solitaire").then((m) => m.mountSolitaire)),
     lazy("minesweeper", "minesweeper", { w: 0.6, h: 0.8 }, { w: 300, h: 340 }, () => import("./apps/games/minesweeper").then((m) => m.mountMinesweeper)),
-    lazy("chess", "chess", { w: 0.6, h: 0.9 }, { w: 300, h: 380 }, () => import("./apps/games/board").then((m) => m.mountChess)),
-    lazy("reversi", "reversi", { w: 0.56, h: 0.88 }, { w: 300, h: 360 }, () => import("./apps/games/board").then((m) => m.mountReversi)),
-    lazy("pet", "pet", { w: 0.5, h: 0.72 }, { w: 280, h: 320 }, () => import("./apps/pet/pet").then((m) => m.mountPet)),
     lazy("terminal", "terminal", { w: 0.66, h: 0.7 }, { w: 300, h: 220 }, () => import("./apps/terminal/terminal").then((m) => m.mountTerminal)),
     { id: "games", title: "tavli", size: { w: 0.7, h: 0.86 }, min: { w: 320, h: 260 }, body: body("games"), desktop: true, onShow: () => onShow("games") },
     {
@@ -268,6 +267,8 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     window.setTimeout(onLayout, 30);
   };
   fullBtn.addEventListener("click", () => setFull(!full));
+  const setBtn = q<HTMLButtonElement>(".setBtn");
+  setBtn.addEventListener("click", () => setBtn.setAttribute("aria-expanded", String(cafeSettings())));
 
   // ── opening and closing ──
   const open = (on: boolean) => {

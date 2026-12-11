@@ -34,8 +34,6 @@ export type NetEvents = {
   pos: (id: number, at: Spot) => void;
   // the tavli board at your table
   tavli: (board: TableBoard) => void;
-  // chess or reversi at your table (checked as loosely as tavli's: shown, not trusted)
-  tgame: (state: unknown) => void;
   // your friends list, and a friend request the server turned down
   friends: (m: unknown) => void;
   friendno: (why: string) => void;
@@ -44,6 +42,8 @@ export type NetEvents = {
   knocked: (name: string) => void;
   // mail, the noticeboard, reports (laptop/os/social.ts reads them)
   social: (m: any) => void;
+  // a regular's profile (laptop/os/profiles.ts reads it)
+  profile: (m: any) => void;
   joinseat: (seat: number, table: string, by: string | null) => void;
   // voice at your table: who else has it on, and their connection setup
   voices: (ids: number[]) => void;
@@ -177,8 +177,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "hush") on.hush(m.about === "queue" || m.about === "notes" ? m.about : "say");
       else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
-      else if (m.t === "tgame") on.tgame(m);
       else if (m.t === "friends") on.friends(m);
+      else if (m.t === "profile") on.profile(m);
       else if (m.t === "friendno") on.friendno(String(m.why ?? ""));
       else if (m.t === "knock" && typeof m.publicId === "string") on.knock({ publicId: m.publicId, name: String(m.name ?? "someone"), table: String(m.table ?? "") });
       else if (["mailbox", "mailno", "mailsent", "newmail", "notices", "reports", "reported"].includes(m.t)) on.social(m);
@@ -290,9 +290,6 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     rtc(to: number, data: object) {
       send({ t: "rtc", to, data });
     },
-    tgame(msg: { a: string; kind?: string; from?: number; to?: number; promo?: string; at?: number }) {
-      send({ t: "tgame", ...msg });
-    },
     friend(msg: { a: string; peer?: number; publicId?: string }) {
       send({ t: "friend", ...msg });
     },
@@ -304,6 +301,10 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     find(q: string) {
       send({ t: "find", q });
+    },
+    // one youtube video by id: answered as "found" with q set to the id
+    video(id: string) {
+      send({ t: "video", id });
     },
     // put a note up on the pegboard (pin: with your table's notebook drawing on it), or take yours down
     note(text: string, color: number, pin: boolean) {

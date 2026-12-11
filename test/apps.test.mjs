@@ -1,25 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluate, show } from "../src/laptop/apps/calc.ts";
 import { inline, parse, safeHref } from "../src/laptop/apps/markdown.ts";
 import { addDays, isDay, isTime, journalId, monthGrid, remindAt } from "../src/laptop/apps/days.ts";
-
-test("calculator: sums, order, brackets, percent, minus", () => {
-  assert.equal(evaluate("1+2×3"), 7);
-  assert.equal(evaluate("(1+2)×3"), 9);
-  assert.equal(evaluate("10÷4"), 2.5);
-  assert.equal(evaluate("0.1+0.2"), 0.3);
-  assert.equal(evaluate("-3−-2"), -1);
-  assert.equal(evaluate("50%×200"), 100);
-  assert.equal(evaluate("2*(3+(4-1))"), 12);
-  assert.equal(evaluate(".5+1."), 1.5);
-});
-
-test("calculator: anything else is null, never run", () => {
-  for (const bad of ["", "1+", "(1", "1)", "1/0", "alert(1)", "2**3", "constructor", "1e5", "1..2", "x".repeat(300)]) assert.equal(evaluate(bad), null, bad);
-  assert.equal(show(1e13), "1.000000e+13");
-  assert.equal(show(42), "42");
-});
 
 test("markdown: blocks", () => {
   const b = parse("# title\n\nsome *soft* and **loud** words\nwrapped\n\n- one\n- two\n1. first\n> said\n```\n<b>raw</b>\n```\n---");

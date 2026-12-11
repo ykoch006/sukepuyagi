@@ -27,6 +27,16 @@ type Options = {
 };
 
 const ITEM = "desktop-folders";
+// a fresh desktop keeps the less-used apps in three folders. only shown, not
+// saved: it's written once you change something, so it never overwrites the
+// folders an account already has
+const STARTER: Folders = {
+  folders: [
+    { id: "starter-cafe", name: "café", items: ["mail", "guestbook", "noticeboard"] },
+    { id: "starter-games", name: "games", items: ["games", "solitaire", "minesweeper"] },
+    { id: "starter-system", name: "system", items: ["look", "stats", "terminal"] },
+  ],
+};
 const DRAG_SLOP = 6;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
@@ -40,7 +50,8 @@ export function createDesktop({ desktop, list, apps, vault, wins, coarse }: Opti
   const appIds = apps.map((a) => a.id);
   const title = (id: string) => apps.find((a) => a.id === id)?.title ?? id;
   const store = vault.collection<Folders>("pref", (r) => cleanFolders(r, appIds));
-  const data = (): Folders => store.get(ITEM) ?? { folders: [] };
+  const starter = cleanFolders(STARTER, appIds);
+  const data = (): Folders => store.get(ITEM) ?? starter;
   const save = (d: Folders) => store.put({ folders: d.folders }, ITEM);
   const winId = (fid: string) => `folder:${fid}`;
   // folder windows that are showing a folder right now (re-drawn on changes)
