@@ -1,5 +1,8 @@
 import type { TableBoard } from "./tavli/board";
 import type { MuralStroke } from "./mural/paint";
+
+// pieces of a mural picture, each well under the server's message limit
+const PICTURE_PIECE = 32_000;
 import type { Appearance, SpecialId } from "./cafe/character";
 import type { Wallet, You } from "./account";
 
@@ -359,6 +362,12 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     paint(stroke: Omit<MuralStroke, "by">) {
       send({ t: "paint", stroke });
+    },
+    // a picture laid on the mural: too big for one message, so it goes in pieces
+    paintPicture(stroke: Omit<MuralStroke, "by"> & { img: string }) {
+      const { img, ...rest } = stroke;
+      const n = Math.ceil(img.length / PICTURE_PIECE);
+      for (let i = 0; i < n; i++) send({ t: "paintimg", i, n, d: img.slice(i * PICTURE_PIECE, (i + 1) * PICTURE_PIECE), ...(i ? {} : { stroke: rest }) });
     },
     // painting the mural with this colour, or (null) not
     act(paint: string | null) {

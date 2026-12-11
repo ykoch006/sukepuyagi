@@ -12,7 +12,16 @@ export type BrushName = (typeof BRUSHES)[number];
 
 // b: brush index, c: colour, w: size, a: opacity in percent, s: seed,
 // p: x,y pairs. by + g name the gesture it belongs to (for undo), k the chunk.
-export type MuralStroke = { by: number; g: number; k: number; b: number; c: string; w: number; a: number; s: number; p: number[] };
+// img: a picture laid on the wall instead (a data url), p then its x, y, w, h.
+export type MuralStroke = { by: number; g: number; k: number; b: number; c: string; w: number; a: number; s: number; p: number[]; img?: string };
+
+// pictures decode in the background: a stroke whose picture isn't ready yet
+// draws nothing, and the wall is painted again once it is
+const pictures = new Map<string, HTMLImageElement>();
+let pictureReady = () => {};
+export function onPictureReady(fn: () => void) {
+  pictureReady = fn;
+}
 
 function rng(seed: number) {
   let t = seed >>> 0;
@@ -51,8 +60,19 @@ const path = (g: CanvasRenderingContext2D, p: number[]) => {
   for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
 };
 
-export function drawMuralStroke(g: CanvasRenderingContext2D, st: { b: number; c: string; w: number; a: number; s: number; p: number[] }) {
+export function drawMuralStroke(g: CanvasRenderingContext2D, st: { b: number; c: string; w: number; a: number; s: number; p: number[]; img?: string }) {
   const { p, w } = st;
+  if (st.img) {
+    let pic = pictures.get(st.img);
+    if (!pic) {
+      pic = new Image();
+      pic.onload = () => pictureReady();
+      pic.src = st.img;
+      pictures.set(st.img, pic);
+    }
+    if (pic.complete && pic.naturalWidth && p.length === 4) g.drawImage(pic, p[0], p[1], p[2], p[3]);
+    return;
+  }
   if (p.length < 2) return;
   const alpha = st.a / 100;
   const brush = BRUSHES[st.b] ?? "pen";

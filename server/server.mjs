@@ -214,6 +214,72 @@ const PAINT_REFILL = 14;
 /** @type {MuralStroke[]} */
 const mural = [];
 let muralNumbers = 0;
+// pictures laid on the wall: data urls, sent in pieces (see "paintimg")
+const PICTURE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+const PICTURE_MAX = 480_000;
+const PICTURE_PIECES = 16;
+const PICTURE_EVERY = 15_000;
+// one piece's message: up to 40k of picture plus the stroke's few fields
+const PICTURE_MESSAGE = 41_000;
+// how much of the wall's budget a stroke uses: its numbers, or a picture's size
+const weight = (st) => st.p.length + (st.img ? Math.ceil(st.img.length / 8) : 0);
+// the wall is kept in the database: each stroke gets a row number, and
+// changes are written in small batches a few seconds apart
+const muralRow = new WeakMap();
+let nextRow = 1;
+let rowsToAdd = new Map();
+let rowsToDrop = [];
+for (const { n, stroke } of await store.muralStrokes().catch((err) => (console.error("mural:", err.message), []))) {
+  mural.push(stroke);
+  muralRow.set(stroke, n);
+  muralNumbers += weight(stroke);
+  nextRow = Math.max(nextRow, n + 1);
+}
+const keepStroke = (st) => {
+  muralRow.set(st, nextRow);
+  rowsToAdd.set(nextRow++, st);
+};
+const dropStroke = (st) => {
+  const n = muralRow.get(st);
+  if (n === undefined) return;
+  if (!rowsToAdd.delete(n)) rowsToDrop.push(n);
+};
+const saveMural = async () => {
+  if (!rowsToAdd.size && !rowsToDrop.length) return;
+  const add = [...rowsToAdd];
+  const drop = rowsToDrop;
+  rowsToAdd = new Map();
+  rowsToDrop = [];
+  await store.muralSave(add, drop).catch((err) => {
+    console.error("mural save:", err.message);
+    // try again next time, keeping anything that changed meanwhile
+    for (const [n, st] of add) if (!rowsToAdd.has(n)) rowsToAdd.set(n, st);
+    rowsToDrop.push(...drop);
+  });
+};
+setInterval(saveMural, 3000).unref?.();
+// on the wall, for everyone, and kept; trimmed from the oldest when it's very full
+const addStroke = (st) => {
+  mural.push(st);
+  muralNumbers += weight(st);
+  keepStroke(st);
+  everyone({ t: "paint", stroke: st });
+  if (mural.length > MURAL_STROKES || muralNumbers > MURAL_NUMBERS) {
+    const n = Math.ceil(mural.length * 0.05);
+    for (const old of mural.splice(0, n)) {
+      muralNumbers -= weight(old);
+      dropStroke(old);
+    }
+    everyone({ t: "muraltrim", n });
+  }
+};
+// a picture's stroke: where it goes on the wall (x, y, w, h) and the picture itself
+const cleanPicture = (st, img, by) => {
+  if (!st || typeof st !== "object" || typeof img !== "string" || img.length > PICTURE_MAX || !PICTURE.test(img)) return null;
+  if (!Array.isArray(st.p) || st.p.length !== 4 || !st.p.every((v) => int(v, -4000, 4000))) return null;
+  if (!int(st.g, 0, 1e9) || !int(st.k, 0, 1e9)) return null;
+  return { by, g: st.g, k: st.k, b: 0, c: "#000000", w: 1, a: 100, s: 0, p: st.p.slice(), img };
+};
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const cleanPaint = (st, by) => {
   if (!st || typeof st !== "object" || !Array.isArray(st.p) || st.p.length < 2 || st.p.length > 400 || st.p.length % 2) return null;
@@ -722,8 +788,9 @@ wss.on("connection", (ws, req) => {
     } catch {
       msg = null;
     }
-    // only a put of laptop things may be bigger than the usual messages
-    if (data.length > (msg?.t === "rtc" || msg?.t === "home" ? RTC_MAX : MAX_MESSAGE) && msg?.t !== "put") return ws.close(1009, "too big");
+    // only a put of laptop things, or a piece of a mural picture, may be bigger than the usual messages
+    const limit = msg?.t === "rtc" || msg?.t === "home" ? RTC_MAX : msg?.t === "paintimg" ? PICTURE_MESSAGE : MAX_MESSAGE;
+    if (data.length > limit && msg?.t !== "put") return ws.close(1009, "too big");
     // voice setup comes in a short flurry: its own allowance
     if (msg?.t === "rtc") {
       me.rtcs = Math.min(RTC_BURST, me.rtcs + ((now - me.rtcAt) / 1000) * RTC_REFILL);
@@ -799,14 +866,28 @@ wss.on("connection", (ws, req) => {
       me.paints -= 1;
       const st = cleanPaint(msg.stroke, id);
       if (!st) return;
-      mural.push(st);
-      muralNumbers += st.p.length;
-      everyone({ t: "paint", stroke: st });
-      if (mural.length > MURAL_STROKES || muralNumbers > MURAL_NUMBERS) {
-        const n = Math.ceil(mural.length * 0.05);
-        for (const old of mural.splice(0, n)) muralNumbers -= old.p.length;
-        everyone({ t: "muraltrim", n });
+      addStroke(st);
+      return;
+    }
+    // a picture laid on the mural, arriving in pieces in order. one picture
+    // every few seconds; a piece out of turn drops the whole upload
+    if (msg?.t === "paintimg") {
+      if (!me.look || !int(msg.i, 0, PICTURE_PIECES - 1) || !int(msg.n, 1, PICTURE_PIECES) || typeof msg.d !== "string" || msg.d.length > 40_000) return;
+      if (msg.i === 0) {
+        if (now - (me.pictureAt ?? 0) < PICTURE_EVERY) return;
+        me.pictureAt = now;
+        me.picture = { n: msg.n, parts: [], stroke: msg.stroke };
       }
+      const up = me.picture;
+      if (!up || up.n !== msg.n || up.parts.length !== msg.i) {
+        me.picture = null;
+        return;
+      }
+      up.parts.push(msg.d);
+      if (up.parts.length < up.n) return;
+      me.picture = null;
+      const st = cleanPicture(up.stroke, up.parts.join(""), id);
+      if (st) addStroke(st);
       return;
     }
     // everything else: a token bucket per connection; floods get cut off
@@ -1392,7 +1473,8 @@ wss.on("connection", (ws, req) => {
       for (let i = mural.length - 1; i >= 0; i--) {
         const st = mural[i];
         if (st.by === id && (all || st.g === msg.g)) {
-          muralNumbers -= st.p.length;
+          muralNumbers -= weight(st);
+          dropStroke(st);
           mural.splice(i, 1);
           gone++;
         }
@@ -1543,6 +1625,8 @@ http.listen(PORT, () => console.log(`café server on http://localhost:${http.add
 // let in-flight looks reach the disk on the way down
 const shutdown = async () => {
   await Promise.all([...people.values()].map(flushLook));
+  // the last few seconds of painting
+  await saveMural();
   store.close();
   process.exit(0);
 };
