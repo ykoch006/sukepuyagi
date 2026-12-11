@@ -6,7 +6,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 export const WORD = /^[a-z][a-z-]{0,23}$/;
 const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
 const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink", "title"];
-const FLAGS = ["headphones", "scarf"];
+const FLAGS = ["headphones", "scarf", "earrings", "freckles"];
 
 export function cleanLook(look) {
   if (!look || typeof look !== "object" || Array.isArray(look)) return null;

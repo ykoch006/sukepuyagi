@@ -6,11 +6,11 @@ import { mergeChildren } from "./batch";
 // stubby arms, layered wolf-cut hair. about 1.1 m tall, faces +z, base at y = 0.
 // colours are now an appearance so the same build serves every patron.
 
-export const HAIR_STYLES = ["wolf", "bob", "long", "bun", "buzz"] as const;
-export const FACES = ["calm", "smile", "sleepy", "bright"] as const;
-export const OUTFITS = ["coat", "hoodie", "sweater", "haori"] as const;
-export const GLASSES = ["none", "round", "square"] as const;
-export const HATS = ["none", "beanie", "cap", "bucket"] as const;
+export const HAIR_STYLES = ["wolf", "bob", "long", "bun", "buzz", "curtain", "ponytail", "twintails", "spiky"] as const;
+export const FACES = ["calm", "smile", "sleepy", "bright", "wink", "grumpy", "cat"] as const;
+export const OUTFITS = ["coat", "hoodie", "sweater", "haori", "cardigan", "puffer", "fur-hood", "trench"] as const;
+export const GLASSES = ["none", "round", "square", "shades"] as const;
+export const HATS = ["none", "beanie", "cap", "bucket", "beret", "headband", "flower"] as const;
 
 // special pieces, bought with aura. each takes a slot and replaces what's
 // normally worn there (a hat, glasses, a scarf, the outfit)
@@ -48,6 +48,8 @@ export type Appearance = {
   hat?: Hat;
   headphones?: boolean;
   scarf?: boolean;
+  earrings?: boolean;
+  freckles?: boolean;
   specials?: SpecialId[];
   // your laptop, as others see it across the room: lid colour and a sticker
   laptop?: string;
@@ -119,7 +121,8 @@ function faceTexture(look: Appearance) {
     const h =
       style === "bob" ? 4 + (i % 3 === 1 ? 1 : 0) // blunt fringe
       : style === "buzz" ? 1
-      : style === "bun" ? Math.max(0, curtain[i] - 3) + chop[i] // swept back, a few strands
+      : style === "bun" || style === "ponytail" ? Math.max(0, curtain[i] - 3) + chop[i] // swept back, a few strands
+      : style === "spiky" ? Math.max(0, curtain[i] - 2) + chop[i]
       : curtain[i] + chop[i];
     px(x, 12, look.hair, 1, h);
   }
@@ -150,6 +153,37 @@ function faceTexture(look: Appearance) {
       px(ex - 1, 17, "#f4f0ea");
     }
     px(cx, 23, mouth, 1, 1);
+  } else if (face === "wink") {
+    // one happy arc, one open eye
+    px(cx - 6, 18, ink);
+    px(cx - 5, 17, ink, 2, 1);
+    px(cx - 3, 18, ink);
+    px(cx + 3, 17, ink, 3, 3);
+    px(cx + 3, 17, "#f4f0ea");
+    px(cx - 1, 23, mouth, 3, 1);
+    px(cx + 2, 22, mouth);
+  } else if (face === "grumpy") {
+    // brows pulled in, flat eyes, a little frown
+    px(cx - 7, 16, ink, 2, 1);
+    px(cx - 5, 17, ink, 2, 1);
+    px(cx + 3, 17, ink, 2, 1);
+    px(cx + 5, 16, ink, 2, 1);
+    px(cx - 6, 19, ink, 4, 1);
+    px(cx + 3, 19, ink, 4, 1);
+    px(cx - 1, 23, mouth, 3, 1);
+    px(cx - 2, 24, mouth);
+    px(cx + 2, 24, mouth);
+  } else if (face === "cat") {
+    // calm eyes over a little w mouth
+    px(cx - 6, 18, ink, 4, 1);
+    px(cx + 3, 18, ink, 4, 1);
+    px(cx - 5, 19, ink, 2, 1);
+    px(cx + 4, 19, ink, 2, 1);
+    px(cx - 2, 22, mouth);
+    px(cx - 1, 23, mouth);
+    px(cx, 22, mouth);
+    px(cx + 1, 23, mouth);
+    px(cx + 2, 22, mouth);
   } else {
     px(cx - 6, 18, ink, 4, 1);
     px(cx - 7, 17, ink);
@@ -161,6 +195,8 @@ function faceTexture(look: Appearance) {
   }
   px(cx - 7, 21, blush, 2, 1);
   px(cx + 6, 21, blush, 2, 1);
+  // a few light freckles over the nose and cheeks
+  if (look.freckles) for (const [x, y] of [[-6, 20], [-4, 21], [5, 20], [3, 21]]) px(cx + x, y, shade(look.skin, 0.8));
   const tex = new THREE.CanvasTexture(c);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
@@ -296,6 +332,7 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     [0, 0.57],
   ].map(([x, y]) => new THREE.Vector2(x, y));
   const gold = "#c9a441";
+  const hooded = look.outfit === "hoodie" || look.outfit === "fur-hood";
   const tailored =
     suit ?
       bodyTexture(profile, look.coat, ({ poly }) => {
@@ -318,7 +355,7 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
         poly([[-0.004, 0.5], [0.004, 0.5], [0.004, 0.0], [-0.004, 0.0]], "#0c0e16");
         for (const y of [0.4, 0.3, 0.2]) poly([[-0.012, y + 0.011], [0.012, y + 0.011], [0.012, y - 0.011], [-0.012, y - 0.011]], gold);
       })
-    : look.outfit === "hoodie" ?
+    : hooded ?
       bodyTexture(profile, look.coat, ({ poly }) => {
         const rib = shade(look.coat, 0.74);
         const seam = shade(look.coat, 0.48);
@@ -330,6 +367,41 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
         poly([[-0.062, 0.265], [0.062, 0.265], [0.062, 0.258], [-0.062, 0.258]], seam);
         for (const k of [-1, 1]) poly([[0.062 * k, 0.265], [0.07 * k, 0.265], [0.101 * k, 0.12], [0.094 * k, 0.12]], seam);
         poly([[-0.094, 0.064], [0.094, 0.064], [0.094, 0.058], [-0.094, 0.058]], seam);
+      })
+    : look.outfit === "cardigan" ?
+      bodyTexture(profile, look.coat, ({ poly }) => {
+        // a v-neck cardigan over a shirt: ribbed edges round the V and down the
+        // buttoned front, a ribbed hem, two patch pockets. (paint stays below
+        // y = .5: above it the body narrows to the neck and anything drawn wraps round)
+        const rib = shade(look.coat, 0.75);
+        const seam = shade(look.coat, 0.55);
+        poly([[-0.7, 0], [0.7, 0], [0.7, 0.045], [-0.7, 0.045]], rib);
+        poly([[-0.05, 0.5], [0.05, 0.5], [0, 0.29]], "#e8e6e0");
+        for (const k of [-1, 1]) poly([[0.05 * k, 0.5], [0.066 * k, 0.5], [0.01 * k, 0.272], [0, 0.29]], rib);
+        poly([[-0.01, 0.275], [0.01, 0.275], [0.01, 0.045], [-0.01, 0.045]], rib);
+        poly([[-0.0015, 0.275], [0.0015, 0.275], [0.0015, 0.045], [-0.0015, 0.045]], seam);
+        for (const y of [0.235, 0.17, 0.105]) poly([[-0.006, y + 0.007], [0.006, y + 0.007], [0.006, y - 0.007], [-0.006, y - 0.007]], shade(look.coat, 0.4));
+        for (const k of [-1, 1]) {
+          poly([[0.04 * k, 0.17], [0.105 * k, 0.17], [0.105 * k, 0.085], [0.04 * k, 0.085]], shade(look.coat, 0.88));
+          poly([[0.04 * k, 0.17], [0.105 * k, 0.17], [0.105 * k, 0.16], [0.04 * k, 0.16]], rib);
+        }
+      })
+    : look.outfit === "trench" ?
+      bodyTexture(profile, look.coat, ({ poly }) => {
+        // a double-breasted trench: lapels round a dark V, two rows of buttons,
+        // the front overlap running to the hem, a back vent seam. the belt is solid.
+        const lapel = shade(look.coat, 0.86);
+        const seam = shade(look.coat, 0.6);
+        const button = shade(look.coat, 0.42);
+        poly([[-0.05, 0.5], [0.05, 0.5], [0, 0.35]], "#2a2626");
+        for (const k of [-1, 1]) {
+          poly([[0.05 * k, 0.5], [0.09 * k, 0.49], [0.07 * k, 0.41], [0.085 * k, 0.39], [0.012 * k, 0.33], [0, 0.35]], lapel);
+          poly([[0.07 * k, 0.41], [0.085 * k, 0.39], [0.074 * k, 0.4]], seam);
+        }
+        for (const x of [-0.04, 0.04]) for (const y of [0.3, 0.255, 0.155]) poly([[x - 0.007, y + 0.007], [x + 0.007, y + 0.007], [x + 0.007, y - 0.007], [x - 0.007, y - 0.007]], button);
+        poly([[0.012, 0.33], [0.018, 0.33], [0.03, 0.0], [0.024, 0.0]], seam);
+        for (const k of [-1, 1]) poly([[0.075 * k, 0.15], [0.1 * k, 0.15], [0.1 * k, 0.09], [0.075 * k, 0.09]], seam);
+        poly([[Math.PI * 0.165 - 0.003, 0.14], [Math.PI * 0.165 + 0.003, 0.14], [Math.PI * 0.165 + 0.003, 0], [Math.PI * 0.165 - 0.003, 0]], seam);
       })
     : null;
   body.add(mesh(new THREE.LatheGeometry(profile, 32, Math.PI), tailored ? new THREE.MeshLambertMaterial({ map: tailored }) : smooth(look.coat)));
@@ -387,8 +459,11 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
   for (const side of [1, -1]) {
     const shoulder = new THREE.Group();
     shoulder.position.set(0.12 * side, 0.43, 0);
-    shoulder.add(mesh(new THREE.CapsuleGeometry(0.038, 0.13, 4, 8), smooth(look.coat), 0, -0.09, 0));
-    if (look.outfit === "hoodie" && !suit && !uniform) {
+    // a puffer's sleeves are fatter
+    const sleeve = look.coat;
+    const puffy = look.outfit === "puffer" && !suit && !uniform;
+    shoulder.add(mesh(new THREE.CapsuleGeometry(puffy ? 0.046 : 0.038, 0.13, 4, 8), smooth(sleeve), 0, -0.09, 0));
+    if ((hooded || look.outfit === "cardigan" || look.outfit === "trench") && !suit && !uniform) {
       // ribbed cuff gathered at the wrist
       shoulder.add(mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.035, 10), coatShade, 0, -0.175, 0));
     }
@@ -409,7 +484,7 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
 
   if (suit || uniform) {
     // tailored: painted on the body, nothing added
-  } else if (look.outfit === "hoodie") {
+  } else if (hooded) {
     // the hood: a soft roll round the neck, open at the front, falling into a
     // bunched hood down the back. drawstrings hang from the front ends.
     // (the pocket, hem rib and seams are painted on the body)
@@ -431,6 +506,28 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
       stick(V(0.045 * s, 0.505, 0.128), V(0.05 * s, 0.385, 0.152), 0.007, 0.007, cord);
       stick(V(0.05 * s, 0.39, 0.152), V(0.051 * s, 0.36, 0.156), 0.012, 0.012, accent);
     }
+    if (look.outfit === "fur-hood") {
+      // a thick lumpy fur ruff along the roll and round the hood's opening
+      const fur = new THREE.MeshLambertMaterial({ map: noiseTexture("#d8c7a8", 0.35, 7) });
+      const fluff = (geo: THREE.BufferGeometry, seed: number) => {
+        const p = geo.getAttribute("position");
+        let k = seed;
+        for (let i = 0; i < p.count; i++) {
+          k = (k * 9301 + 49297) % 233280;
+          const f = 1 + (k / 233280 - 0.5) * 0.12;
+          p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f);
+        }
+        geo.computeVertexNormals();
+        return geo;
+      };
+      const ruff = mesh(fluff(new THREE.TorusGeometry(0.15, 0.05, 7, 22, Math.PI * 2 - 0.9).rotateX(Math.PI / 2).rotateY(-(Math.PI / 2 + 0.45)), 3), fur, 0, 0.53, -0.01);
+      ruff.scale.set(1, 1, 0.95);
+      body.add(ruff);
+      const rim = mesh(fluff(new THREE.TorusGeometry(0.105, 0.035, 6, 16), 5), fur, 0, 0.52, -0.23);
+      rim.scale.set(1, 1, 0.6);
+      rim.rotation.x = -Math.PI / 2 - 0.5;
+      body.add(rim);
+    }
   } else if (look.outfit === "sweater") {
     // rolled collar and a ribbed hem
     body.add(mesh(new THREE.TorusGeometry(0.075, 0.03, 6, 14).rotateX(Math.PI / 2), coatShade, 0, 0.545, 0));
@@ -441,6 +538,27 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     stick(V(-0.07, 0.53, 0.06), V(0.02, 0.3, 0.155), 0.035, 0.012, accent);
     stick(V(0.07, 0.53, 0.06), V(-0.02, 0.3, 0.155), 0.035, 0.012, accent);
     body.add(mesh(new THREE.CylinderGeometry(0.158, 0.162, 0.07, 20, 1, true), accent, 0, 0.27, 0));
+  } else if (look.outfit === "puffer") {
+    // quilted: soft rolls round the body following its profile, a puffy collar
+    const quilt = smooth(shade(look.coat, 1.12));
+    for (const [y, r] of [[0.05, 0.181], [0.13, 0.181], [0.21, 0.169], [0.29, 0.156], [0.37, 0.141], [0.44, 0.124]]) {
+      body.add(mesh(new THREE.TorusGeometry(r, 0.014, 6, 28).rotateX(Math.PI / 2), quilt, 0, y, 0));
+    }
+    body.add(mesh(new THREE.TorusGeometry(0.085, 0.034, 6, 16).rotateX(Math.PI / 2), quilt, 0, 0.53, 0));
+  } else if (look.outfit === "cardigan") {
+    // painted on the body
+  } else if (look.outfit === "trench") {
+    // a belt round the waist with a square buckle, its loose end hanging; a
+    // turned-up collar standing either side of the neck
+    const strap = smooth(shade(look.coat, 0.78));
+    body.add(mesh(new THREE.TorusGeometry(0.172, 0.014, 4, 28).rotateX(Math.PI / 2), strap, 0, 0.215, 0));
+    body.add(mesh(new THREE.TorusGeometry(0.02, 0.005, 4, 4).rotateZ(Math.PI / 4), smooth("#3a3026"), 0.03, 0.215, 0.176));
+    stick(V(0.05, 0.215, 0.172), V(0.07, 0.14, 0.17), 0.026, 0.008, strap);
+    for (const s of [-1, 1]) {
+      const collar = mesh(new THREE.BoxGeometry(0.075, 0.06, 0.012), smooth(shade(look.coat, 0.92)), 0.07 * s, 0.53, 0.06);
+      collar.rotation.set(-0.35, 0.75 * s, 0.25 * s);
+      body.add(collar);
+    }
   } else {
     // a plain coat: two buttons
     for (const y of [0.25, 0.36]) body.add(mesh(new THREE.SphereGeometry(0.012, 6, 4), coatShade, 0, y, 0.165 - (y - 0.25) * 0.15));
@@ -509,6 +627,13 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
       rim.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), c.clone().normalize());
       if (!round) rim.rotateZ(Math.PI / 4);
       head.add(rim);
+      if (look.glasses === "shades") {
+        // dark round lenses filling the rims
+        const tint = mesh(new THREE.CircleGeometry(lens, 14), new THREE.MeshLambertMaterial({ color: "#141418", side: THREE.DoubleSide }));
+        tint.position.copy(rim.position);
+        tint.quaternion.copy(rim.quaternion);
+        head.add(tint);
+      }
     }
     const [l, r] = centres;
     const across = r.clone().sub(l).normalize();
@@ -516,6 +641,15 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     headStick(l.clone().addScaledVector(across, lens), r.clone().addScaledVector(across, -lens), 0.009, frameMat);
     headStick(l.clone().addScaledVector(across, -lens), onHead(2, 17.5, 0.015), 0.009, frameMat);
     headStick(r.clone().addScaledVector(across, lens), onHead(30, 17.5, 0.015), 0.009, frameMat);
+  }
+  if (look.earrings) {
+    // small hoops at both ears, in the accent colour
+    for (const px of [0.6, 31.4]) {
+      const hoop = mesh(new THREE.TorusGeometry(0.02, 0.005, 4, 10), smooth(shade(look.accent!, 1.15)));
+      hoop.position.copy(onHead(px, 21, 0.01));
+      hoop.rotation.y = Math.PI / 2;
+      head.add(hoop);
+    }
   }
   body.add(head);
 
@@ -532,6 +666,7 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     bucket: { rim: 0.15, sides: 0.15 },
     tricorne: { rim: 0.12, sides: 0.13 },
     ushanka: { rim: 0.08, sides: -0.2 },
+    beret: { rim: 0.2, sides: 0.2 },
   };
   const cover = hatKind ? COVER[hatKind] : null;
 
@@ -651,6 +786,47 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
       hair.add(mesh(new THREE.SphereGeometry(0.09, 12, 8), shades[0], 0, -0.04, -0.27));
     }
     for (const side of [1, -1]) lock(side * Math.PI * 0.24, Math.PI * 0.4, 0.22, 0.04, 0.04, 0.12);
+  } else if (style === "curtain") {
+    // middle-parted, falling straight to the chin, longer pieces framing the face
+    crown();
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2 + 0.1;
+      if (skipsFace(a, 0.22)) continue;
+      lock(a, Math.PI * 0.33, 0.27, 0.105, 0.02, 0.1);
+    }
+    for (const side of [1, -1]) lock(side * Math.PI * 0.23, Math.PI * 0.34, 0.31, 0.07, 0.035, 0.1);
+  } else if (style === "ponytail" || style === "twintails") {
+    // smooth sides, gathered into one tail low at the back or two high at the sides
+    crown();
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2 + 0.1;
+      if (skipsFace(a)) continue;
+      lock(a, Math.PI * 0.36, 0.15, 0.11, 0.0, 0.06);
+    }
+    const tails: [number, number][] = style === "ponytail" ? [[Math.PI, 0.62]] : [[Math.PI * 0.6, 0.4], [-Math.PI * 0.6, 0.4]];
+    for (const [a, t] of tails) {
+      if (cover && cover.sides < -0.05) continue;
+      const tie = mesh(new THREE.TorusGeometry(0.03, 0.013, 4, 10), accent);
+      tie.position.set(Math.sin(a) * Math.sin(Math.PI * t) * 0.29, Math.cos(Math.PI * t) * 0.29, Math.cos(a) * Math.sin(Math.PI * t) * 0.29);
+      tie.lookAt(tie.position.clone().multiplyScalar(2));
+      hair.add(tie);
+      const twin = style === "twintails";
+      lock(a, Math.PI * t, twin ? 0.42 : 0.4, 0.085, twin ? 0.1 : 0.06, twin ? -0.45 : 0.45);
+      lock(a + 0.12, Math.PI * t, twin ? 0.34 : 0.34, 0.07, twin ? 0.13 : 0.09, twin ? -0.5 : 0.4);
+    }
+  } else if (style === "spiky") {
+    // short, pushed up at the crown, tufts sticking out
+    for (let k = 0; k < 9; k++) lock((k / 9) * Math.PI * 2 + 0.3, Math.PI * 0.16, 0.13, 0.08, 0.01, 1.3);
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      if (skipsFace(a, 0.2)) continue;
+      lock(a, Math.PI * 0.36, 0.13, 0.085, 0.03, 0.9);
+    }
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2 + 0.2;
+      if (skipsFace(a)) continue;
+      lock(a, Math.PI * 0.5, 0.1, 0.08, 0.02, 0.35);
+    }
   }
   // buzz: just the cap and the painted hairline
 
@@ -747,6 +923,32 @@ export function buildFigure(given: Appearance = DEFAULT_LOOK): Figure {
     hair.add(mesh(new THREE.CylinderGeometry(0.23, 0.29, 0.17, 18), accent, 0, 0.27, -0.01));
     const brim = mesh(new THREE.CylinderGeometry(0.29, 0.37, 0.05, 18, 1, true), smooth(look.accent!, THREE.DoubleSide), 0, 0.17, -0.01);
     hair.add(brim);
+  } else if (look.hat === "beret") {
+    // a soft flat disc tipped to one side, with a little stalk
+    const beret = mesh(new THREE.SphereGeometry(0.29, 18, 10), accent, 0.04, 0.23, -0.02);
+    beret.scale.set(1, 0.34, 1);
+    beret.rotation.z = -0.22;
+    hair.add(beret);
+    hair.add(mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.035, 5), accent, -0.01, 0.335, -0.02));
+  } else if (look.hat === "headband") {
+    // a soft band over the crown, sitting behind the fringe
+    const band = mesh(new THREE.TorusGeometry(0.302, 0.022, 6, 28, Math.PI), accent, 0, 0.0, 0.0);
+    // ear to ear over the top, leaning back a little off the fringe
+    band.rotation.x = -0.15;
+    hair.add(band);
+  } else if (look.hat === "flower") {
+    // a flower clip above the right ear: five petals round a centre
+    const clip = new THREE.Group();
+    clip.position.set(0.27, 0.14, 0.15);
+    clip.lookAt(clip.position.clone().multiplyScalar(2));
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2;
+      const petal = mesh(new THREE.SphereGeometry(0.034, 8, 6), accent, Math.cos(a) * 0.036, Math.sin(a) * 0.036, 0);
+      petal.scale.z = 0.5;
+      clip.add(petal);
+    }
+    clip.add(mesh(new THREE.SphereGeometry(0.02, 8, 6), smooth("#e8c45a"), 0, 0, 0.01));
+    hair.add(clip);
   }
   if (specials.has("cat-ears") && !specialHat && (look.hat ?? "none") === "none") {
     const fur = smooth(look.hair);

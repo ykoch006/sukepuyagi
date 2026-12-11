@@ -1,27 +1,41 @@
-import { FACES, GLASSES, HAIR_STYLES, HATS, OUTFITS, SPECIALS, type Appearance, type SpecialId } from "./cafe/character";
+import { DEFAULT_LOOK, FACES, GLASSES, HAIR_STYLES, HATS, OUTFITS, SPECIALS, type Appearance, type SpecialId } from "./cafe/character";
+import { drawThumbs, type Framing } from "./cafe/thumbs";
 import { PRICES, RATE, type Aura } from "./cafe/aura";
 import { ACCENTS, BAG, CLOTHES, HAIRS, SKINS, saveLook, shuffleLook } from "./cafe/wardrobe";
 import { cleanName, randomName } from "./names";
 
-// the look panel: plain lowercase rows of words and swatches. every change
-// rebuilds you straight away and is kept for next time.
+// the look panel: a category at a time, each option a little portrait of you
+// wearing it, the colours that go with it underneath. every change rebuilds you
+// straight away and is kept for next time.
 
-type Row =
-  | { kind: "words"; label: string; key: keyof Appearance; options: readonly string[] }
-  | { kind: "swatches"; label: string; key: keyof Appearance; options: readonly string[] }
-  | { kind: "toggles"; label: string };
+type Colours = { label: string; key: keyof Appearance; options: readonly string[] };
+type Category = {
+  id: string;
+  framing: Framing;
+  // a word option (look[key] = value), or extras that switch on and off
+  key?: keyof Appearance;
+  options?: readonly string[];
+  colours: Colours[];
+};
+type Flag = "headphones" | "scarf" | "bag" | "earrings" | "freckles";
+const FLAGS: Flag[] = ["headphones", "scarf", "bag", "earrings", "freckles"];
 
-const ROWS: Row[] = [
-  { kind: "words", label: "hair", key: "hairStyle", options: HAIR_STYLES },
-  { kind: "swatches", label: "", key: "hair", options: HAIRS },
-  { kind: "words", label: "face", key: "face", options: FACES },
-  { kind: "swatches", label: "skin", key: "skin", options: SKINS },
-  { kind: "words", label: "wear", key: "outfit", options: OUTFITS },
-  { kind: "swatches", label: "", key: "coat", options: CLOTHES },
-  { kind: "swatches", label: "accent", key: "accent", options: ACCENTS },
-  { kind: "words", label: "glasses", key: "glasses", options: GLASSES },
-  { kind: "words", label: "hat", key: "hat", options: HATS },
-  { kind: "toggles", label: "extras" },
+const CATEGORIES: Category[] = [
+  { id: "hair", framing: "head", key: "hairStyle", options: HAIR_STYLES, colours: [{ label: "colour", key: "hair", options: HAIRS }] },
+  { id: "face", framing: "head", key: "face", options: FACES, colours: [{ label: "skin", key: "skin", options: SKINS }] },
+  {
+    id: "wear",
+    framing: "body",
+    key: "outfit",
+    options: OUTFITS,
+    colours: [
+      { label: "colour", key: "coat", options: CLOTHES },
+      { label: "accent", key: "accent", options: ACCENTS },
+    ],
+  },
+  { id: "hat", framing: "head", key: "hat", options: HATS, colours: [{ label: "accent", key: "accent", options: ACCENTS }] },
+  { id: "glasses", framing: "head", key: "glasses", options: GLASSES, colours: [] },
+  { id: "extras", framing: "body", colours: [{ label: "accent", key: "accent", options: ACCENTS }] },
 ];
 
 export type NameField = { get: () => string; set: (name: string) => void };
@@ -69,51 +83,103 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
     if (document.activeElement !== nameInput) nameInput.value = name.get();
   });
 
-  for (const row of ROWS) {
-    const el = document.createElement("div");
-    el.className = "wRow";
-    const label = document.createElement("span");
-    label.className = "wLabel";
-    label.textContent = row.label;
-    const opts = document.createElement("div");
-    opts.className = row.kind === "swatches" ? "wSwatches" : "wWords";
-    el.append(label, opts);
-    lookPane.append(el);
+  // category tabs, then a grid of portraits, then the matching colour rows
+  const cats = document.createElement("div");
+  cats.className = "wCats";
+  const grid = document.createElement("div");
+  grid.className = "wGrid";
+  const colourBox = document.createElement("div");
+  lookPane.append(cats, grid, colourBox);
+  let current = CATEGORIES[0];
+  // what the tiles were last drawn from, so a repaint only redraws on a real change
+  let drawn = "";
 
-    if (row.kind === "toggles") {
-      const toggles: { name: string; on: () => boolean; flip: () => void }[] = [
-        { name: "headphones", on: () => !!look.headphones, flip: () => (look.headphones = !look.headphones) },
-        { name: "scarf", on: () => !!look.scarf, flip: () => (look.scarf = !look.scarf) },
-        { name: "bag", on: () => !!look.bag, flip: () => (look.bag = look.bag ? undefined : BAG) },
-      ];
-      for (const t of toggles) {
+  const value = (key: keyof Appearance) => look[key] ?? DEFAULT_LOOK[key];
+  const isOn = (f: Flag) => !!look[f];
+  const flip = (f: Flag) => {
+    if (f === "bag") look.bag = look.bag ? undefined : BAG;
+    else look[f] = !look[f];
+  };
+
+  for (const cat of CATEGORIES) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = cat.id;
+    b.addEventListener("click", () => show(cat));
+    cats.append(b);
+    paints.push(() => b.setAttribute("aria-pressed", String(cat === current)));
+  }
+
+  function show(cat: Category) {
+    current = cat;
+    drawn = "";
+    grid.replaceChildren();
+    colourBox.replaceChildren();
+    // previews leave specials off, so every tile shows its own option
+    const tiles: { canvas: HTMLCanvasElement; preview: () => Appearance }[] = [];
+    const tile = (label: string, on: () => boolean, pick: () => void, preview: () => Appearance) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "wTile";
+      const canvas = document.createElement("canvas");
+      const name = document.createElement("span");
+      name.textContent = label;
+      b.append(canvas, name);
+      b.addEventListener("click", () => {
+        pick();
+        commit();
+      });
+      grid.append(b);
+      tiles.push({ canvas, preview });
+      paintTiles.push(() => b.setAttribute("aria-pressed", String(on())));
+    };
+    paintTiles.length = 0;
+    if (cat.key && cat.options) {
+      const key = cat.key;
+      for (const v of cat.options)
+        tile(v, () => value(key) === v, () => ((look as Record<string, unknown>)[key] = v), () => ({ ...look, specials: [], [key]: v }));
+    } else {
+      for (const f of FLAGS)
+        tile(f, () => isOn(f), () => flip(f), () => ({ ...look, specials: [], ...(f === "bag" ? { bag: BAG } : { [f]: true }) }));
+    }
+    for (const row of cat.colours) {
+      const el = document.createElement("div");
+      el.className = "wRow";
+      const label = document.createElement("span");
+      label.className = "wLabel";
+      label.textContent = row.label;
+      const opts = document.createElement("div");
+      opts.className = "wSwatches";
+      for (const v of row.options) {
         const b = document.createElement("button");
         b.type = "button";
-        b.textContent = t.name;
+        b.style.background = v;
+        b.setAttribute("aria-label", `${row.label} ${v}`);
         b.addEventListener("click", () => {
-          t.flip();
+          (look as Record<string, unknown>)[row.key] = v;
           commit();
         });
         opts.append(b);
-        paints.push(() => b.setAttribute("aria-pressed", String(t.on())));
+        paintTiles.push(() => b.setAttribute("aria-pressed", String(look[row.key] === v)));
       }
-      continue;
+      el.append(label, opts);
+      colourBox.append(el);
     }
-    for (const value of row.options) {
-      const b = document.createElement("button");
-      b.type = "button";
-      if (row.kind === "swatches") {
-        b.style.background = value;
-        b.setAttribute("aria-label", `${row.label || row.key} ${value}`);
-      } else b.textContent = value;
-      b.addEventListener("click", () => {
-        (look as Record<string, unknown>)[row.key] = value;
-        commit();
-      });
-      opts.append(b);
-      paints.push(() => b.setAttribute("aria-pressed", String(look[row.key] === value)));
-    }
+    redraw = () => {
+      const key = JSON.stringify({ ...look, specials: [] });
+      if (key === drawn || panel.dataset.open !== "true") return;
+      drawn = key;
+      drawThumbs(tiles.map((t) => [t.canvas, t.preview(), cat.framing]));
+    };
+    paint();
   }
+  const paintTiles: (() => void)[] = [];
+  let redraw = () => {};
+  paints.push(() => {
+    paintTiles.forEach((p) => p());
+    redraw();
+  });
+  queueMicrotask(() => show(current));
 
   // ── special: pieces bought with aura ──
   const balance = document.createElement("p");
@@ -190,7 +256,10 @@ export function createEditor(panel: HTMLElement, initial: Appearance, aura: Aura
   paint();
 
   return {
-    open: (on: boolean) => (panel.dataset.open = String(on)),
+    open: (on: boolean) => {
+      panel.dataset.open = String(on);
+      if (on) paint();
+    },
     // the server says you look like this now (signing in on a new browser)
     setLook(next: Appearance) {
       look = { ...next };

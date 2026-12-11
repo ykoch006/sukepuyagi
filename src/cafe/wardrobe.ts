@@ -40,6 +40,8 @@ export function shuffleLook(): Appearance {
     hat: Math.random() < 0.3 ? pick(HATS.slice(1)) : "none",
     headphones: Math.random() < 0.25,
     scarf: Math.random() < 0.2,
+    earrings: Math.random() < 0.2,
+    freckles: Math.random() < 0.2,
     bag: Math.random() < 0.5 ? BAG : undefined,
   };
 }
