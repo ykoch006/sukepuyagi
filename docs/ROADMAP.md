@@ -60,6 +60,36 @@
 - [x] phase F: customisation (chassis, keys, bezel, stickers, icon styles, cursors, wallpapers, screensavers, boot screen, aura shop pieces); others at your table don't see your chassis yet
 - [ ] phase G: done: voice at your table, white and brown noise, picture-in-picture, table invitation links, games survive a dropped connection. still to do: public and private instances, discord presence, music playlists and radio, mobile testing
 
+## neighbourhood update
+Places beyond the café, all on the same account, character, inventory, aura
+and friends. Always night, the same low-resolution dithered look, and only
+the place you're in is loaded. Travel is a button, not a walk across a map:
+this stays a café with a few rooms off it, not an open world.
+
+Shared groundwork: a place is a module with `enter(canvas)` and `leave()`
+(`src/places/`). The café is the hub and pauses while you're away. Furniture
+is one catalogue (`shared/furniture.json`), checked by the server, drawn
+from boxes by the client, and placed on a grid.
+
+### stage 1: your apartment
+- [x] a small private room, reached from the café and back
+- [x] furniture on a grid: pick from what you have, place, rotate, pick up, store
+- [x] the basics free; more pieces bought with aura through the existing shop
+- [x] the layout kept with your account (on this browser for guests), checked on the server: real pieces, only ones you own, inside the room, no overlaps
+- [ ] wall, floor and lighting choices
+- [ ] your laptop at your own desk (the same laptop as the café)
+- [ ] a record display for records you've collected, and your mixtapes on a shelf
+- [ ] invite friends over; privacy: closed by default, friends only, or invited only. blocks stop visits on the server
+- [ ] seeing who's home in the friends list (only to friends, never in ghost mode)
+
+### stage 2: the station and the record shop
+- [ ] a night-time train platform joining the café, the apartments and the record shop; boarding is a short ride, not a walk
+- [ ] the record shop: crates to flip through, listening corner
+- [ ] playback only through services that allow it: the café's own tapes, youtube references, and spotify through its official web playback sdk for people with spotify premium who sign in to spotify themselves (no downloading or extracting, keys on the server only). check spotify's developer terms first: shared or synced listening may not be allowed, in which case spotify stays a personal player at home
+- [ ] put records on a mixtape; mixtapes on sale shelves for friends
+- [ ] collectible decorative records (bought with aura, purely decorative), shown on the apartment record display
+- [ ] the station and shop shared with others in the café's room, like the café
+
 ## phase 4 — café life (done; built after phase 3 and never listed here)
 - [x] the laptop: flips up when you click it. music, pomodoro timer, look (wallpaper, lid, sticker, highlight) and games apps
 - [x] music: a shared queue of the café's own generated tapes and youtube videos (searched by the server, played in sync), a "just me" private queue, skip votes, two songs each

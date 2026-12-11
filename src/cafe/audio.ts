@@ -91,6 +91,14 @@ export class Ambience {
     }
   }
 
+  // away from the café (at home): its murmur goes quiet, the rest plays on
+  hushCafe(on: boolean) {
+    this.hushed = on;
+    const ctx = this.ctx;
+    if (ctx) this.gains.cafe.gain.setTargetAtTime(this.level("cafe"), ctx.currentTime, 0.3);
+  }
+  private hushed = false;
+
   // called once the audio is allowed to start (the first click or key)
   onStart: (() => void) | null = null;
 
@@ -173,6 +181,7 @@ export class Ambience {
   private level(c: Channel) {
     const s = this.mix[c];
     // a squared curve feels more even on a slider
+    if (c === "cafe" && this.hushed) return 0;
     return s.on ? s.volume * s.volume : 0;
   }
 

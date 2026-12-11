@@ -705,7 +705,9 @@ export function createCafe(
   // frames, so while it's open a slow timer draws instead
   let afterFrame: ((canvas: HTMLCanvasElement) => void) | null = null;
   let hiddenTimer = 0;
+  let paused = false;
   const frame = (now: number) => {
+    if (paused) return;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(frame);
     pending += (now - last) / 1000;
@@ -792,6 +794,15 @@ export function createCafe(
 
   return {
     // frames a second while focused and in the background (Infinity: every display refresh)
+    // away in another place: the café stops drawing altogether until you're back
+    pause(on: boolean) {
+      paused = on;
+      cancelAnimationFrame(raf);
+      if (!on) {
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+    },
     onFrame(fn: ((canvas: HTMLCanvasElement) => void) | null) {
       afterFrame = fn;
       clearInterval(hiddenTimer);

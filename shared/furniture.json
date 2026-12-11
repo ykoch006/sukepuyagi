@@ -1,0 +1,20 @@
+{
+  "room": { "w": 8, "d": 6 },
+  "cap": 48,
+  "each": 6,
+  "pieces": [
+    { "id": "bed", "name": "bed", "w": 2, "d": 3 },
+    { "id": "desk", "name": "desk", "w": 2, "d": 1 },
+    { "id": "chair", "name": "chair", "w": 1, "d": 1 },
+    { "id": "table", "name": "low table", "w": 2, "d": 1 },
+    { "id": "shelf", "name": "bookshelf", "w": 2, "d": 1 },
+    { "id": "lamp", "name": "floor lamp", "w": 1, "d": 1 },
+    { "id": "plant", "name": "plant", "w": 1, "d": 1 },
+    { "id": "rug", "name": "rug", "w": 3, "d": 2, "flat": true },
+    { "id": "sofa", "name": "sofa", "w": 3, "d": 1, "item": "furn-sofa" },
+    { "id": "armchair", "name": "armchair", "w": 1, "d": 1, "item": "furn-armchair" },
+    { "id": "crate", "name": "record crate", "w": 1, "d": 1, "item": "furn-crate" },
+    { "id": "turntable", "name": "turntable", "w": 1, "d": 1, "item": "furn-turntable" },
+    { "id": "neon", "name": "neon sign", "w": 2, "d": 1, "item": "furn-neon" }
+  ]
+}

@@ -12,7 +12,12 @@
     "icons-neon": 60,
     "cursor-paw": 40,
     "saver-steam": 80,
-    "saver-cups": 80
+    "saver-cups": 80,
+    "furn-sofa": 100,
+    "furn-armchair": 70,
+    "furn-crate": 50,
+    "furn-turntable": 90,
+    "furn-neon": 120
   },
   "ladder": [
     { "id": "furniture", "label": "part of the furniture", "days": 50, "minutes": 4000 },

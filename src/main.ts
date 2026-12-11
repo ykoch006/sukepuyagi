@@ -2,8 +2,8 @@ import { createCafe, type Status } from "./cafe/cafe";
 import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
 import { loadLook } from "./cafe/wardrobe";
-import type { Appearance } from "./cafe/character";
-import { Aura } from "./cafe/aura";
+import type { Appearance, SpecialId } from "./cafe/character";
+import { Aura, PRICES } from "./cafe/aura";
 import { createTavli } from "./tavli/board";
 import { tableGame } from "./laptop/os/tablegame";
 import { friends } from "./laptop/os/friends";
@@ -12,6 +12,8 @@ import { musicHub } from "./laptop/os/musichub";
 import { createVoice } from "./cafe/voice";
 import { createPip, pipSupported } from "./pip";
 import TABLES from "../shared/tables.json";
+import { STARTER, cleanLayout, type Layout } from "../shared/furniture";
+import type { HomeLink } from "./places/apartment";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -373,6 +375,11 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
       chat.refresh();
       showCount();
     }, 6000);
+  },
+  home: (m) => {
+    const w = homeWait;
+    homeWait = null;
+    w?.(m.guest || !m.layout ? localHome() : cleanLayout(m.layout, homeLink.owned));
   },
   renew: (from, to, look, name) => {
     cafe?.renamePeer(from, to, look);
@@ -1119,6 +1126,89 @@ inviteBtn.addEventListener("click", async () => {
     chat.note(`a link to your table: ${link}`);
   }
 });
+
+// ── places: the café, or your own room. only the one you're in is drawn;
+// the café waits paused while you're home ──
+const HOME_KEY = "sukepuyagi.home";
+let homeWait: ((l: Layout) => void) | null = null;
+const signedHome = () => aura.server && net.online;
+function localHome(): Layout {
+  try {
+    const raw = localStorage.getItem(HOME_KEY);
+    if (raw) return cleanLayout(JSON.parse(raw), homeLink.owned);
+  } catch {}
+  return STARTER;
+}
+const homeLink: HomeLink = {
+  load: () =>
+    new Promise((resolve) => {
+      if (!signedHome()) return resolve(localHome());
+      homeWait = resolve;
+      net.home({ a: "get" });
+      setTimeout(() => homeWait === resolve && ((homeWait = null), resolve(localHome())), 5000);
+    }),
+  save: (layout) => {
+    if (signedHome()) net.home({ a: "save", layout });
+    else
+      try {
+        localStorage.setItem(HOME_KEY, JSON.stringify(layout));
+      } catch {}
+  },
+  owned: (item) => aura.owned.has(item as SpecialId),
+  price: (item) => PRICES[item as SpecialId] ?? 0,
+  buy: (item, done) => aura.buy(item as SpecialId, done),
+  onOwned: (fn) => {
+    let on = true;
+    aura.onChange(() => on && fn());
+    return () => (on = false);
+  },
+};
+const roomBtn = $<HTMLButtonElement>('[data-action="apartment"]');
+const toCafeBtn = $<HTMLButtonElement>('[data-action="tocafe"]');
+let place: "cafe" | "home" = "cafe";
+let here: { leave(): void } | null = null;
+let trip = 0;
+async function travel(to: "cafe" | "home") {
+  if (to === place) return;
+  const mine = ++trip;
+  place = to;
+  stage.dataset.place = to;
+  roomBtn.hidden = to === "home";
+  toCafeBtn.hidden = to === "cafe";
+  if (to === "home") {
+    openLaptop(false);
+    setEditing(false);
+    leaveVoice();
+    cafe?.pause(true);
+    sound.hushCafe(true);
+    net.place("home");
+    let entered: { leave(): void };
+    try {
+      const { enterApartment } = await import("./places/apartment");
+      entered = await enterApartment(stage, homeLink, { reduceMotion: reduceMotion(settings.value) });
+    } catch (err) {
+      console.error("room:", err);
+      stage.querySelector(".place")?.remove();
+      chat.note("your room wouldn't open just now.");
+      if (mine === trip) void travel("cafe");
+      return;
+    }
+    // changed your mind while it was loading
+    if (mine !== trip) entered.leave();
+    else here = entered;
+  } else {
+    here?.leave();
+    here = null;
+    sound.hushCafe(false);
+    net.place("cafe");
+    cafe?.pause(false);
+    // back to the seat you had, if it's still free
+    const seat = cafe?.yourSeat ?? null;
+    if (seat !== null) net.seat(seat);
+  }
+}
+roomBtn.addEventListener("click", () => void travel("home"));
+toCafeBtn.addEventListener("click", () => void travel("cafe"));
 
 // hand focus back after a hud click so the canvas keeps the keyboard
 document.addEventListener("click", (e) => {
