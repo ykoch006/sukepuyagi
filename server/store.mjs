@@ -64,6 +64,11 @@ create table if not exists wallets (
   days integer not null default 0,
   last_day text not null default ''
 );
+-- the mural wall, one row per stroke in the order everyone agreed on
+create table if not exists mural (
+  n integer primary key,
+  stroke text not null
+);
 -- your apartment's furniture (shared/furniture.ts checks it first)
 create table if not exists homes (
   account_id text primary key references accounts(id) on delete cascade,
@@ -224,6 +229,20 @@ export async function openStore(where, authToken) {
     db,
     // for tests and admin scripts: rows for a query
     query: all,
+
+    // ── the mural wall ──
+    // every stroke kept, oldest first, with its row number
+    async muralStrokes() {
+      return (await all("select n, stroke from mural order by n")).map((r) => ({ n: Number(r.n), stroke: parse(r.stroke, null) })).filter((r) => r.stroke);
+    },
+    // new strokes in, taken-back or trimmed ones out, together
+    muralSave(add, drop) {
+      const stmts = [
+        ...drop.map((n) => ({ sql: "delete from mural where n = ?", args: [n] })),
+        ...add.map(([n, stroke]) => ({ sql: "insert or replace into mural (n, stroke) values (?, ?)", args: [n, JSON.stringify(stroke)] })),
+      ];
+      return stmts.length ? db.batch(stmts, "write") : Promise.resolve();
+    },
     close: () => client.close(),
 
     // ── accounts ──

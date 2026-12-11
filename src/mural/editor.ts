@@ -4,11 +4,17 @@
 // pictures stay on your own computer, laid over the wall to trace or look at.
 
 import * as THREE from "three";
-import { BRUSHES, MURAL_H, MURAL_W, WALL, drawMuralStroke, paintWall, type MuralStroke } from "./paint";
+import { BRUSHES, MURAL_H, MURAL_W, WALL, drawMuralStroke, onPictureReady, paintWall, type MuralStroke } from "./paint";
 
 type Surface = { canvas: HTMLCanvasElement; texture: THREE.Texture };
 type Options = {
-  net: { readonly online: boolean; readonly id: number | null; paint: (st: Omit<MuralStroke, "by">) => void; unpaint: (g: number | null) => void };
+  net: {
+    readonly online: boolean;
+    readonly id: number | null;
+    paint: (st: Omit<MuralStroke, "by">) => void;
+    paintPicture: (st: Omit<MuralStroke, "by"> & { img: string }) => void;
+    unpaint: (g: number | null) => void;
+  };
   surface: () => Surface | null;
   // whether you're by the tatami room (the button shows then)
   near: () => boolean;
@@ -16,6 +22,8 @@ type Options = {
   // painting now, with this colour on the brush (null: put the brush down)
   painting?: (colour: string | null) => void;
 };
+// the most a picture on the wall may weigh, as a data url (the server's limit too)
+const PICTURE_MAX = 480_000;
 type Shape = "free" | "line" | "rect" | "ellipse";
 type Ref = { id: number; url: string; el: HTMLImageElement; thumb: HTMLButtonElement; x: number; y: number; w: number; ratio: number; opacity: number; shown: boolean };
 
@@ -49,6 +57,9 @@ export function createMural(o: Options) {
         <button type="button" data-act="undo" title="undo (ctrl z)">undo</button>
         <button type="button" data-act="redo" title="redo (ctrl shift z)">redo</button>
         <button type="button" data-act="fit" title="fit the wall (f)">fit</button>
+        <button type="button" data-act="save" title="download the wall as a picture">save picture</button>
+        <button type="button" data-act="load" title="lay a saved picture over the whole wall (undo takes it off)">load picture</button>
+        <input type="file" class="mwLoad" accept="image/*" hidden />
         <button type="button" data-act="mine">clear mine</button>
         <button type="button" data-act="close" title="close (esc)">close</button>
       </span>
@@ -168,6 +179,10 @@ export function createMural(o: Options) {
   };
   redraw();
   redrawOwn();
+  onPictureReady(() => {
+    redraw();
+    redrawOwn();
+  });
   // the room shows the shared wall, or (for you alone) yours
   const hangMine = (on: boolean) => {
     hang = on;
@@ -406,6 +421,68 @@ export function createMural(o: Options) {
       o.net.paint(st);
     } else committed.push(full);
   };
+  // a picture over the whole wall, as one gesture you can undo
+  const sendPicture = (img: string, p: number[], gesture: number) => {
+    const st = { g: gesture, k: nextK++, b: 0, c: "#000000", w: 1, a: 100, s: 0, p, img };
+    if (mode === "private") {
+      ownStrokes.push({ ...st, by: -1 });
+      redrawOwn();
+      saveOwn();
+      return;
+    }
+    const full: MuralStroke = { ...st, by: me() };
+    if (o.net.online) {
+      pending.push(full);
+      o.net.paintPicture(st);
+    } else committed.push(full);
+    redraw();
+  };
+  // the wall as a png: the shared one or yours, whichever you're painting
+  const savePicture = () => {
+    (mode === "private" ? own : wall).toBlob((blob) => {
+      if (!blob) return o.note("couldn't make the picture");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `sukepuyagi-mural-${new Date().toISOString().slice(0, 10)}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, "image/png");
+  };
+  // a picture file, fitted inside the wall on bare plaster, small enough to send
+  const loadPicture = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const pic = new Image();
+    pic.onerror = () => {
+      URL.revokeObjectURL(url);
+      o.note("that file isn't a picture");
+    };
+    pic.onload = () => {
+      URL.revokeObjectURL(url);
+      const c = document.createElement("canvas");
+      c.width = MURAL_W;
+      c.height = MURAL_H;
+      const cg = c.getContext("2d")!;
+      cg.fillStyle = WALL;
+      cg.fillRect(0, 0, MURAL_W, MURAL_H);
+      const k = Math.min(MURAL_W / pic.naturalWidth, MURAL_H / pic.naturalHeight);
+      const w = pic.naturalWidth * k;
+      const h = pic.naturalHeight * k;
+      cg.drawImage(pic, (MURAL_W - w) / 2, (MURAL_H - h) / 2, w, h);
+      // a mural saved from here goes back losslessly if it fits; otherwise webp, a little softer each try
+      let img = c.toDataURL("image/png");
+      for (const q of [0.92, 0.85, 0.75, 0.6]) {
+        if (img.length <= PICTURE_MAX) break;
+        img = c.toDataURL("image/webp", q);
+      }
+      if (img.length > PICTURE_MAX) return o.note("that picture is too detailed to put on the wall");
+      const gesture = nextG++;
+      sendPicture(img, [0, 0, MURAL_W, MURAL_H], gesture);
+      H().mine.push(gesture);
+      H().redo.length = 0;
+      o.note("picture laid on the wall · undo takes it off");
+    };
+    pic.src = url;
+  };
   const shapePoints = (a: { x: number; y: number }, b: { x: number; y: number }, square: boolean): number[] => {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
@@ -605,6 +682,8 @@ export function createMural(o: Options) {
   function act(what: string, btn: HTMLButtonElement) {
     if (what === "close") close();
     else if (what === "fit") fit();
+    else if (what === "save") savePicture();
+    else if (what === "load") loadInput.click();
     else if (what === "undo") undo();
     else if (what === "redo") redoOne();
     else if (what === "mine") {
@@ -634,6 +713,10 @@ export function createMural(o: Options) {
     const gesture = nextG++;
     const keep = { brush, colour, size, alpha };
     for (const st of group) {
+      if (st.img) {
+        sendPicture(st.img, st.p, gesture);
+        continue;
+      }
       brush = st.b;
       colour = st.c;
       size = st.w;
@@ -643,6 +726,13 @@ export function createMural(o: Options) {
     ({ brush, colour, size, alpha } = keep);
     H().mine.push(gesture);
   };
+
+  const loadInput = $<HTMLInputElement>(".mwLoad");
+  loadInput.addEventListener("change", () => {
+    const file = loadInput.files?.[0];
+    loadInput.value = "";
+    if (file) loadPicture(file);
+  });
 
   // ── reference pictures ──
   const refs: Ref[] = [];
