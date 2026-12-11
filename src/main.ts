@@ -5,10 +5,10 @@ import { loadLook } from "./cafe/wardrobe";
 import type { Appearance, SpecialId } from "./cafe/character";
 import { Aura, PRICES } from "./cafe/aura";
 import { createTavli } from "./tavli/board";
-import { tableGame } from "./laptop/os/tablegame";
 import { friends } from "./laptop/os/friends";
 import { social } from "./laptop/os/social";
 import { musicHub } from "./laptop/os/musichub";
+import { profiles } from "./laptop/os/profiles";
 import { createVoice } from "./cafe/voice";
 import { createPip, pipSupported } from "./pip";
 import TABLES from "../shared/tables.json";
@@ -287,7 +287,6 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
       mySeat = seat;
       // a new table: the server sends its board, if there's a game on
       board.clearTable();
-      tableGame.sat(seat !== null);
       if (seat !== null) cafe?.confirmSeat(seat);
       corner.moved();
     } else cafe?.peerSeat(id, seat);
@@ -324,9 +323,13 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   muraltrim: (n) => mural.trim(n),
   act: (id, paint) => cafe?.peerAct(id, paint),
   music: (m) => setMusic(m, true),
-  found: (q, items, error) => showFound(q, items, error),
+  found: (q, items, error) => {
+    showFound(q, items, error);
+    for (const f of musicHub.found) f(q, items, error);
+  },
   pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
   friends: (m) => friends.receive(m),
+  profile: (m) => profiles.receive(m),
   friendno: (why) => friends.refused(why),
   knock: (k) => {
     friends.knocked(k);
@@ -340,14 +343,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     friends.said(by ? `${by} said yes: off to the ${table}.` : `off to the ${table}.`);
     net.seat(seat);
   },
-  tgame: (s) => {
-    const before = tableGame.state;
-    tableGame.receive(s);
-    // someone wants a game at your table: say so, once
-    const now = tableGame.state;
-    const asking = now.kind && !now.game && now.players.find((p) => p && p.id !== net.id);
-    if (asking && before.players.length === 0 && !(laptop.isOpen && laptop.app === now.kind)) chat.note(`${asking.name} wants to play ${now.kind}. open ${now.kind} on your laptop to join.`);
-  },
+
   tavli: (b) => {
     board.setTable(b);
     // someone wants a game at your table: say so, once
@@ -564,11 +560,20 @@ let mode: Mode = localStorage.getItem("sukepuyagi.musicMode") === "me" ? "me" : 
 const roomMusic = () => (net.online ? music : solo.state);
 const active = () => (mode === "me" ? priv.state : roomMusic());
 const myId = () => net.id ?? 0;
-tableGame.send = (m) => net.tgame(m);
-tableGame.me = myId;
 friends.sendAsk = (m) => net.friend(m);
 musicHub.queue = (kind, id, video) => queueSong(kind, id, video);
+musicHub.find = (q) => {
+  if (!url || !net.online) return false;
+  net.find(q);
+  return true;
+};
+musicHub.look = (id) => {
+  if (!url || !net.online) return false;
+  net.video(id);
+  return true;
+};
 social.send = (m) => net.raw(m);
+profiles.send = (m) => net.raw(m);
 social.me = myId;
 friends.sendStatus = (st) => net.status(st);
 friends.here = () => [...names].filter(([pid]) => pid !== net.id).map(([pid, name]) => ({ id: pid, name }));
@@ -854,6 +859,10 @@ const laptop = createLaptop({
   },
   signedIn: () => aura.server,
   aura,
+  cafeSettings: () => {
+    soundBtn.click();
+    return mixer.dataset.open === "true";
+  },
 });
 laptopReady = laptop;
 const stats = startStats(vault, { seated: () => !!cafe?.seated, focusing: () => timer.running && timer.phase === "focus" });
@@ -931,7 +940,11 @@ const setEditing = (on: boolean) => {
   }
   cafe?.editLook(on ? (narrow.matches ? "bottom" : "side") : null);
 };
-youBtn.addEventListener("click", () => setEditing(wardrobe.dataset.open !== "true"));
+youBtn.addEventListener("click", () => {
+  // from the settings over the laptop: the wardrobe is out in the café
+  if (laptop.isOpen) openLaptop(false);
+  setEditing(wardrobe.dataset.open !== "true");
+});
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && laptop.isOpen) openLaptop(false);
   else if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);

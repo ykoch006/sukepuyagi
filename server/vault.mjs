@@ -13,7 +13,6 @@ export const KINDS = {
   task: 2_000,
   journal: 16_000,
   event: 2_000,
-  calc: 4_000,
   pref: 8_000,
   // each browser's own day-by-day counts (statsdata.ts): 180 days of them
   stat: 24_000,

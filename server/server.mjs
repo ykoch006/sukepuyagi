@@ -15,8 +15,8 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import * as Tavli from "../shared/tavli.ts";
-import { createTableGames } from "./tablegames.mjs";
 import { cleanMix } from "../shared/mixtape.ts";
+import { cleanProfile } from "../shared/profile.ts";
 import { cleanLayout } from "../shared/furniture.ts";
 import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook } from "./clean.mjs";
 import { hashToken, openStore } from "./store.mjs";
@@ -274,15 +274,29 @@ function leaveBoard(id) {
   }
 }
 
-// ── chess and reversi at a table (tablegames.mjs) ──
-const tgames = createTableGames({ nameOf });
-function tellGame(table) {
-  const msg = JSON.stringify(tgames.state(table));
-  const players = tgames.state(table).players.map((p) => p?.id);
-  for (const [pid, p] of people) {
-    if (p.ws.readyState !== p.ws.OPEN) continue;
-    if ((p.seat !== null && TABLES[p.seat] === table) || players.includes(pid)) p.ws.send(msg);
-  }
+// ── profiles: what a regular says about themselves, with their look ──
+// anyone can look anyone up by public id (or someone here by their
+// connection id), except across a block either way. time in the café shows
+// only if they said so
+async function profileMsg(account, viewer) {
+  const [p, w] = await Promise.all([store.profile(account), store.wallet(account)]);
+  if (!p) return { t: "profile", missing: true };
+  const mine = account === viewer;
+  const time = mine || p.showTime;
+  return {
+    t: "profile",
+    publicId: p.publicId,
+    name: p.name || "someone",
+    look: publicLook(p.look, { owned: new Set(w?.owned ?? []), title: w?.title ?? null }),
+    bio: p.bio,
+    activity: p.activity,
+    interests: p.interests,
+    languages: p.languages,
+    title: w?.title ?? null,
+    days: time ? (w?.days ?? 0) : null,
+    minutes: time ? (w?.minutes ?? 0) : null,
+    ...(mine ? { mine: true, showTime: p.showTime } : {}),
+  };
 }
 
 // ── friends and statuses ──
@@ -396,16 +410,25 @@ const seconds = (iso) => {
   return m ? (+(m[1] ?? 0)) * 3600 + (+(m[2] ?? 0)) * 60 + (+(m[3] ?? 0)) : 0;
 };
 /** @returns {Promise<Video[]>} */
+// YOUTUBE_API points somewhere else (the tests use a stand-in)
+const YT_API = process.env.YOUTUBE_API ?? "https://www.googleapis.com/youtube/v3";
+const YT_ID = /^[\w-]{11}$/;
 async function findVideos(q) {
   const cached = searches.get(q);
   if (cached && Date.now() - cached.at < FIND_TTL) return cached.items;
-  const api = "https://www.googleapis.com/youtube/v3";
+  const api = YT_API;
   const found = await fetch(`${api}/search?${new URLSearchParams({ part: "snippet", type: "video", videoEmbeddable: "true", safeSearch: "moderate", maxResults: "8", q, key: YOUTUBE_KEY })}`);
   if (!found.ok) throw new Error(`search ${found.status}: ${(await found.text()).slice(0, 200)}`);
   const ids = ((await found.json()).items ?? []).map((i) => i.id?.videoId).filter(Boolean);
-  if (!ids.length) return [];
-  // search doesn't say how long anything is, or whether it really plays embedded
-  const detail = await fetch(`${api}/videos?${new URLSearchParams({ part: "snippet,contentDetails,status", id: ids.join(","), key: YOUTUBE_KEY })}`);
+  const items = ids.length ? await videoInfo(ids) : [];
+  remember(searches, q, { at: Date.now(), items }, 500);
+  return items;
+}
+// videos by id, the ones that can play here: for a search's results (search
+// doesn't say how long anything is, or whether it really plays embedded), a
+// pasted link, or a mixtape's song the server hasn't seen since it started
+async function videoInfo(ids) {
+  const detail = await fetch(`${YT_API}/videos?${new URLSearchParams({ part: "snippet,contentDetails,status", id: ids.join(","), key: YOUTUBE_KEY })}`);
   if (!detail.ok) throw new Error(`videos ${detail.status}`);
   const items = [];
   for (const v of (await detail.json()).items ?? []) {
@@ -416,7 +439,6 @@ async function findVideos(q) {
     remember(videos, v.id, video, 3000);
     items.push(video);
   }
-  remember(searches, q, { at: Date.now(), items }, 500);
   return items;
 }
 
@@ -481,7 +503,6 @@ function heldName(id) {
 }
 const tavliLive = (id) => [...boards.values()].some((b) => b.game && b.game.winner === null && b.players.includes(id));
 function tellPlaying(id, note) {
-  for (const t of tgames.note(id, note)) tellGame(t);
   for (const [table, b] of boards)
     if (b.game && b.game.winner === null && b.players.includes(id)) {
       b.note = note;
@@ -496,7 +517,6 @@ function dropHeld(key) {
   h.seat = null;
   everyone({ t: "leave", id: h.id });
   leaveBoard(h.id);
-  for (const t of tgames.leave(h.id)) tellGame(t);
   held.delete(key);
   if (h.account) friendsHear(h.account).catch(() => {});
   quiet();
@@ -516,7 +536,6 @@ function resume(key, account, id) {
   const h = held.get(k);
   clearTimeout(h.timer);
   held.delete(k);
-  tgames.rebind(h.id, id);
   for (const b of boards.values()) b.players = b.players.map((p) => (p === h.id ? id : p));
   return h;
 }
@@ -829,11 +848,36 @@ wss.on("connection", (ws, req) => {
           send(ws, { t: "found", q, items: [], error: "youtube didn't answer. try again later" });
         },
       );
+    } else if (msg.t === "video") {
+      // one video by its id (a pasted link): answered like a search for it
+      const vid = typeof msg.id === "string" && YT_ID.test(msg.id) ? msg.id : "";
+      if (!vid) return;
+      if (!YOUTUBE_KEY) return send(ws, { t: "found", q: vid, items: [], error: "search isn't set up here" });
+      const known = videos.get(vid);
+      if (!known) {
+        me.finds = Math.min(FIND_BURST, me.finds + ((now - me.findAt) / 1000) * FIND_REFILL);
+        me.findAt = now;
+        if (me.finds < 1) return send(ws, { t: "found", q: vid, items: [], error: "searching too fast. try again in a few seconds" });
+        me.finds -= 1;
+      }
+      (known ? Promise.resolve([known]) : videoInfo([vid])).then(
+        (items) => send(ws, { t: "found", q: vid, items }),
+        (err) => {
+          console.error("youtube:", err.message);
+          send(ws, { t: "found", q: vid, items: [], error: "youtube didn't answer. try again later" });
+        },
+      );
     } else if (msg.t === "queue") {
       const tape = msg.kind === "tape" && typeof msg.id === "string" ? TAPES.get(msg.id) : undefined;
-      const video = msg.kind === "yt" && typeof msg.id === "string" ? videos.get(msg.id) : undefined;
-      if ((!tape && !video) || queue.length >= QUEUE_MAX) return;
-      if (queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return send(ws, { t: "hush", about: "queue" });
+      let video = msg.kind === "yt" && typeof msg.id === "string" ? videos.get(msg.id) : undefined;
+      if (queue.length >= QUEUE_MAX) return;
+      if ((tape || video || (msg.kind === "yt" && YT_ID.test(msg.id))) && queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return send(ws, { t: "hush", about: "queue" });
+      // a song from a mixtape the server hasn't seen since it started: look it up
+      if (!tape && !video && msg.kind === "yt" && typeof msg.id === "string" && YT_ID.test(msg.id) && YOUTUBE_KEY) {
+        video = (await videoInfo([msg.id]).catch(() => []))[0];
+        if (gone() || !video || queue.length >= QUEUE_MAX || queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return;
+      }
+      if (!tape && !video) return;
       const song = tape
         ? { kind: "tape", id: tape.id, title: tape.name, channel: "café tapes", len: tape.len }
         : { kind: "yt", id: video.id, title: video.title, channel: video.channel, len: video.len };
@@ -922,6 +966,28 @@ wss.on("connection", (ws, req) => {
         settle(b);
         tellTable(table);
       } else if (msg.a === "leave") leaveBoard(id);
+    } else if (msg.t === "profile") {
+      if (msg.a === "set") {
+        if (!me.account) return send(ws, { t: "profile", error: "signin" });
+        await store.saveProfile(me.account, cleanProfile(msg));
+        if (gone()) return;
+        return send(ws, await profileMsg(me.account, me.account));
+      }
+      // whose: a public id, someone here (their connection id), or yourself
+      const peer = Number.isInteger(msg.peer) ? msg.peer : undefined;
+      const ask = { publicId: typeof msg.publicId === "string" ? msg.publicId.slice(0, 40) : undefined, peer };
+      let account = null;
+      if (ask.publicId) account = await store.accountByPublicId(ask.publicId);
+      else if (peer !== undefined) {
+        const p = people.get(peer);
+        if (!p?.look) return send(ws, { t: "profile", ...ask, missing: true });
+        if (!p.account) return send(ws, { t: "profile", ...ask, guest: true, name: p.name, look: show(p) });
+        account = p.account;
+      } else account = me.account;
+      if (gone()) return;
+      if (!account || (me.account && account !== me.account && (await store.blocked(me.account, account)))) return send(ws, { t: "profile", ...ask, missing: true });
+      const out = await profileMsg(account, me.account);
+      if (!gone()) send(ws, peer === undefined ? out : { ...out, peer });
     } else if (msg.t === "status") {
       const avail = AVAIL.includes(msg.avail) ? msg.avail : "around";
       me.status = { avail, text: plain(msg.text, 60) };
@@ -1064,7 +1130,6 @@ wss.on("connection", (ws, req) => {
           me.seat = null;
           everyone({ t: "seat", id, seat: null });
           leaveBoard(id);
-          for (const t of tgames.leave(id)) tellGame(t);
           if (me.voice) {
             me.voice = false;
             tellVoices(was);
@@ -1091,21 +1156,6 @@ wss.on("connection", (ws, req) => {
         send(ws, { t: "voices", ids: [] });
       }
       tellVoices(tableOf(me));
-    } else if (msg.t === "tgame") {
-      // chess or reversi at the table you're sitting at
-      const table = me.seat === null ? null : TABLES[me.seat];
-      if (msg.a === "leave") {
-        for (const t of tgames.leave(id)) tellGame(t);
-        return;
-      }
-      if (!table) return;
-      if (msg.a === "look") return send(ws, tgames.state(table));
-      const ok =
-        msg.a === "join" ? tgames.join(table, id, msg.kind)
-        : msg.a === "move" ? tgames.move(table, id, msg)
-        : msg.a === "resign" ? tgames.resign(table, id)
-        : false;
-      if (ok) tellGame(table);
     } else if (msg.t === "note") {
       // a sticky note: a line of text, and with pin the drawing on your table's notebook
       const text = plain(msg.text, 90);
@@ -1178,7 +1228,7 @@ wss.on("connection", (ws, req) => {
     if (!was?.look) return quiet();
     // they stay a few seconds in case it's a blip; mid-game, their seat and
     // side wait a minute. signed out or deleted: gone at once
-    const game = tgames.live(id) || tavliLive(id);
+    const game = tavliLive(id);
     const key = was.resume;
     held.set(key, { id, name: was.name, seat: was.seat, account: was.account, shown: was.shown, place: was.place, timer: null });
     if (was.gone) return dropHeld(key);

@@ -266,6 +266,18 @@ export async function openStore(where, authToken) {
     saveName(id, name) {
       return run("update profiles set name = ? where account_id = ?", name, id);
     },
+    // bio, activity, interests, languages, show_time: checked first (shared/profile.ts)
+    saveProfile(id, p) {
+      return run(
+        "update profiles set bio = ?, activity = ?, interests = ?, languages = ?, show_time = ? where account_id = ?",
+        p.bio,
+        p.activity,
+        JSON.stringify(p.interests),
+        JSON.stringify(p.languages),
+        p.showTime ? 1 : 0,
+        id,
+      );
+    },
     // gone for good: profile, wallet, what they own, sessions and the ledger go with it
     deleteAccount(id) {
       return db.batch(

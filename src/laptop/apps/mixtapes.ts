@@ -5,7 +5,7 @@
 import TRACKS from "../../../shared/tracks.json";
 import { cleanMix, moveTrack, MAX_TRACKS, PATTERNS, type Mixtape, type Track } from "../../../shared/mixtape";
 import { friends } from "../os/friends";
-import { musicHub } from "../os/musichub";
+import { musicHub, youtubeId } from "../os/musichub";
 import { social } from "../os/social";
 import { button, el, statusLine, type AppCtx } from "./ui";
 
@@ -108,8 +108,68 @@ export function mountMixtapes(body: HTMLElement, { vault }: AppCtx) {
       pick.value = "";
       if (!t) return;
       if (m.tracks.length >= MAX_TRACKS) return void (note.textContent = `${MAX_TRACKS} tracks at most.`);
+      add(t);
+    });
+    const add = (t: Track) => {
+      if (m.tracks.length >= MAX_TRACKS) return void (note.textContent = `${MAX_TRACKS} tracks at most.`);
       m.tracks.push(t);
+      note.textContent = `added “${t.title}”.`;
       paintTracks();
+    };
+    // any youtube song: search for it, or paste its link
+    const find = el("form", "mixFind");
+    const q = el("input", "appField");
+    q.placeholder = "search youtube, or paste a link";
+    q.maxLength = 200;
+    q.setAttribute("aria-label", "search youtube or paste a link");
+    find.append(q, Object.assign(button("appBtn", "find", () => {}), { type: "submit" }));
+    const results = el("ul", "mixResults");
+    let asked = "";
+    let wanted: string | null = null;
+    const found = (said: string, items: { id: string; title: string; channel: string; len: number }[], error?: string) => {
+      if (said !== asked) return;
+      const yt = (v: (typeof items)[number]): Track => ({ kind: "yt", id: v.id, title: v.title, channel: v.channel, len: v.len });
+      // a pasted link: straight on, if it can play here
+      if (wanted) {
+        const hit = items.find((v) => v.id === wanted);
+        wanted = null;
+        results.replaceChildren();
+        if (hit) {
+          q.value = "";
+          return add(yt(hit));
+        }
+        return void (note.textContent = error ?? "that video can't play here (or couldn't be found).");
+      }
+      note.textContent = error ?? (items.length ? "" : "nothing found that can play here.");
+      results.replaceChildren(
+        ...items.map((v) => {
+          const li = el("li");
+          const b = button("mixPick", "", () => add(yt(v)));
+          b.append(el("span", "mixPickTitle", v.title), el("span", "mixPickBy", [v.channel, v.len ? `${Math.floor(v.len / 60)}:${String(v.len % 60).padStart(2, "0")}` : ""].filter(Boolean).join(" · ")));
+          b.setAttribute("aria-label", `add ${v.title}`);
+          li.append(b);
+          return li;
+        }),
+      );
+    };
+    musicHub.found.add(found);
+    // the editor goes when the window's body is cleared; stop listening then
+    const stop = new MutationObserver(() => {
+      if (!find.isConnected) {
+        musicHub.found.delete(found);
+        stop.disconnect();
+      }
+    });
+    stop.observe(body, { childList: true, subtree: true });
+    find.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = q.value.trim();
+      if (!text) return;
+      wanted = youtubeId(text);
+      // the server answers a search in lower case, a link with its id as is
+      asked = wanted ?? text.replace(/\s+/g, " ").slice(0, 80).trim().toLowerCase();
+      if (!(wanted ? musicHub.look(wanted) : musicHub.find(asked))) return void (note.textContent = "youtube search needs the café to be open.");
+      note.textContent = "searching…";
     });
     const save = button("appBtn", "save", () => {
       const c = clean(m)!;
@@ -120,7 +180,7 @@ export function mountMixtapes(body: HTMLElement, { vault }: AppCtx) {
       paint();
     });
     const wrap = el("div", "mixEdit");
-    wrap.append(name, preview, cover, el("h3", "regHead", "tracks"), list, pick, el("p", "appAside", "café tapes, and youtube songs the café has played lately. nothing is downloaded: a mixtape is a list."), save, button("appBtn appQuiet", "cancel", () => ((editing = null), paint())));
+    wrap.append(name, preview, cover, el("h3", "regHead", "tracks"), list, pick, find, results, el("p", "appAside", "café tapes, songs the café played lately, or anything on youtube. nothing is downloaded: a mixtape is a list."), save, button("appBtn appQuiet", "cancel", () => ((editing = null), paint())));
     return wrap;
   }
 
