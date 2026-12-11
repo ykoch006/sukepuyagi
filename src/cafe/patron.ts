@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { buildFigure, HEAD_Y, type Appearance, type Figure } from "./character";
 import type { Seat } from "./room";
 import { paintKit, type PaintKit } from "./painting";
+import { camcorderModel } from "../camcorder/model";
 
 // the middle of the mural wall in the tatami room, to face while painting
 const MURAL = { x: -6.5, z: 0.35 };
@@ -50,6 +51,8 @@ export class Patron {
   // at the mural wall with this colour on the brush (null: not painting)
   painting: string | null = null;
   private kit: PaintKit | null = null;
+  // the camcorder, while they're holding one (shared geometry: never disposed with the figure)
+  private cam: THREE.Group | null = null;
 
   constructor(look: Appearance, seed = Math.random() * 1000) {
     this.look = look;
@@ -66,6 +69,7 @@ export class Patron {
     const old = this.figure;
     // the brush and palette move over to the new figure, not away with the old
     this.kit?.hide();
+    this.cam?.removeFromParent();
     const next = buildFigure(look);
     next.root.scale.copy(old.root.scale);
     old.root.parent?.add(next.root);
@@ -75,6 +79,8 @@ export class Patron {
 
   // take the figure out of the scene and free it
   dispose() {
+    this.cam?.removeFromParent();
+    this.cam = null;
     disposeFigure(this.figure);
   }
 
@@ -383,10 +389,26 @@ export class Patron {
     }
     if (this.painting && (this.state === "idle" || this.state === "seated")) this.paintPose(time);
     else if (this.kit) this.kit.hide();
+    if (this.look.held === "camcorder") this.holdCam();
+    else this.cam?.removeFromParent();
     g.hair.position.y = g.head.position.y;
     g.hair.rotation.x = g.head.rotation.x + Math.sin(time * 1.3 + this.seed) * 0.02;
     g.hair.rotation.y = g.head.rotation.y;
     g.hair.rotation.z = g.head.rotation.z + Math.sin(time * 0.9 + 1) * 0.03;
+  }
+
+  // filming: the camcorder up at the chest in both hands, the strap hand on
+  // the right, the left steadying it under the open screen, head bent to it
+  private holdCam() {
+    const g = this.figure;
+    this.cam ??= camcorderModel();
+    if (this.cam.parent !== g.body) {
+      g.body.add(this.cam);
+      this.cam.position.set(-0.01, 0.53, 0.3);
+    }
+    g.arms[1].rotation.set(-1.4, 0, 0.18);
+    g.arms[0].rotation.set(-1.3, 0, -0.22);
+    g.head.rotation.x = Math.max(g.head.rotation.x, 0.12);
   }
 
   private rand() {

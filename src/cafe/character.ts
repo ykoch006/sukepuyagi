@@ -56,6 +56,8 @@ export type Appearance = {
   sticker?: Sticker;
   // what you're drinking, from the counter's menu (not part of the figure itself)
   drink?: string;
+  // what's in your hands: the camcorder (not part of the figure itself, and not kept)
+  held?: "camcorder";
   // how often they come in: "regular" and so on (see regular.ts)
   title?: string;
 };

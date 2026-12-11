@@ -6,6 +6,8 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 export const WORD = /^[a-z][a-z-]{0,23}$/;
 const COLORS = ["skin", "hair", "coat", "bag", "accent", "laptop"];
 const WORDS = ["hairStyle", "face", "outfit", "glasses", "hat", "sticker", "drink", "title"];
+// in your hands: only these
+const HELD = new Set(["camcorder"]);
 const FLAGS = ["headphones", "scarf", "earrings", "freckles"];
 
 export function cleanLook(look) {
@@ -14,6 +16,7 @@ export function cleanLook(look) {
   for (const k of COLORS) if (typeof look[k] === "string" && COLOR.test(look[k])) out[k] = look[k].toLowerCase();
   for (const k of WORDS) if (typeof look[k] === "string" && WORD.test(look[k])) out[k] = look[k];
   for (const k of FLAGS) if (typeof look[k] === "boolean") out[k] = look[k];
+  if (HELD.has(look.held)) out.held = look.held;
   if (Array.isArray(look.specials)) out.specials = [...new Set(look.specials.filter((s) => typeof s === "string" && WORD.test(s)))].slice(0, 8);
   // a look needs at least the three base colours
   return out.skin && out.hair && out.coat ? out : null;

@@ -1,3 +1,4 @@
+import { createCamcorder } from "./camcorder/camcorder";
 import { createCafe, type Status } from "./cafe/cafe";
 import { Ambience, type Channel } from "./cafe/audio";
 import { createEditor } from "./editor";
@@ -81,6 +82,8 @@ setInterval(showWhere, 15000);
 const kit = loadKit();
 // and so does whatever you're drinking
 let drink: DrinkId | null = null;
+// and the camcorder, while it's in your hands
+let holding = false;
 // how often you've been: your title, earned in this browser
 const visits = trackVisits((_id, label) => {
   // signed in, the server keeps your title and says when it changes
@@ -89,7 +92,7 @@ const visits = trackVisits((_id, label) => {
   cafe?.setLook(withKit(lookNow));
   net.look(withKit(lookNow));
 });
-const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker, drink: drink ?? undefined, title: visits.title });
+const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker, drink: drink ?? undefined, held: holding ? "camcorder" : undefined, title: visits.title });
 const laptopBtn = $<HTMLButtonElement>('[data-action="laptop"]');
 const voiceBtn = $<HTMLButtonElement>('[data-action="voice"]');
 const muteBtn = $<HTMLButtonElement>('[data-action="mute"]');
@@ -524,6 +527,44 @@ afterStatus = chat.refresh;
 
 // ── names over heads ──
 const stage = $<HTMLElement>(".stage");
+
+// ── first person, and the camcorder (which puts you in first person while it's up) ──
+const fpBtn = $<HTMLButtonElement>('[data-action="fp"]');
+const camBtn = $<HTMLButtonElement>('[data-action="camcorder"]');
+let firstPerson = false;
+const placeNow = () => (place === "cafe" ? cafe : here);
+const applyFp = () => {
+  placeNow()?.setFirstPerson(firstPerson || camcorder.on);
+  fpBtn.setAttribute("aria-pressed", String(firstPerson));
+};
+const camcorder = createCamcorder(stage, {
+  lens: () => placeNow()?.lens ?? null,
+  where: () => (place === "cafe" ? "café" : visiting ? `${visiting.name}'s room` : "your room"),
+  held: (on) => {
+    holding = on;
+    camBtn.setAttribute("aria-pressed", String(on));
+    stage.classList.toggle("filming", on);
+    cafe?.setLook(withKit(lookNow));
+    here?.setLook(withKit(lookNow));
+    net.look(withKit(lookNow));
+    applyFp();
+  },
+  note: (t) => chat.note(t),
+});
+fpBtn.addEventListener("click", () => {
+  firstPerson = !firstPerson;
+  applyFp();
+});
+camBtn.addEventListener("click", () => {
+  if (laptop.isOpen) openLaptop(false);
+  camcorder.set(!camcorder.on);
+});
+// c picks the camcorder up or puts it away, v for first person
+window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || laptop.isOpen || (e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+  if (e.key === "c" || e.key === "C") camBtn.click();
+  else if (e.key === "v" || e.key === "V") fpBtn.click();
+});
 const namesBtn = $<HTMLButtonElement>('[data-action="names"]');
 const tags = createNameTags({
   layer: $<HTMLElement>(".nametags"),
@@ -860,6 +901,7 @@ const laptop = createLaptop({
       soundBtn.setAttribute("aria-expanded", "false");
       chat.open(false);
     }
+    if (on) camcorder.set(false);
     if (place === "cafe") cafe?.focusLaptop(on);
     cafe?.setMovable(!on && wardrobe.dataset.open !== "true");
   },
@@ -1291,6 +1333,8 @@ async function travel(to: "cafe" | "home", visit?: { publicId: string; name: str
   laptopBtn.hidden = to === "home" ? !!visit : !cafe?.seated;
   toCafeBtn.hidden = to === "cafe";
   openLaptop(false);
+  // whatever was being filmed stops at the door
+  camcorder.dropped();
   // from one room to another: the last one goes first
   here?.leave();
   here = null;
@@ -1327,6 +1371,7 @@ async function travel(to: "cafe" | "home", visit?: { publicId: string; name: str
     else {
       here = entered;
       here.setFolk(folkNow, net.id);
+      applyFp();
       // the server may have said how the door is while the room was loading
       if (doorKnown && !visit) here.setDoor(doorNow);
     }
@@ -1335,6 +1380,7 @@ async function travel(to: "cafe" | "home", visit?: { publicId: string; name: str
     sound.hushCafe(false);
     net.place("cafe");
     cafe?.pause(false);
+    applyFp();
     // back to the seat you had, if it's still free
     const seat = cafe?.yourSeat ?? null;
     if (seat !== null) net.seat(seat);

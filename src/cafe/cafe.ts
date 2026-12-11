@@ -704,6 +704,15 @@ export function createCafe(
   // picture in picture copies each frame out; hidden tabs get no animation
   // frames, so while it's open a slow timer draws instead
   let afterFrame: ((canvas: HTMLCanvasElement) => void) | null = null;
+  // the camcorder's look at each frame
+  let tap: ((canvas: HTMLCanvasElement) => void) | null = null;
+  // first person: the camera behind your eyes, your own figure out of the way.
+  // the wardrobe and leaning in to the laptop still use the orbit camera
+  let fp = false;
+  let leaning = false;
+  let fpYawSent = 0;
+  const eye = new THREE.Vector3();
+  const fpNow = () => fp && !editing && !leaning;
   let hiddenTimer = 0;
   let paused = false;
   const frame = (now: number) => {
@@ -760,6 +769,21 @@ export function createCafe(
     }
 
     for (const r of rains) r.update(Math.min(dt, 0.1));
+    if (fpNow()) {
+      you.figure.head.getWorldPosition(eye);
+      rig.firstPerson(eye.setY(eye.y + 0.04));
+      // standing, you turn to where you look (and others see you turn)
+      if (you.state === "idle" && !you.seat) {
+        you.yaw = rig.view.yaw + Math.PI;
+        const now = performance.now();
+        if (Math.abs(Math.sin((you.yaw - fpYawSent) / 2)) > 0.08 && now - sentAt > 200) {
+          sentAt = now;
+          fpYawSent = you.yaw;
+          onMove(you.x, you.z, you.yaw);
+        }
+      }
+    } else rig.firstPerson(null);
+    you.figure.root.visible = !fpNow();
     rig.update(Math.min(dt, 0.25));
     // outdoors the view reaches the sky; indoors it stays short for precision
     const outside = camera.position.z > ROOM.z1 + 0.2 || camera.position.x > ROOM.x1 + 7.5 || camera.position.x < ROOM.x0 - 3;
@@ -787,6 +811,7 @@ export function createCafe(
     if (editing) rig.frame({ focus: editFocus() });
     look.render(camera, clock);
     afterFrame?.(canvas);
+    tap?.(canvas);
     if (editing) placeBox();
   };
   raf = requestAnimationFrame(frame);
@@ -807,6 +832,26 @@ export function createCafe(
       afterFrame = fn;
       clearInterval(hiddenTimer);
       if (fn) hiddenTimer = window.setInterval(() => document.hidden && frame(performance.now()), 250);
+    },
+    // first person on or off
+    setFirstPerson(on: boolean) {
+      if (on === fp) return;
+      fp = on;
+      // looking the way you face
+      if (on && !you.seat) rig.frame({ yaw: you.yaw + Math.PI });
+      if (!on) setView(view);
+    },
+    get firstPerson() {
+      return fp;
+    },
+    // what the camcorder needs: each drawn frame, and the lens's zoom
+    lens: {
+      canvas,
+      tap: (fn: ((canvas: HTMLCanvasElement) => void) | null) => (tap = fn),
+      zoom: (k: number) => {
+        camera.zoom = k;
+        camera.updateProjectionMatrix();
+      },
     },
     setFrameRates(focused: number, background: number) {
       fpsFocused = focused > 0 ? focused : FPS_FOCUSED;
@@ -830,6 +875,7 @@ export function createCafe(
     focusLaptop: (on: boolean) => {
       const seat = you.seat;
       if (!seat || editing) return;
+      leaning = on;
       if (on) rig.frame({ focus: new THREE.Vector3(seat.desk.x, seat.desk.y + 0.12, seat.desk.z), yaw: seat.yaw + Math.PI + 0.2, pitch: 0.55, dist: 1.6 });
       else setView(view);
     },
