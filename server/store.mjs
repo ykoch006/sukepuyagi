@@ -64,6 +64,12 @@ create table if not exists wallets (
   days integer not null default 0,
   last_day text not null default ''
 );
+-- your apartment's furniture (shared/furniture.ts checks it first)
+create table if not exists homes (
+  account_id text primary key references accounts(id) on delete cascade,
+  layout text not null,
+  at integer not null
+);
 create table if not exists owned (
   account_id text not null references accounts(id) on delete cascade,
   item text not null,
@@ -346,6 +352,19 @@ export async function openStore(where, authToken) {
         await x("insert into ledger (account_id, delta, reason, at) values (?, ?, ?, ?)", id, -price, `buy:${item}`, now);
         return { ok: true };
       });
+    },
+    // ── your apartment ──
+    async home(id) {
+      const row = await one("select layout from homes where account_id = ?", id);
+      if (!row) return null;
+      try {
+        return JSON.parse(row.layout);
+      } catch {
+        return null;
+      }
+    },
+    saveHome(id, layout, now = Date.now()) {
+      return run("insert into homes (account_id, layout, at) values (?, ?, ?) on conflict (account_id) do update set layout = excluded.layout, at = excluded.at", id, JSON.stringify(layout), now);
     },
     // ── the laptop's private things (see vault.mjs for the checks) ──
     // keep these items for this account, all or none: each gets the next

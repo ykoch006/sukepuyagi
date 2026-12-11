@@ -47,6 +47,8 @@ export type NetEvents = {
   joinseat: (seat: number, table: string, by: string | null) => void;
   // voice at your table: who else has it on, and their connection setup
   voices: (ids: number[]) => void;
+  // your apartment's layout (null: none kept yet; guest: kept on this browser instead)
+  home: (m: { layout: unknown; guest?: boolean; saved?: boolean }) => void;
   // someone came back on a new connection: the figure moves to the new id
   renew: (from: number, to: number, look: Appearance, name: string) => void;
   rtc: (from: number, data: any) => void;
@@ -125,6 +127,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
   let retry = RETRY_MIN;
   let timer = 0;
   let closed = false;
+  // where you are: the café, or your apartment (said again on every hello)
+  let place: "cafe" | "home" = "cafe";
   // the seat you hold, resent after a reconnect so you keep it
   let wantSeat: number | null = null;
   // reached the server at least once this visit
@@ -147,7 +151,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       try {
         resume = sessionStorage.getItem("sukepuyagi.resume");
       } catch {}
-      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume });
+      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume, place });
     };
     sock.onmessage = (e) => {
       let m: any;
@@ -193,6 +197,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
+      else if (m.t === "home") on.home({ layout: m.layout ?? null, guest: !!m.guest, saved: !!m.saved });
       else if (m.t === "renew" && Number.isInteger(m.from) && Number.isInteger(m.to)) on.renew(m.from, m.to, m.look, String(m.name ?? ""));
       else if (m.t === "voices" && Array.isArray(m.ids)) on.voices(m.ids.filter(Number.isInteger));
       else if (m.t === "rtc" && Number.isInteger(m.from)) on.rtc(m.from, m.data);
@@ -267,6 +272,13 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     tavli(msg: { a: string; from?: number; to?: number; die?: number }) {
       send({ t: "tavli", ...msg });
+    },
+    place(at: "cafe" | "home") {
+      place = at;
+      send({ t: "place", at });
+    },
+    home(msg: { a: "get" } | { a: "save"; layout: unknown }) {
+      send({ t: "home", ...msg });
     },
     // an invitation link: a free seat at that table, if there is one
     sitAt(table: string) {

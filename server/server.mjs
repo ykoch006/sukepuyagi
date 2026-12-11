@@ -17,6 +17,7 @@ import { WebSocketServer } from "ws";
 import * as Tavli from "../shared/tavli.ts";
 import { createTableGames } from "./tablegames.mjs";
 import { cleanMix } from "../shared/mixtape.ts";
+import { cleanLayout } from "../shared/furniture.ts";
 import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook } from "./clean.mjs";
 import { hashToken, openStore } from "./store.mjs";
 import { createAuth, originOf } from "./auth.mjs";
@@ -589,7 +590,7 @@ wss.on("connection", (ws, req) => {
       msg = null;
     }
     // only a put of laptop things may be bigger than the usual messages
-    if (data.length > (msg?.t === "rtc" ? RTC_MAX : MAX_MESSAGE) && msg?.t !== "put") return ws.close(1009, "too big");
+    if (data.length > (msg?.t === "rtc" || msg?.t === "home" ? RTC_MAX : MAX_MESSAGE) && msg?.t !== "put") return ws.close(1009, "too big");
     // voice setup comes in a short flurry: its own allowance
     if (msg?.t === "rtc") {
       me.rtcs = Math.min(RTC_BURST, me.rtcs + ((now - me.rtcAt) / 1000) * RTC_REFILL);
@@ -740,18 +741,20 @@ wss.on("connection", (ws, req) => {
       for (const [pid, p] of people)
         if (pid !== id && p.look && typeof msg.resume === "string" && p.resume === msg.resume && p.account === account) {
           people.delete(pid);
-          held.set(p.resume, { id: pid, name: p.name, seat: p.seat, account: p.account, shown: p.shown, timer: null });
+          held.set(p.resume, { id: pid, name: p.name, seat: p.seat, account: p.account, shown: p.shown, place: p.place, timer: null });
           skipVotes.delete(pid);
           flushLook(p);
           p.ws.close(4005, "replaced");
         }
       // back from a dropped connection: the same seat, side and place in the room
       const back = resume(msg.resume, account, id);
-      if (back?.seat != null && seatHolder(back.seat) === null) me.seat = back.seat;
+      // at home (in your apartment): not in the café's room for anyone else
+      me.place = msg.place === "home" ? "home" : "cafe";
+      if (me.place === "cafe" && back?.seat != null && seatHolder(back.seat) === null) me.seat = back.seat;
       const peers = [];
-      for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
+      for (const [pid, p] of people) if (pid !== id && p.look && p.place !== "home") peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
       // others who dropped a moment ago are still here for a while
-      for (const h of held.values()) if (h.shown) peers.push({ id: h.id, look: h.shown, name: h.name, seat: h.seat, pos: null, act: null });
+      for (const h of held.values()) if (h.shown && h.place !== "home") peers.push({ id: h.id, look: h.shown, name: h.name, seat: h.seat, pos: null, act: null });
       const since = Date.now() - HISTORY_AGE;
       const you = acct
         ? { look: token ? look : null, name, claimable: !acct.migrated_at, key: vaultKey(account), admin: acct.role === "admin", ...walletMsg(me), t: undefined }
@@ -761,7 +764,9 @@ wss.on("connection", (ws, req) => {
       send(ws, { t: "pages", pages: Object.fromEntries(pages) });
       send(ws, { t: "played", played });
       send(ws, { t: "mural", strokes: mural });
-      if (back) {
+      if (me.place === "home") {
+        if (back && back.place !== "home") others(id, { t: "leave", id: back.id });
+      } else if (back && back.place !== "home") {
         // everyone else just relabels the figure they already have
         others(id, { t: "renew", from: back.id, to: id, look: me.shown, name: me.name });
         if (me.seat !== null) send(ws, { t: "seat", id, seat: me.seat });
@@ -1035,6 +1040,44 @@ wss.on("connection", (ws, req) => {
         if (i >= 0) notes.splice(i, 1);
         everyone(notesState());
       }
+    } else if (msg.t === "home") {
+      // your apartment's layout: kept with your account, only real pieces you own
+      if (!me.account) return send(ws, { t: "home", guest: true });
+      if (msg.a === "get") {
+        const layout = await store.home(me.account);
+        if (gone()) return;
+        return send(ws, { t: "home", layout: layout ? cleanLayout(layout, (i) => !!me.owned?.has(i)) : null });
+      }
+      if (msg.a === "save") {
+        const layout = cleanLayout(msg.layout, (i) => !!me.owned?.has(i));
+        await store.saveHome(me.account, layout, now);
+        if (gone()) return;
+        return send(ws, { t: "home", layout, saved: true });
+      }
+    } else if (msg.t === "place") {
+      // off to your apartment, or back: the café's room stops or starts seeing you
+      const at = msg.at === "home" ? "home" : "cafe";
+      if (at === me.place) return;
+      if (at === "home") {
+        if (me.seat !== null) {
+          const was = tableOf(me);
+          me.seat = null;
+          everyone({ t: "seat", id, seat: null });
+          leaveBoard(id);
+          for (const t of tgames.leave(id)) tellGame(t);
+          if (me.voice) {
+            me.voice = false;
+            tellVoices(was);
+          }
+        }
+        me.place = "home";
+        others(id, { t: "leave", id });
+      } else {
+        me.place = "cafe";
+        me.pos = null;
+        others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
+      }
+      if (me.account) friendsHear(me.account).catch(() => {});
     } else if (msg.t === "sitat") {
       // an invitation link to a table: a free seat there, if there is one
       if (typeof msg.table !== "string" || !TABLES.includes(msg.table) || me.seat !== null) return;
@@ -1107,6 +1150,7 @@ wss.on("connection", (ws, req) => {
     } else if (msg.t === "seat") {
       const seat = msg.seat === null ? null : Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat <= MAX_SEAT ? msg.seat : undefined;
       if (seat === undefined || seat === me.seat) return;
+      if (seat !== null && me.place === "home") return send(ws, { t: "deny", seat });
       const holder = seat === null ? null : seatHolder(seat);
       if (holder !== null && holder !== id) return send(ws, { t: "deny", seat });
       const was = tableOf(me);
@@ -1136,7 +1180,7 @@ wss.on("connection", (ws, req) => {
     // side wait a minute. signed out or deleted: gone at once
     const game = tgames.live(id) || tavliLive(id);
     const key = was.resume;
-    held.set(key, { id, name: was.name, seat: was.seat, account: was.account, shown: was.shown, timer: null });
+    held.set(key, { id, name: was.name, seat: was.seat, account: was.account, shown: was.shown, place: was.place, timer: null });
     if (was.gone) return dropHeld(key);
     held.get(key).timer = setTimeout(() => dropHeld(key), game ? RESUME_MS : LINGER_MS);
     if (game) tellPlaying(id, `${was.name} lost the connection: waiting a minute for them`);
@@ -1167,7 +1211,8 @@ setInterval(() => {
   tickAt = now;
   const due = [];
   for (const [id, p] of people) {
-    if (!p.account || !p.look || now - p.seenAt > ALIVE) continue;
+    // time in your apartment isn't time at the café: no aura, no visit minutes
+    if (!p.account || !p.look || now - p.seenAt > ALIVE || p.place === "home") continue;
     p.hereMs += dt;
     if (p.seat !== null) p.earnMs += dt * AURA.rate;
     const aura = Math.floor(p.earnMs / MINUTE);

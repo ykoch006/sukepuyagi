@@ -1301,3 +1301,21 @@ textarea.appField { resize: none; line-height: 1.5; }
 .mural .mwMode button[aria-pressed="true"] { opacity: 1; color: var(--on); text-decoration: underline; text-underline-offset: 4px; }
 .mwHang { display: flex; gap: 5px; align-items: center; color: var(--mute); white-space: nowrap; }
 .mwHang input { accent-color: var(--on); }
+
+/* ── places: your room ── */
+.place { position: absolute; inset: 0; z-index: 1; background: #0b0a12; }
+.place .canvas { cursor: default; }
+.stage[data-place="home"] > .canvas { visibility: hidden; }
+.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"]),
+.stage[data-place="home"] .hint,
+.stage[data-place="home"] .prompt,
+.stage[data-place="home"] .where { display: none !important; }
+.placeBar { position: absolute; left: 16px; bottom: 14px; z-index: 2; display: flex; gap: 14px; align-items: baseline; text-shadow: 0 1px 2px rgba(8, 10, 18, 0.9); }
+.placeBar button { padding: 0; border: 0; background: none; cursor: pointer; }
+.placeBar button[aria-expanded="true"] { color: var(--on); }
+.placeHint { color: var(--mute); font-size: 12px; }
+.tray { position: absolute; left: 16px; bottom: 40px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(560px, calc(100% - 32px)); padding: 8px; background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); font-size: 12px; }
+.tray button { padding: 3px 7px; border: 1px solid rgba(230, 220, 200, 0.14); background: rgba(255, 255, 255, 0.03); cursor: pointer; }
+.tray button:hover { color: var(--on); }
+.tray button[data-locked="true"] { color: var(--mute); }
+.tray button:disabled { opacity: 0.4; cursor: default; }
