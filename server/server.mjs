@@ -22,7 +22,7 @@ import { hashToken, openStore } from "./store.mjs";
 import { createAuth, originOf } from "./auth.mjs";
 import { AURA } from "./economy.mjs";
 import * as VAULT from "./vault.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -230,7 +230,7 @@ const played = [];
 // ── tavli: one board per table ──
 /** @type {Map<string, {players: (number | null)[], game: import("../shared/tavli.ts").Game | null, note: string}>} */
 const boards = new Map();
-const nameOf = (id) => people.get(id)?.name ?? "someone";
+const nameOf = (id) => people.get(id)?.name ?? heldName(id) ?? "someone";
 function boardState(table) {
   const b = boards.get(table);
   return { t: "tavli", table, players: (b?.players ?? []).map((id) => (id === null ? null : { id, name: nameOf(id) })), game: b?.game ?? null, note: b?.note ?? "" };
@@ -459,6 +459,83 @@ const flushLook = async (p) => {
 
 const seatHolder = (seat) => {
   for (const [id, p] of people) if (p.seat === seat) return id;
+  for (const h of held.values()) if (h.seat === seat) return h.id;
+  return null;
+};
+
+// ── coming back: a connection that drops mid-game keeps its seat and its side
+// for a while. it comes back with the resume key it was given (a secret only
+// that browser has), or, signed in, as the same account ──
+const RESUME_MS = Number(process.env.RESUME_MS) || 60_000;
+/** @type {Map<string, {id: number, name: string, seat: number | null, account: string | null, timer: any}>} */
+const held = new Map();
+function heldName(id) {
+  for (const h of held.values()) if (h.id === id) return h.name;
+  return undefined;
+}
+const tavliLive = (id) => [...boards.values()].some((b) => b.game && b.game.winner === null && b.players.includes(id));
+function tellPlaying(id, note) {
+  for (const t of tgames.note(id, note)) tellGame(t);
+  for (const [table, b] of boards)
+    if (b.game && b.game.winner === null && b.players.includes(id)) {
+      b.note = note;
+      tellTable(table);
+    }
+}
+function dropHeld(key) {
+  const h = held.get(key);
+  if (!h) return;
+  clearTimeout(h.timer);
+  // the seat frees now; the name stays for the last note
+  h.seat = null;
+  leaveBoard(h.id);
+  for (const t of tgames.leave(h.id)) tellGame(t);
+  held.delete(key);
+}
+function resume(key, account, id) {
+  let k = typeof key === "string" && held.has(key) ? key : null;
+  if (k && held.get(k).account !== account) k = null;
+  if (!k && account) for (const [hk, h] of held) if (h.account === account) k = hk;
+  if (!k) return null;
+  const h = held.get(k);
+  clearTimeout(h.timer);
+  held.delete(k);
+  tgames.rebind(h.id, id);
+  for (const b of boards.values()) b.players = b.players.map((p) => (p === h.id ? id : p));
+  return h;
+}
+
+// ── voice at a table: opt-in, peer to peer. the server only passes the
+// connection setup between two people sitting at the same table who both
+// turned voice on and haven't blocked each other ──
+const RTC_BURST = 40;
+const RTC_REFILL = 4;
+const RTC_MAX = 8192;
+const tableOf = (p) => (p?.seat === null || p?.seat === undefined ? null : TABLES[p.seat]);
+async function tellVoices(table) {
+  if (!table) return;
+  const here = [...people.entries()].filter(([, p]) => p.voice && tableOf(p) === table);
+  const lists = [];
+  for (const [id, p] of here) {
+    const ids = [];
+    for (const [oid, o] of here) {
+      if (oid === id) continue;
+      if (p.account && o.account && (await store.blocked(p.account, o.account))) continue;
+      ids.push(oid);
+    }
+    lists.push([id, p, ids]);
+  }
+  // everyone's list is set before anyone hears theirs, so a first offer isn't dropped
+  const now = lists.filter(([id, p]) => people.get(id) === p && p.voice && tableOf(p) === table);
+  for (const [, p, ids] of now) p.voicePeers = new Set(ids.filter((o) => people.get(o)?.voice && tableOf(people.get(o)) === table));
+  for (const [, p] of now) send(p.ws, { t: "voices", ids: [...p.voicePeers] });
+}
+const cleanRtc = (d) => {
+  if (!d || typeof d !== "object") return null;
+  if (d.sdp && (d.sdp.type === "offer" || d.sdp.type === "answer") && typeof d.sdp.sdp === "string" && d.sdp.sdp.length < RTC_MAX - 200) return { sdp: { type: d.sdp.type, sdp: d.sdp.sdp } };
+  const c = d.ice;
+  if (c && typeof c.candidate === "string" && c.candidate.length < 600)
+    return { ice: { candidate: c.candidate, sdpMid: typeof c.sdpMid === "string" ? c.sdpMid.slice(0, 32) : null, sdpMLineIndex: Number.isInteger(c.sdpMLineIndex) ? c.sdpMLineIndex : null } };
   return null;
 };
 
@@ -473,7 +550,7 @@ wss.on("connection", (ws, req) => {
     return ws.close(1008, "too many from here");
   }
   const id = nextId++;
-  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true, seenAt: Date.now(), account: null, tokenHash: null, owned: null, wallet: null, shown: null, lookDirty: false, earnMs: 0, hereMs: 0, queue: Promise.resolve() };
+  const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true, seenAt: Date.now(), account: null, tokenHash: null, owned: null, wallet: null, shown: null, lookDirty: false, voice: false, voicePeers: new Set(), rtcs: RTC_BURST, rtcAt: Date.now(), resume: randomBytes(18).toString("base64url"), earnMs: 0, hereMs: 0, queue: Promise.resolve() };
   people.set(id, me);
 
   ws.on("pong", () => {
@@ -497,7 +574,17 @@ wss.on("connection", (ws, req) => {
       msg = null;
     }
     // only a put of laptop things may be bigger than the usual messages
-    if (data.length > MAX_MESSAGE && msg?.t !== "put") return ws.close(1009, "too big");
+    if (data.length > (msg?.t === "rtc" ? RTC_MAX : MAX_MESSAGE) && msg?.t !== "put") return ws.close(1009, "too big");
+    // voice setup comes in a short flurry: its own allowance
+    if (msg?.t === "rtc") {
+      me.rtcs = Math.min(RTC_BURST, me.rtcs + ((now - me.rtcAt) / 1000) * RTC_REFILL);
+      me.rtcAt = now;
+      if (--me.rtcs < 0) return ws.close(1008, "slow down");
+      const to = people.get(msg.to);
+      const data = cleanRtc(msg.data);
+      if (!data || !to || !me.voice || !to.voice || !me.voicePeers.has(msg.to) || !to.voicePeers.has(id) || tableOf(me) !== tableOf(to) || !tableOf(me)) return;
+      return send(to.ws, { t: "rtc", from: id, data });
+    }
     // the laptop's private things: their own allowance, by items and by bytes
     if (msg?.t === "put" || msg?.t === "pull") {
       me.vaultOps = Math.min(VAULT_BURST, (me.vaultOps ?? VAULT_BURST) + ((now - (me.vaultAt ?? now)) / 1000) * VAULT_REFILL);
@@ -632,12 +719,21 @@ wss.on("connection", (ws, req) => {
       const you = acct
         ? { look: token ? look : null, name, claimable: !acct.migrated_at, key: vaultKey(account), admin: acct.role === "admin", ...walletMsg(me), t: undefined }
         : null;
-      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState(), auth: { discord: auth.enabled }, you, token, signin });
+      send(ws, { t: "welcome", id, peers, history: history.filter((h) => h.at > since), music: musicState(), auth: { discord: auth.enabled }, you, token, signin, resume: me.resume });
       send(ws, notesState());
       send(ws, { t: "pages", pages: Object.fromEntries(pages) });
       send(ws, { t: "played", played });
       send(ws, { t: "mural", strokes: mural });
       others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
+      // back from a dropped connection mid-game: the same seat and side
+      const back = resume(msg.resume, account, id);
+      if (back) {
+        if (back.seat !== null && seatHolder(back.seat) === null) {
+          me.seat = back.seat;
+          everyone({ t: "seat", id, seat: back.seat });
+        }
+        tellPlaying(id, "");
+      }
       if (me.account) friendsHear(me.account).catch(() => {});
       store.notices().then((n) => send(ws, { t: "notices", notices: n }), () => {});
       if (me.account) sendBox(me).catch(() => {});
@@ -904,6 +1000,19 @@ wss.on("connection", (ws, req) => {
         if (i >= 0) notes.splice(i, 1);
         everyone(notesState());
       }
+    } else if (msg.t === "sitat") {
+      // an invitation link to a table: a free seat there, if there is one
+      if (typeof msg.table !== "string" || !TABLES.includes(msg.table) || me.seat !== null) return;
+      const seat = freeSeatAt(msg.table);
+      send(ws, { t: "joinseat", seat, table: msg.table, by: null });
+    } else if (msg.t === "voice") {
+      // opt in or out of voice at your table
+      me.voice = msg.on === true;
+      if (!me.voice) {
+        me.voicePeers = new Set();
+        send(ws, { t: "voices", ids: [] });
+      }
+      tellVoices(tableOf(me));
     } else if (msg.t === "tgame") {
       // chess or reversi at the table you're sitting at
       const table = me.seat === null ? null : TABLES[me.seat];
@@ -965,7 +1074,14 @@ wss.on("connection", (ws, req) => {
       if (seat === undefined || seat === me.seat) return;
       const holder = seat === null ? null : seatHolder(seat);
       if (holder !== null && holder !== id) return send(ws, { t: "deny", seat });
+      const was = tableOf(me);
       me.seat = seat;
+      if (me.voice && was !== tableOf(me)) {
+        me.voicePeers = new Set();
+        send(ws, { t: "voices", ids: [] });
+        tellVoices(was);
+        tellVoices(tableOf(me));
+      }
       if (seat !== null) me.pos = null;
       // the mover hears it too: that's their go-ahead to walk
       everyone({ t: "seat", id, seat });
@@ -977,8 +1093,16 @@ wss.on("connection", (ws, req) => {
     if (was) flushLook(was);
     people.delete(id);
     if (was?.look) everyone({ t: "leave", id });
-    leaveBoard(id);
-    for (const t of tgames.leave(id)) tellGame(t);
+    if (was?.voice) tellVoices(tableOf(was));
+    // dropped mid-game: the seat and side wait a minute for them to come back
+    if (was?.look && (tgames.live(id) || tavliLive(id))) {
+      const key = was.resume;
+      held.set(key, { id, name: was.name, seat: was.seat, account: was.account, timer: setTimeout(() => dropHeld(key), RESUME_MS) });
+      tellPlaying(id, `${was.name} lost the connection: waiting a minute for them`);
+    } else {
+      leaveBoard(id);
+      for (const t of tgames.leave(id)) tellGame(t);
+    }
     if (was?.account) friendsHear(was.account).catch(() => {});
     // their skip vote goes with them, and fewer votes may now be enough
     skipVotes.delete(id);

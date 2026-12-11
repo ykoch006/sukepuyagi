@@ -58,7 +58,7 @@
 - [ ] phase D: creative. mixtapes done; photo mode and album, paint, webring, receipts deferred
 - [x] phase E: games (solitaire, minesweeper, chess and reversi against the computer or at your table, pet, terminal); table games don't survive a reconnect yet
 - [x] phase F: customisation (chassis, keys, bezel, stickers, icon styles, cursors, wallpapers, screensavers, boot screen, aura shop pieces); others at your table don't see your chassis yet
-- [ ] phase G: music and radio, picture-in-picture, final testing
+- [ ] phase G: done: voice at your table, white and brown noise, picture-in-picture, table invitation links, games survive a dropped connection. still to do: public and private instances, discord presence, music playlists and radio, mobile testing
 
 ## phase 4 — café life (done; built after phase 3 and never listed here)
 - [x] the laptop: flips up when you click it. music, pomodoro timer, look (wallpaper, lid, sticker, highlight) and games apps

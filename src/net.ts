@@ -45,6 +45,9 @@ export type NetEvents = {
   // mail, the noticeboard, reports (laptop/os/social.ts reads them)
   social: (m: any) => void;
   joinseat: (seat: number, table: string, by: string | null) => void;
+  // voice at your table: who else has it on, and their connection setup
+  voices: (ids: number[]) => void;
+  rtc: (from: number, data: any) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
   look: (id: number, look: Appearance) => void;
@@ -137,7 +140,12 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     ws = sock;
     sock.onopen = () => {
       retry = RETRY_MIN;
-      send({ t: "hello", look: getLook(), name: getName(), ...creds.get() });
+      // this tab's key for getting back into a game after a dropped connection
+      let resume: string | null = null;
+      try {
+        resume = sessionStorage.getItem("sukepuyagi.resume");
+      } catch {}
+      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume });
     };
     sock.onmessage = (e) => {
       let m: any;
@@ -149,6 +157,9 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       if (m.t === "welcome") {
         me = m.id;
         met = true;
+        try {
+          if (typeof m.resume === "string") sessionStorage.setItem("sukepuyagi.resume", m.resume);
+        } catch {}
         if (typeof m.token === "string") creds.set(m.token);
         else if (m.signin === "forget" || m.signin === "expired") creds.set(null);
         on.account(m.you && typeof m.you === "object" ? (m.you as You) : null, !!m.auth?.discord, m.signin === "forget" || m.signin === "expired" ? m.signin : null);
@@ -180,6 +191,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
+      else if (m.t === "voices" && Array.isArray(m.ids)) on.voices(m.ids.filter(Number.isInteger));
+      else if (m.t === "rtc" && Number.isInteger(m.from)) on.rtc(m.from, m.data);
       else if (m.t === "look") on.look(m.id, m.look);
       else if (m.t === "seat") on.seat(m.id, m.seat);
       else if (m.t === "deny") {
@@ -251,6 +264,16 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     tavli(msg: { a: string; from?: number; to?: number; die?: number }) {
       send({ t: "tavli", ...msg });
+    },
+    // an invitation link: a free seat at that table, if there is one
+    sitAt(table: string) {
+      send({ t: "sitat", table });
+    },
+    voice(on: boolean) {
+      send({ t: "voice", on });
+    },
+    rtc(to: number, data: object) {
+      send({ t: "rtc", to, data });
     },
     tgame(msg: { a: string; kind?: string; from?: number; to?: number; promo?: string; at?: number }) {
       send({ t: "tgame", ...msg });

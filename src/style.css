@@ -87,6 +87,8 @@ button, input { font: inherit; color: inherit; }
 .row[data-on="false"] button { color: var(--mute); text-decoration: line-through; }
 .row[data-on="false"] input { opacity: 0.35; }
 .mixer[data-master="false"] .mixerHead button { color: var(--mute); }
+.mixerFoot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.mixerFoot button[aria-pressed="true"] { color: var(--on); }
 
 input[type="range"] {
   -webkit-appearance: none;

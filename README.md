@@ -51,6 +51,8 @@ carries over (capped), and the plan for the rest of the regulars update.
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | from the discord developer portal. Without them, sign-in is hidden |
 | `TRUST_PROXY_HOPS` | how many proxies add to `x-forwarded-for` (render: 1). Unset, the first entry is used as before, and a client can spoof it |
 | `YOUTUBE_API_KEY` | for youtube search in the music app |
+| `RESUME_MS` | how long a seat and a game side wait for someone whose connection dropped mid-game (default 60000) |
+| `VITE_STUN` | at build time: the STUN server voice chat uses to find a way between two browsers (default Google's public one). It sees the address of whoever uses voice |
 
 ### keeping accounts for free with turso (manual)
 

@@ -34,14 +34,14 @@ A permanently night-time virtual Japanese café. People come here to work on the
 - Real-time text shown mostly as speech bubbles above characters.
 - An optional collapsible history, so messages aren't missed while you're working in another app.
 - Conversations per table, plus optional private messages.
-- Opt-in voice chat.
+- Opt-in voice chat at your table (built): peer to peer, only between people at the same table who both turned it on and haven't blocked each other.
 - Availability: open to conversation, focusing or away, plus an optional activity (studying, coding, reading, making music…). You set it yourself. It never changes from keyboard activity or tab focus, because people work in other apps. People who are focusing get no intrusive requests.
 - Small non-verbal gestures without starting a conversation: wave, nod, smile, raise your cup. They're short, quiet and rate limited.
 - Blocking, muting and reporting. A block stops direct interaction on the server, not just on your screen.
 
 ### Audio
 Each of these has its own toggle and volume:
-rain, café ambience, music (built); distant traffic, white noise, brown noise and voice chat (later).
+rain, café ambience, music, white noise and brown noise (built); voice at your table has its own mute; distant traffic (later).
 
 ### The laptop
 - Sit down and click your laptop: its screen flips up with a small desktop. Apps: music (the shared queue or "just me"), a pomodoro timer, the laptop's own look, games (tavli), and later "regulars" (friends, familiar faces, requests and privacy settings).
@@ -63,10 +63,11 @@ rain, café ambience, music (built); distant traffic, white noise, brown noise a
 - Sign out, sign out everywhere, delete your account.
 
 ### Multiplayer
-- One public room now (cap 40). Later: more public instances, and private invitation-only ones.
+- One public room now (cap 40). Later: more public instances, and private invitation-only ones (the room's state lives in one place on the server and has to be split per instance first).
 - Accounts, appearances and inventories persist across instances.
 - Shared things: the music queue, tavli at each table, a notebook on every table, the pegboard, the record shelf and the mural wall.
-- Discord sign-in and invitations, plus Discord presence where the platform allows it.
+- Discord sign-in (built). Invitations: a link to your table that seats whoever opens it there, if a seat is free (built), to paste in Discord or anywhere. Discord presence needs Discord's desktop app or its Activities SDK, which a web page can't reach (later, if ever).
+- A connection dropped mid-game keeps its seat and side for a minute and comes back with a key only that tab has, or as the same account (built).
 
 ## Non-functional requirements
 - Smooth when focused: draws on every display refresh (60 fps or more). Static scenery is merged into one mesh per material, and the shadow map only redraws while someone is moving. Light enough to leave running: 8 fps when the window loses focus. The browser pauses rendering in hidden tabs. Sound and the seated timer keep going.

@@ -98,6 +98,22 @@ export function createTableGames({ nameOf }) {
       }
       return told;
     },
+    // a game under way with them in it
+    live: (id) => [...games.values()].some((g) => g.game && !finished(g) && g.players.includes(id)),
+    // back from a dropped connection under a new id
+    rebind(from, to) {
+      for (const g of games.values()) g.players = g.players.map((p) => (p === from ? to : p));
+    },
+    // a line for the tables where they're mid-game
+    note(id, text) {
+      const told = [];
+      for (const [table, g] of games)
+        if (g.game && !finished(g) && g.players.includes(id)) {
+          g.note = text;
+          told.push(table);
+        }
+      return told;
+    },
     playing: (id) => [...games.entries()].filter(([, g]) => g.players.includes(id)).map(([t]) => t),
   };
 }
