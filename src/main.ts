@@ -914,6 +914,7 @@ const editor = createEditor(
   },
   (look) => {
     lookNow = look;
+    here?.setLook(withKit(look));
     cafe?.setLook(withKit(look));
     net.look(withKit(look));
   },
@@ -1157,6 +1158,7 @@ const homeLink: HomeLink = {
   owned: (item) => aura.owned.has(item as SpecialId),
   price: (item) => PRICES[item as SpecialId] ?? 0,
   buy: (item, done) => aura.buy(item as SpecialId, done),
+  look: () => withKit(lookNow),
   onOwned: (fn) => {
     let on = true;
     aura.onChange(() => on && fn());
@@ -1166,7 +1168,7 @@ const homeLink: HomeLink = {
 const roomBtn = $<HTMLButtonElement>('[data-action="apartment"]');
 const toCafeBtn = $<HTMLButtonElement>('[data-action="tocafe"]');
 let place: "cafe" | "home" = "cafe";
-let here: { leave(): void } | null = null;
+let here: { leave(): void; setLook(l: Appearance): void } | null = null;
 let trip = 0;
 async function travel(to: "cafe" | "home") {
   if (to === place) return;
@@ -1182,7 +1184,7 @@ async function travel(to: "cafe" | "home") {
     cafe?.pause(true);
     sound.hushCafe(true);
     net.place("home");
-    let entered: { leave(): void };
+    let entered: { leave(): void; setLook(l: Appearance): void };
     try {
       const { enterApartment } = await import("./places/apartment");
       entered = await enterApartment(stage, homeLink, { reduceMotion: reduceMotion(settings.value) });

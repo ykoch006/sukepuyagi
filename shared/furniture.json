@@ -2,6 +2,9 @@
   "room": { "w": 8, "d": 6 },
   "cap": 48,
   "each": 6,
+  "walls": ["brick", "dark brick", "plaster", "wood panels", "green tiles"],
+  "floors": ["dark planks", "pale planks", "tatami", "checker", "concrete"],
+  "lights": ["warm", "dim", "cool", "neon"],
   "pieces": [
     { "id": "bed", "name": "bed", "w": 2, "d": 3 },
     { "id": "desk", "name": "desk", "w": 2, "d": 1 },
