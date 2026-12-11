@@ -185,6 +185,25 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   outline: 1px solid rgba(230, 220, 200, 0.18);
 }
 .wSwatches button[aria-pressed="true"] { outline: 1px solid var(--ink); outline-offset: 2px; }
+.wCats { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 10px 0 8px; }
+.wCats button { color: var(--mute); }
+.wCats button:hover { color: var(--ink); }
+.wCats button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.wGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.wardrobe .wTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 2px 4px;
+  color: var(--mute);
+  background: rgba(230, 220, 200, 0.04);
+  outline: 1px solid rgba(230, 220, 200, 0.1);
+}
+.wardrobe .wTile:hover { color: var(--ink); background: rgba(230, 220, 200, 0.08); }
+.wardrobe .wTile[aria-pressed="true"] { color: var(--ink); outline: 1px solid var(--on); background: rgba(127, 211, 160, 0.08); }
+.wTile canvas { width: 100%; aspect-ratio: 1; display: block; }
+.wTile span { font-size: 11px; }
 
 .box {
   position: absolute;
