@@ -17,7 +17,8 @@
     "furn-armchair": 70,
     "furn-crate": 50,
     "furn-turntable": 90,
-    "furn-neon": 120
+    "furn-neon": 120,
+    "furn-records": 80
   },
   "ladder": [
     { "id": "furniture", "label": "part of the furniture", "days": 50, "minutes": 4000 },

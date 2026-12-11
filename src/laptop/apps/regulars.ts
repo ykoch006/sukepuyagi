@@ -47,7 +47,8 @@ function drawPending() {
 
 const hours = (m: number) => (m < 90 ? `${m} min` : `${Math.round(m / 60)} h`);
 const timeLine = (p: Seen | null | undefined) => (p && p.days !== null && p.minutes !== null ? `${p.days} day${p.days === 1 ? "" : "s"}, ${hours(p.minutes)} here` : "");
-const where = (f: Friend) => (f.online ? [f.avail === "around" ? "in the café" : f.avail, f.where && `at the ${f.where}`].filter(Boolean).join(" · ") : "not in");
+const where = (f: Friend) =>
+  f.online ? [f.home ? "at home" : f.avail === "around" ? "in the café" : f.avail, f.home && f.avail !== "around" && f.avail, f.where && `at the ${f.where}`, f.invited && "invited you over"].filter(Boolean).join(" · ") : f.invited ? "not in · invited you over" : "not in";
 
 export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
   body.classList.add("regApp");
@@ -62,7 +63,7 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
   // your profile, while you're editing it (kept across repaints)
   let draft: { bio: string; activity: string; interests: string; languages: string; showTime: boolean } | null = null;
 
-  const act = (label: string, f: { publicId: string }, a: "ask" | "remove" | "block" | "unblock" | "join" | "knock", sure?: string) =>
+  const act = (label: string, f: { publicId: string }, a: "ask" | "remove" | "block" | "unblock" | "join" | "knock" | "visit" | "invite", sure?: string) =>
     button("appBtn", label, () => {
       if (sure && !confirm(sure)) return;
       friends.ask({ a, publicId: f.publicId });
@@ -76,6 +77,8 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
       return out;
     }
     const L = friends.list;
+    for (const r of friends.rings)
+      out.push({ who: r.publicId, name: r.name, sub: "ringing your bell", group: "at your door", actions: () => [button("appBtn", "let them in", () => friends.letIn(r.publicId, true)), button("appBtn", "not now", () => friends.letIn(r.publicId, false))] });
     for (const k of friends.knocks)
       out.push({ who: k.publicId, name: k.name, sub: `at the ${k.table}`, group: "would like to sit with you", actions: () => [button("appBtn", "yes, come over", () => friends.answer(k.publicId, true)), button("appBtn", "not now", () => friends.answer(k.publicId, false))] });
     for (const f of L.filter((f) => f.state === "in"))
@@ -88,7 +91,11 @@ export function mountRegulars(body: HTMLElement, _ctx: AppCtx) {
         sub: where(f),
         group: `friends (${mine.filter((x) => x.online).length} in)`,
         friend: f,
-        actions: () => [...(f.where ? [act("join", f, "join"), act("ask to sit", f, "knock")] : []), act("remove", f, "remove", `remove ${f.name} from your friends?`), act("block", f, "block", `block ${f.name}?`)],
+        actions: () => [
+          ...(f.where ? [act("join", f, "join"), act("ask to sit", f, "knock")] : []),
+          ...(f.home ? [act(f.invited ? "go over" : f.home === "friends" ? "ring their bell" : "visit", f, "visit")] : []),
+          act("invite over", f, "invite"),
+          act("remove", f, "remove", `remove ${f.name} from your friends?`), act("block", f, "block", `block ${f.name}?`)],
       });
     for (const f of L.filter((f) => f.state === "out")) out.push({ who: f.publicId, name: f.name, sub: "waiting for them", group: "asked", friend: f, actions: () => [act("cancel", f, "remove")] });
     for (const f of friends.familiar.filter((f) => !L.some((x) => x.publicId === f.publicId)))

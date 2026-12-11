@@ -1327,9 +1327,11 @@ textarea.appField { resize: none; line-height: 1.5; }
 
 /* ── places: your room ── */
 .place { position: absolute; inset: 0; z-index: 1; background: #0b0a12; }
+/* the room sits over the café: talk stays above it */
+.stage[data-place="home"] .chat { z-index: 3; }
 .place .canvas { cursor: default; }
 .stage[data-place="home"] > .canvas { visibility: hidden; }
-.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"]),
+.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"], [data-action="laptop"]),
 .stage[data-place="home"] .hint,
 .stage[data-place="home"] .prompt,
 .stage[data-place="home"] .where { display: none !important; }
@@ -1345,3 +1347,15 @@ textarea.appField { resize: none; line-height: 1.5; }
 .tray button[aria-pressed="true"] { color: var(--on); border-color: rgba(240, 200, 120, 0.5); }
 .tray button[data-locked="true"] { color: var(--mute); }
 .tray button:disabled { opacity: 0.4; cursor: default; }
+.placeDoor { color: var(--mute); font-size: 12px; }
+.placeDoor select { margin-left: 4px; padding: 1px 2px; color: var(--ink); background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); font: inherit; }
+.doorbell { position: absolute; left: 50%; top: 18px; z-index: 3; transform: translateX(-50%); display: flex; gap: 12px; align-items: baseline; padding: 8px 12px; background: var(--shade); border: 1px solid rgba(240, 200, 120, 0.4); font-size: 13px; }
+.doorbell button, .shelfHead button { padding: 0; border: 0; background: none; cursor: pointer; color: var(--on); }
+.shelfPanel { position: absolute; right: 16px; bottom: 40px; z-index: 2; width: min(300px, calc(100% - 32px)); max-height: 60%; overflow: auto; padding: 10px 12px; background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); font-size: 12px; }
+.shelfHead { display: flex; justify-content: space-between; gap: 10px; }
+.shelfPanel h3 { margin: 10px 0 4px; color: var(--mute); font-size: 11px; font-weight: normal; }
+.shelfPanel ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.shelfPanel li { display: flex; gap: 8px; align-items: center; }
+.shelfPanel li button { margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer; color: var(--on); }
+.shelfTape { flex: none; width: 14px; height: 9px; border: 1px solid rgba(0, 0, 0, 0.4); }
+.shelfEmpty { color: var(--mute); }

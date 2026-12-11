@@ -3,9 +3,9 @@
 // who sees what is decided on the server (friends only, ghost mode there too).
 
 export type Avail = "around" | "busy" | "away" | "invisible";
-export type Friend = { publicId: string; name: string; state: "friend" | "in" | "out" | "block"; online: boolean; avail: Avail | null; text: string; where: string | null };
+export type Friend = { publicId: string; name: string; state: "friend" | "in" | "out" | "block"; online: boolean; avail: Avail | null; text: string; where: string | null; home?: "friends" | "invited" | null; invited?: boolean };
 export type Status = { avail: Avail; text: string };
-type Ask = { a: "ask" | "remove" | "block" | "unblock" | "join" | "knock" | "welcome" | "decline"; peer?: number; publicId?: string };
+type Ask = { a: "ask" | "remove" | "block" | "unblock" | "join" | "knock" | "welcome" | "decline" | "visit" | "invite" | "letin" | "turnaway"; peer?: number; publicId?: string };
 export type Familiar = { publicId: string; name: string; minutes: number };
 export type Knock = { publicId: string; name: string; table: string; at: number };
 
@@ -21,6 +21,8 @@ const load = (): Status => {
 let list: Friend[] = [];
 let familiar: Familiar[] = [];
 let knocks: Knock[] = [];
+// friends at your door (the bell), newest last; they lapse after two minutes
+let rings: { publicId: string; name: string; at: number }[] = [];
 let status = load();
 let known = false;
 let problem = "";
@@ -43,6 +45,19 @@ export const friends = {
   get knocks() {
     knocks = knocks.filter((k) => Date.now() - k.at < 5 * 60_000);
     return knocks;
+  },
+  get rings() {
+    rings = rings.filter((k) => Date.now() - k.at < 2 * 60_000);
+    return rings;
+  },
+  rang(publicId: string, name: string) {
+    rings = [...rings.filter((x) => x.publicId !== publicId), { publicId, name, at: Date.now() }];
+    tell();
+  },
+  letIn(publicId: string, yes: boolean) {
+    rings = rings.filter((k) => k.publicId !== publicId);
+    friends.sendAsk({ a: yes ? "letin" : "turnaway", publicId });
+    tell();
   },
   knocked(k: Omit<Knock, "at">) {
     knocks = [...knocks.filter((x) => x.publicId !== k.publicId), { ...k, at: Date.now() }];
@@ -79,7 +94,14 @@ export const friends = {
         : why === "notseated" ? "they're not sitting at a table right now."
         : why === "tablefull" ? "their table's full."
         : why === "knocked" ? "you asked a moment ago: give them a minute."
-        : why === "declined" ? "not right now, they said."
+        : why === "declined" || why === "notnow" ? "not right now, they said."
+        : why === "nothome" ? "they're not home just now."
+        : why === "doorclosed" ? "their door's closed."
+        : why === "yourdoor" ? "your door's closed: open it in your room first."
+        : why === "invitedonly" ? "they only have people over by invitation."
+        : why === "rang" ? "you rang a moment ago: give them a minute."
+        : why === "homefull" ? "their room's full."
+        : why === "notfriend" ? "only friends can visit."
         : "that didn't work.";
     tell();
   },
