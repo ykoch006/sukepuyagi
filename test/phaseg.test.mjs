@@ -5,7 +5,7 @@ import { client, seedAccount, startServer, tempDb } from "./helpers.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// two people at the middle table (seats 4 and 5) playing reversi
+// two people at the middle table (seats 4 and 5) playing tavli
 async function game(t, env = {}) {
   const srv = await startServer(t, { DB_PATH: tempDb(t), ...env });
   const a = client(srv.url);
@@ -15,10 +15,10 @@ async function game(t, env = {}) {
   a.send({ t: "seat", seat: 4 });
   b.send({ t: "seat", seat: 5 });
   await a.next("seat", (m) => m.id === bw.id && m.seat === 5);
-  a.send({ t: "tgame", a: "join", kind: "reversi" });
-  await b.next("tgame", (m) => m.players.length === 1);
-  b.send({ t: "tgame", a: "join", kind: "reversi" });
-  await b.next("tgame", (m) => !!m.game);
+  a.send({ t: "tavli", a: "join" });
+  await b.next("tavli", (m) => m.players.length === 1);
+  b.send({ t: "tavli", a: "join" });
+  await b.next("tavli", (m) => !!m.game);
   return { srv, a, b, aw, bw };
 }
 
@@ -26,8 +26,8 @@ test("a dropped connection mid-game keeps its seat and side; only its own key ge
   const { srv, a, b, aw } = await game(t);
   assert.equal(typeof aw.resume, "string");
   a.ws.terminate();
-  const note = await b.next("tgame", (m) => /lost the connection/.test(m.note));
-  assert.equal(note.game.over ?? false, false);
+  const note = await b.next("tavli", (m) => /lost the connection/.test(m.note));
+  assert.equal(note.game.winner, null);
   // someone else, with a made-up key: no seat, and the held seat is refused
   const c = client(srv.url);
   const cw = await c.hello({ resume: "not-the-key" });
@@ -37,7 +37,7 @@ test("a dropped connection mid-game keeps its seat and side; only its own key ge
   const a2 = client(srv.url);
   const a2w = await a2.hello({ resume: aw.resume });
   await a2.next("seat", (m) => m.id === a2w.id && m.seat === 4);
-  const back = await b.next("tgame", (m) => m.players.some((p) => p?.id === a2w.id));
+  const back = await b.next("tavli", (m) => m.players.some((p) => p?.id === a2w.id));
   assert.equal(back.note, "");
   assert.ok(!back.players.some((p) => p?.id === aw.id || p?.id === cw.id));
   // and the game goes on: the key was used up
@@ -50,9 +50,9 @@ test("a dropped connection mid-game keeps its seat and side; only its own key ge
 test("not back in time: the game goes to whoever stayed", async (t) => {
   const { a, b } = await game(t, { RESUME_MS: "300" });
   a.ws.terminate();
-  await b.next("tgame", (m) => /lost the connection/.test(m.note));
-  const end = await b.next("tgame", (m) => /left the game/.test(m.note));
-  assert.equal(end.game.over, true);
+  await b.next("tavli", (m) => /lost the connection/.test(m.note));
+  const end = await b.next("tavli", (m) => /left the game/.test(m.note));
+  assert.notEqual(end.game.winner, null);
 });
 
 test("voice: setup passes only between people at the same table who both turned it on, never blocked ones", async (t) => {
@@ -142,11 +142,11 @@ test("a burst of messages is dropped, not disconnected", async (t) => {
   const srv = await startServer(t, { DB_PATH: tempDb(t) });
   const a = client(srv.url);
   await a.hello();
-  for (let i = 0; i < 40; i++) a.send({ t: "tgame", a: "look" });
+  for (let i = 0; i < 40; i++) a.send({ t: "tavli", a: "leave" });
   await wait(300);
   assert.equal(a.ws.readyState, a.ws.OPEN);
   // a real flood still is
-  for (let i = 0; i < 200; i++) a.send({ t: "tgame", a: "look" });
+  for (let i = 0; i < 200; i++) a.send({ t: "tavli", a: "leave" });
   assert.equal(await a.closed, 1008);
 });
 

@@ -78,10 +78,12 @@ from boxes by the client, and placed on a grid.
 - [x] the layout kept with your account (on this browser for guests), checked on the server: real pieces, only ones you own, inside the room, no overlaps
 - [x] you in your room: walk about (click or wasd, round the furniture) and sit on chairs, the sofa, the armchair or the bed
 - [x] wall, floor and lighting choices (five walls, five floors, four lights)
-- [ ] your laptop at your own desk (the same laptop as the café)
-- [ ] a record display for records you've collected, and your mixtapes on a shelf
-- [ ] invite friends over; privacy: closed by default, friends only, or invited only. blocks stop visits on the server
-- [ ] seeing who's home in the friends list (only to friends, never in ghost mode)
+- [x] your laptop at your own desk (the same laptop as the café: its apps, things and settings)
+- [x] a record display (the songs on your mixtapes) and a tape shelf (your mixtapes, to put on); lamps switch on and off
+- [x] invite friends over, or they ring the bell and you let them in; the door is closed by default, friends ring, or invited only, decided on the server. blocks and closing the door end visits
+- [x] in a room together: you see each other walk and sit, and talk reaches only the room
+- [x] the café's graphics settings reach the room; a reload or dropped connection puts you back in the room you were in
+- [x] seeing who's home in the friends list (only to friends, never in ghost mode or with the door closed)
 
 ### stage 2: the station and the record shop
 - [ ] a night-time train platform joining the café, the apartments and the record shop; boarding is a short ride, not a walk

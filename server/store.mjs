@@ -285,6 +285,18 @@ export async function openStore(where, authToken) {
     saveName(id, name) {
       return run("update profiles set name = ? where account_id = ?", name, id);
     },
+    // bio, activity, interests, languages, show_time: checked first (shared/profile.ts)
+    saveProfile(id, p) {
+      return run(
+        "update profiles set bio = ?, activity = ?, interests = ?, languages = ?, show_time = ? where account_id = ?",
+        p.bio,
+        p.activity,
+        JSON.stringify(p.interests),
+        JSON.stringify(p.languages),
+        p.showTime ? 1 : 0,
+        id,
+      );
+    },
     // gone for good: profile, wallet, what they own, sessions and the ledger go with it
     deleteAccount(id) {
       return db.batch(
@@ -571,6 +583,20 @@ export async function openStore(where, authToken) {
     async setMailOff(id, off) {
       const data = parse((await one("select data from prefs where account_id = ?", id))?.data, {});
       data.mailOff = !!off;
+      await run("update prefs set data = ? where account_id = ?", JSON.stringify(data), id);
+    },
+
+    // your apartment's door and what's on its shelves, with the other prefs
+    async door(id) {
+      const d = parse((await one("select data from prefs where account_id = ?", id))?.data, {}).door;
+      return ["friends", "invited"].includes(d) ? d : "closed";
+    },
+    async shelf(id) {
+      return parse((await one("select data from prefs where account_id = ?", id))?.data, {}).shelf ?? null;
+    },
+    async setPref(id, key, value) {
+      const data = parse((await one("select data from prefs where account_id = ?", id))?.data, {});
+      data[key] = value;
       await run("update prefs set data = ? where account_id = ?", JSON.stringify(data), id);
     },
 

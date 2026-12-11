@@ -1,4 +1,4 @@
-// the laptop's extra looks: chassis, keys, bezel, stickers on the bezel,
+// the laptop's extra looks: chassis, bezel, stickers on the bezel,
 // icon style, cursors, screensavers and the boot screen. most are free; a
 // few are aura-shop pieces (ids in shared/aura.json, bought like hats: the
 // server checks the balance when you're signed in). kept with the kit, in
@@ -8,7 +8,6 @@ import { icon } from "./icons";
 
 export type Extras = {
   chassis: string;
-  keys: string;
   bezel: string; // "" matches the lid
   stickers: string[];
   icons: string;
@@ -17,7 +16,7 @@ export type Extras = {
   saverMin: number;
   boot: boolean;
 };
-export const EXTRA_DEFAULTS: Extras = { chassis: "classic", keys: "#2a2c31", bezel: "", stickers: [], icons: "colour", cursor: "system", saver: "none", saverMin: 5, boot: true };
+export const EXTRA_DEFAULTS: Extras = { chassis: "classic", bezel: "", stickers: [], icons: "colour", cursor: "system", saver: "none", saverMin: 5, boot: true };
 
 // each choice; item: the shop piece it needs, if any
 type Choice = { id: string; name: string; item?: string };
@@ -48,11 +47,9 @@ export const SAVERS: Choice[] = [
   { id: "steam", name: "steam", item: "saver-steam" },
   { id: "cups", name: "bouncing cup", item: "saver-cups" },
 ];
-export const KEY_COLOURS = ["#2a2c31", "#e8e2d4", "#7d9a78", "#c98f8f", "#8fb8ff", "#f2c14e"];
 
 export const cleanExtras = (r: any): Extras => ({
   chassis: CHASSIS.some((c) => c.id === r?.chassis) ? r.chassis : EXTRA_DEFAULTS.chassis,
-  keys: /^#[0-9a-f]{6}$/i.test(r?.keys) ? r.keys : EXTRA_DEFAULTS.keys,
   bezel: /^#[0-9a-f]{6}$/i.test(r?.bezel) ? r.bezel : "",
   stickers: Array.isArray(r?.stickers) ? r.stickers.filter((s: unknown) => STICKER_MARKS.includes(s as string)).slice(0, 3) : [],
   icons: ICON_STYLES.some((c) => c.id === r?.icons) ? r.icons : EXTRA_DEFAULTS.icons,
@@ -75,7 +72,6 @@ export const cursorCss = (id: string) => (CURSOR_ART[id] ? `url("${icon(CURSOR_A
 // put the look on the laptop: data attributes and css variables only
 export function applyExtras(root: HTMLElement, display: HTMLElement, x: Extras, owned: (item: string) => boolean) {
   root.dataset.chassis = usable(CHASSIS, x.chassis, owned) ? x.chassis : "classic";
-  root.style.setProperty("--keys", x.keys);
   if (x.bezel) root.style.setProperty("--bezel", x.bezel);
   else root.style.removeProperty("--bezel");
   root.dataset.icons = usable(ICON_STYLES, x.icons, owned) ? x.icons : "colour";
@@ -242,7 +238,7 @@ export function extrasUi(get: () => Extras, set: (x: Partial<Extras>) => void, s
     }
     return row;
   };
-  const dots = (colours: string[], key: "keys" | "bezel", extra?: HTMLElement) => {
+  const dots = (colours: string[], key: "bezel", extra?: HTMLElement) => {
     const row = mk("div", "swatches");
     for (const c of colours) {
       const b = mk("button", "dot") as HTMLButtonElement;
@@ -257,7 +253,6 @@ export function extrasUi(get: () => Extras, set: (x: Partial<Extras>) => void, s
     return row;
   };
   section("chassis", words(CHASSIS, "chassis"));
-  section("keys", dots(KEY_COLOURS, "keys"));
   const same = mk("button", "word", "same as the lid") as HTMLButtonElement;
   same.type = "button";
   same.addEventListener("click", () => (set({ bezel: "" }), paint()));

@@ -15,9 +15,9 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import * as Tavli from "../shared/tavli.ts";
-import { createTableGames } from "./tablegames.mjs";
 import { cleanMix } from "../shared/mixtape.ts";
-import { cleanLayout } from "../shared/furniture.ts";
+import { cleanProfile } from "../shared/profile.ts";
+import { DOORS, cleanLayout, cleanShelf } from "../shared/furniture.ts";
 import { cleanLook, cleanName, cleanText as clean, clientIp, plain, publicLook } from "./clean.mjs";
 import { hashToken, openStore } from "./store.mjs";
 import { createAuth, originOf } from "./auth.mjs";
@@ -141,7 +141,9 @@ const http = createServer(async (req, res) => {
     res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(body);
   } catch {
     try {
-      res.writeHead(200, { "content-type": TYPES[".html"] }).end(await readFile(join(DIST, "index.html")));
+      // read before writing: with no build there's nothing, and a 404 must still go out
+      const page = await readFile(join(DIST, "index.html"));
+      res.writeHead(200, { "content-type": TYPES[".html"] }).end(page);
     } catch {
       res.writeHead(404).end("not built: run npm run build");
     }
@@ -340,15 +342,29 @@ function leaveBoard(id) {
   }
 }
 
-// ── chess and reversi at a table (tablegames.mjs) ──
-const tgames = createTableGames({ nameOf });
-function tellGame(table) {
-  const msg = JSON.stringify(tgames.state(table));
-  const players = tgames.state(table).players.map((p) => p?.id);
-  for (const [pid, p] of people) {
-    if (p.ws.readyState !== p.ws.OPEN) continue;
-    if ((p.seat !== null && TABLES[p.seat] === table) || players.includes(pid)) p.ws.send(msg);
-  }
+// ── profiles: what a regular says about themselves, with their look ──
+// anyone can look anyone up by public id (or someone here by their
+// connection id), except across a block either way. time in the café shows
+// only if they said so
+async function profileMsg(account, viewer) {
+  const [p, w] = await Promise.all([store.profile(account), store.wallet(account)]);
+  if (!p) return { t: "profile", missing: true };
+  const mine = account === viewer;
+  const time = mine || p.showTime;
+  return {
+    t: "profile",
+    publicId: p.publicId,
+    name: p.name || "someone",
+    look: publicLook(p.look, { owned: new Set(w?.owned ?? []), title: w?.title ?? null }),
+    bio: p.bio,
+    activity: p.activity,
+    interests: p.interests,
+    languages: p.languages,
+    title: w?.title ?? null,
+    days: time ? (w?.days ?? 0) : null,
+    minutes: time ? (w?.minutes ?? 0) : null,
+    ...(mine ? { mine: true, showTime: p.showTime } : {}),
+  };
 }
 
 // ── friends and statuses ──
@@ -363,9 +379,11 @@ async function pushFriends(account) {
   const me = connOf(account);
   if (!me) return;
   const list = await store.friends(account);
-  const friends = list.map((f) => {
+  const friends = await Promise.all(list.map(async (f) => {
     const c = f.state === "friend" ? connOf(f.id) : null;
     const seen = c && c.status?.avail !== "invisible";
+    // at home in their own room, with the door not shut: friends can see it
+    const home = seen && c.place === "home" && c.host === f.id ? await store.door(f.id) : "closed";
     return {
       publicId: f.publicId,
       name: seen ? c.name : f.name,
@@ -374,8 +392,10 @@ async function pushFriends(account) {
       avail: seen ? (c.status?.avail ?? "around") : null,
       text: seen ? (c.status?.text ?? "") : "",
       where: seen && c.seat !== null ? TABLES[c.seat] : null,
+      home: home === "closed" ? null : home,
+      invited: (invites.get(`${f.id}>${account}`) ?? 0) > Date.now(),
     };
-  });
+  }));
   const familiar = (await store.familiar(account)).map((f) => ({ publicId: f.publicId, name: f.name, minutes: f.minutes }));
   send(me.ws, { t: "friends", friends, familiar, status: me.status ?? { avail: "around", text: "" } });
 }
@@ -394,6 +414,111 @@ const freeSeatAt = (table) => TABLES.findIndex((t, i) => t === table && seatHold
 /** @type {Map<string, number>} */
 const knocks = new Map();
 const KNOCK_GAP = 120_000;
+
+// ── apartments: whose room you're in, the door, the bell, invitations ──
+// the door is "closed" (nobody), "friends" (friends ring the bell and you
+// answer) or "invited" (only friends you invited, who walk straight in).
+// decided here: a host's browser never lets anyone in by itself
+const VISITORS = 6;
+const INVITE_MS = 30 * 60_000;
+const RING_MS = 2 * 60_000; // a ring waits this long for an answer
+const RING_GAP = 20_000; // and can't be rung again sooner
+const BACK_MS = 2 * 60_000; // a guest whose connection dropped walks back in within this
+/** @type {Map<string, number>} `${host}>${guest}`: when the invitation lapses */
+const invites = new Map();
+/** @type {Map<string, number>} `${guest}>${host}`: when they rang */
+const rings = new Map();
+/** @type {Map<string, number>} `${host}>${guest}`: when they were last inside */
+const guestsLately = new Map();
+// everyone in someone's room, the host too if they're there
+const homeFolk = (host) => [...people.values()].filter((p) => p.look && p.place === "home" && p.host === host);
+// someone at home in their own room, and not in ghost mode
+const atHome = (account) => {
+  const c = connOf(account);
+  return c && c.place === "home" && c.host === account && c.status?.avail !== "invisible" ? c : null;
+};
+const toHome = (host, id, msg) => {
+  const text = JSON.stringify(msg);
+  for (const p of homeFolk(host)) if (p.id !== id && p.ws.readyState === p.ws.OPEN) p.ws.send(text);
+};
+const tellHome = (host) => host && toHome(host, -1, { t: "homefolk", people: homeFolk(host).map((p) => ({ id: p.id, name: p.name, look: p.shown, pos: p.homePos ?? null })) });
+// out of the café's room: off your seat, and the café stops seeing you
+function leaveCafe(p) {
+  if (p.place === "home") return;
+  if (p.seat !== null) {
+    const was = tableOf(p);
+    p.seat = null;
+    everyone({ t: "seat", id: p.id, seat: null });
+    leaveBoard(p.id);
+    if (p.voice) {
+      p.voice = false;
+      tellVoices(was);
+    }
+  }
+  p.place = "home";
+  others(p.id, { t: "leave", id: p.id });
+}
+function backToCafe(p) {
+  p.place = "cafe";
+  p.host = null;
+  p.homePos = null;
+  p.pos = null;
+  others(p.id, { t: "join", id: p.id, look: p.shown, name: p.name, seat: null });
+}
+// guests out of a room (all of them, or one account), back to the café
+function sendGuestsHome(host, why, only = null) {
+  for (const g of homeFolk(host)) {
+    if (g.account === host || (only && g.account !== only)) continue;
+    guestsLately.delete(`${host}>${g.account}`);
+    send(g.ws, { t: "visitend", why });
+    backToCafe(g);
+    if (g.account) friendsHear(g.account).catch(() => {});
+  }
+  tellHome(host);
+}
+// leaving whichever room you're in. a host leaving takes everyone with them
+function leaveHome(p) {
+  const host = p.host;
+  if (p.place !== "home" || !host) return;
+  p.host = null;
+  if (host === p.account) sendGuestsHome(host, "left");
+  else {
+    guestsLately.delete(`${host}>${p.account}`);
+    tellHome(host);
+  }
+}
+async function admit(g, host, quiet = false) {
+  const hc = atHome(host);
+  const no = (why) => (quiet || send(g.ws, { t: "friendno", why }), false);
+  if (!hc) return no("nothome");
+  if (homeFolk(host).length > VISITORS) return no("homefull");
+  const [layout, prof, shelf] = await Promise.all([store.home(host), store.profile(host), store.shelf(host)]);
+  if (g.ws.readyState !== g.ws.OPEN || people.get(g.id) !== g || !atHome(host)) return false;
+  if (g.place === "home") leaveHome(g);
+  leaveCafe(g);
+  g.host = host;
+  g.homePos = null;
+  guestsLately.set(`${host}>${g.account}`, Date.now());
+  rings.delete(`${g.account}>${host}`);
+  send(g.ws, { t: "visiting", host: { publicId: prof?.publicId ?? "", name: hc.name }, layout: layout ? cleanLayout(layout, (i) => !!hc.owned?.has(i)) : null, shelf: cleanShelf(shelf) });
+  tellHome(host);
+  friendsHear(g.account).catch(() => {});
+  return true;
+}
+// a guest back on a new connection: into the room again, waiting a little
+// for a host whose own connection is between pages too
+async function rejoin(p, host, tries = 5) {
+  if (people.get(p.id) !== p || (await admit(p, host, true))) return;
+  if (tries > 1 && [...held.values()].some((h) => h.account === host && h.place === "home")) {
+    setTimeout(() => rejoin(p, host, tries - 1).catch(() => {}), 2000);
+    return;
+  }
+  send(p.ws, { t: "visitend", why: "gone" });
+  if (p.place === "home") {
+    p.host = null;
+    backToCafe(p);
+  }
+}
 // tell this account's friends (and itself) that something about it changed
 async function friendsHear(account) {
   if (!account) return;
@@ -462,16 +587,25 @@ const seconds = (iso) => {
   return m ? (+(m[1] ?? 0)) * 3600 + (+(m[2] ?? 0)) * 60 + (+(m[3] ?? 0)) : 0;
 };
 /** @returns {Promise<Video[]>} */
+// YOUTUBE_API points somewhere else (the tests use a stand-in)
+const YT_API = process.env.YOUTUBE_API ?? "https://www.googleapis.com/youtube/v3";
+const YT_ID = /^[\w-]{11}$/;
 async function findVideos(q) {
   const cached = searches.get(q);
   if (cached && Date.now() - cached.at < FIND_TTL) return cached.items;
-  const api = "https://www.googleapis.com/youtube/v3";
+  const api = YT_API;
   const found = await fetch(`${api}/search?${new URLSearchParams({ part: "snippet", type: "video", videoEmbeddable: "true", safeSearch: "moderate", maxResults: "8", q, key: YOUTUBE_KEY })}`);
   if (!found.ok) throw new Error(`search ${found.status}: ${(await found.text()).slice(0, 200)}`);
   const ids = ((await found.json()).items ?? []).map((i) => i.id?.videoId).filter(Boolean);
-  if (!ids.length) return [];
-  // search doesn't say how long anything is, or whether it really plays embedded
-  const detail = await fetch(`${api}/videos?${new URLSearchParams({ part: "snippet,contentDetails,status", id: ids.join(","), key: YOUTUBE_KEY })}`);
+  const items = ids.length ? await videoInfo(ids) : [];
+  remember(searches, q, { at: Date.now(), items }, 500);
+  return items;
+}
+// videos by id, the ones that can play here: for a search's results (search
+// doesn't say how long anything is, or whether it really plays embedded), a
+// pasted link, or a mixtape's song the server hasn't seen since it started
+async function videoInfo(ids) {
+  const detail = await fetch(`${YT_API}/videos?${new URLSearchParams({ part: "snippet,contentDetails,status", id: ids.join(","), key: YOUTUBE_KEY })}`);
   if (!detail.ok) throw new Error(`videos ${detail.status}`);
   const items = [];
   for (const v of (await detail.json()).items ?? []) {
@@ -482,7 +616,6 @@ async function findVideos(q) {
     remember(videos, v.id, video, 3000);
     items.push(video);
   }
-  remember(searches, q, { at: Date.now(), items }, 500);
   return items;
 }
 
@@ -547,7 +680,6 @@ function heldName(id) {
 }
 const tavliLive = (id) => [...boards.values()].some((b) => b.game && b.game.winner === null && b.players.includes(id));
 function tellPlaying(id, note) {
-  for (const t of tgames.note(id, note)) tellGame(t);
   for (const [table, b] of boards)
     if (b.game && b.game.winner === null && b.players.includes(id)) {
       b.note = note;
@@ -562,8 +694,9 @@ function dropHeld(key) {
   h.seat = null;
   everyone({ t: "leave", id: h.id });
   leaveBoard(h.id);
-  for (const t of tgames.leave(h.id)) tellGame(t);
   held.delete(key);
+  // a host gone for good: their guests go back to the café
+  if (h.place === "home" && h.host && h.host === h.account && !connOf(h.account)) sendGuestsHome(h.account, "left");
   if (h.account) friendsHear(h.account).catch(() => {});
   quiet();
 }
@@ -582,7 +715,6 @@ function resume(key, account, id) {
   const h = held.get(k);
   clearTimeout(h.timer);
   held.delete(k);
-  tgames.rebind(h.id, id);
   for (const b of boards.values()) b.players = b.players.map((p) => (p === h.id ? id : p));
   return h;
 }
@@ -633,6 +765,7 @@ wss.on("connection", (ws, req) => {
   }
   const id = nextId++;
   const me = { ws, ip, look: null, name: "guest", seat: null, tokens: BURST, at: Date.now(), said: SAY_BURST, saidAt: Date.now(), finds: FIND_BURST, findAt: Date.now(), moves: POS_BURST, movedAt: Date.now(), pos: null, alive: true, seenAt: Date.now(), account: null, tokenHash: null, owned: null, wallet: null, shown: null, lookDirty: false, voice: false, voicePeers: new Set(), rtcs: RTC_BURST, rtcAt: Date.now(), resume: randomBytes(18).toString("base64url"), earnMs: 0, hereMs: 0, queue: Promise.resolve() };
+  me.id = id;
   people.set(id, me);
 
   ws.on("pong", () => {
@@ -702,6 +835,7 @@ wss.on("connection", (ws, req) => {
       const { x, z, yaw } = msg;
       if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || Math.abs(x) > POS_LIMIT || Math.abs(z) > POS_LIMIT) return;
       me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 };
+      if (me.place === "home") return;
       others(id, { t: "pos", id, ...me.pos });
       return;
     }
@@ -831,6 +965,7 @@ wss.on("connection", (ws, req) => {
       const back = resume(msg.resume, account, id);
       // at home (in your apartment): not in the café's room for anyone else
       me.place = msg.place === "home" ? "home" : "cafe";
+      me.host = me.place === "home" ? me.account : null;
       if (me.place === "cafe" && back?.seat != null && seatHolder(back.seat) === null) me.seat = back.seat;
       const peers = [];
       for (const [pid, p] of people) if (pid !== id && p.look && p.place !== "home") peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
@@ -847,12 +982,29 @@ wss.on("connection", (ws, req) => {
       send(ws, { t: "mural", strokes: mural });
       if (me.place === "home") {
         if (back && back.place !== "home") others(id, { t: "leave", id: back.id });
+        // visiting when the connection dropped: back in if it was only a moment
+        const host = typeof msg.visit === "string" && me.account && msg.visit.length <= 40 ? await store.accountByPublicId(msg.visit) : null;
+        if (host && host !== me.account && Date.now() - (guestsLately.get(`${host}>${me.account}`) ?? 0) < BACK_MS) {
+          me.host = null;
+          await rejoin(me, host);
+        } else if (msg.visit) {
+          // too late, or they've gone: back in the café
+          send(ws, { t: "visitend", why: "gone" });
+          backToCafe(me);
+        }
+        if (me.host) tellHome(me.host);
+        // back in your own room: how your door is set
+        if (me.account && me.host === me.account) send(ws, { t: "door", door: await store.door(me.account) });
       } else if (back && back.place !== "home") {
         // everyone else just relabels the figure they already have
         others(id, { t: "renew", from: back.id, to: id, look: me.shown, name: me.name });
         if (me.seat !== null) send(ws, { t: "seat", id, seat: me.seat });
         tellPlaying(id, "");
-      } else others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
+      } else {
+        // back in the café from your room: anyone visiting goes too
+        if (back?.host && back.host === account) sendGuestsHome(account, "left");
+        others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
+      }
       if (me.account) friendsHear(me.account).catch(() => {});
       store.notices().then((n) => send(ws, { t: "notices", notices: n }), () => {});
       if (me.account) sendBox(me).catch(() => {});
@@ -882,10 +1034,16 @@ wss.on("connection", (ws, req) => {
       // table talk only reaches the people at your table, so you need a seat for it
       if (table && me.seat === null) return;
       me.said -= 1;
+      // in a room, only the people in it hear; the café doesn't hear rooms
+      if (me.place === "home") {
+        if (me.host) toHome(me.host, -1, { t: "said", id, name: me.name, text, scope: "room", at: now });
+        else send(ws, { t: "said", id, name: me.name, text, scope: "room", at: now });
+        return;
+      }
       const line = { t: "said", id, name: me.name, text, scope: table ? "table" : "room", at: now };
       const json = JSON.stringify(line);
       for (const p of people.values()) {
-        if (!p.look || p.ws.readyState !== p.ws.OPEN) continue;
+        if (!p.look || p.ws.readyState !== p.ws.OPEN || p.place === "home") continue;
         if (table && (p.seat === null || TABLES[p.seat] !== TABLES[me.seat])) continue;
         p.ws.send(json);
       }
@@ -910,11 +1068,36 @@ wss.on("connection", (ws, req) => {
           send(ws, { t: "found", q, items: [], error: "youtube didn't answer. try again later" });
         },
       );
+    } else if (msg.t === "video") {
+      // one video by its id (a pasted link): answered like a search for it
+      const vid = typeof msg.id === "string" && YT_ID.test(msg.id) ? msg.id : "";
+      if (!vid) return;
+      if (!YOUTUBE_KEY) return send(ws, { t: "found", q: vid, items: [], error: "search isn't set up here" });
+      const known = videos.get(vid);
+      if (!known) {
+        me.finds = Math.min(FIND_BURST, me.finds + ((now - me.findAt) / 1000) * FIND_REFILL);
+        me.findAt = now;
+        if (me.finds < 1) return send(ws, { t: "found", q: vid, items: [], error: "searching too fast. try again in a few seconds" });
+        me.finds -= 1;
+      }
+      (known ? Promise.resolve([known]) : videoInfo([vid])).then(
+        (items) => send(ws, { t: "found", q: vid, items }),
+        (err) => {
+          console.error("youtube:", err.message);
+          send(ws, { t: "found", q: vid, items: [], error: "youtube didn't answer. try again later" });
+        },
+      );
     } else if (msg.t === "queue") {
       const tape = msg.kind === "tape" && typeof msg.id === "string" ? TAPES.get(msg.id) : undefined;
-      const video = msg.kind === "yt" && typeof msg.id === "string" ? videos.get(msg.id) : undefined;
-      if ((!tape && !video) || queue.length >= QUEUE_MAX) return;
-      if (queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return send(ws, { t: "hush", about: "queue" });
+      let video = msg.kind === "yt" && typeof msg.id === "string" ? videos.get(msg.id) : undefined;
+      if (queue.length >= QUEUE_MAX) return;
+      if ((tape || video || (msg.kind === "yt" && YT_ID.test(msg.id))) && queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return send(ws, { t: "hush", about: "queue" });
+      // a song from a mixtape the server hasn't seen since it started: look it up
+      if (!tape && !video && msg.kind === "yt" && typeof msg.id === "string" && YT_ID.test(msg.id) && YOUTUBE_KEY) {
+        video = (await videoInfo([msg.id]).catch(() => []))[0];
+        if (gone() || !video || queue.length >= QUEUE_MAX || queue.filter((s) => s.byId === id).length >= QUEUE_EACH) return;
+      }
+      if (!tape && !video) return;
       const song = tape
         ? { kind: "tape", id: tape.id, title: tape.name, channel: "café tapes", len: tape.len }
         : { kind: "yt", id: video.id, title: video.title, channel: video.channel, len: video.len };
@@ -1003,6 +1186,28 @@ wss.on("connection", (ws, req) => {
         settle(b);
         tellTable(table);
       } else if (msg.a === "leave") leaveBoard(id);
+    } else if (msg.t === "profile") {
+      if (msg.a === "set") {
+        if (!me.account) return send(ws, { t: "profile", error: "signin" });
+        await store.saveProfile(me.account, cleanProfile(msg));
+        if (gone()) return;
+        return send(ws, await profileMsg(me.account, me.account));
+      }
+      // whose: a public id, someone here (their connection id), or yourself
+      const peer = Number.isInteger(msg.peer) ? msg.peer : undefined;
+      const ask = { publicId: typeof msg.publicId === "string" ? msg.publicId.slice(0, 40) : undefined, peer };
+      let account = null;
+      if (ask.publicId) account = await store.accountByPublicId(ask.publicId);
+      else if (peer !== undefined) {
+        const p = people.get(peer);
+        if (!p?.look) return send(ws, { t: "profile", ...ask, missing: true });
+        if (!p.account) return send(ws, { t: "profile", ...ask, guest: true, name: p.name, look: show(p) });
+        account = p.account;
+      } else account = me.account;
+      if (gone()) return;
+      if (!account || (me.account && account !== me.account && (await store.blocked(me.account, account)))) return send(ws, { t: "profile", ...ask, missing: true });
+      const out = await profileMsg(account, me.account);
+      if (!gone()) send(ws, peer === undefined ? out : { ...out, peer });
     } else if (msg.t === "status") {
       const avail = AVAIL.includes(msg.avail) ? msg.avail : "around";
       me.status = { avail, text: plain(msg.text, 60) };
@@ -1037,6 +1242,73 @@ wss.on("connection", (ws, req) => {
         const seat = freeSeatAt(TABLES[me.seat]);
         send(c.ws, seat < 0 ? { t: "friendno", why: "tablefull" } : { t: "joinseat", seat, table: TABLES[me.seat], by: me.name });
       }
+    } else if (msg.t === "friend" && ["visit", "invite", "letin", "turnaway"].includes(msg.a)) {
+      // apartments: ringing a friend's bell or walking in on an invitation
+      // ("visit"), inviting a friend over, answering the bell
+      if (!me.account) return send(ws, { t: "friendno", why: "signin" });
+      const them = typeof msg.publicId === "string" && msg.publicId.length <= 40 ? await store.accountByPublicId(msg.publicId) : null;
+      const row = them && them !== me.account ? (await store.friends(me.account)).find((f) => f.id === them && f.state === "friend") : null;
+      if (gone()) return;
+      if (!row) return send(ws, { t: "friendno", why: "notfriend" });
+      const now = Date.now();
+      if (msg.a === "invite") {
+        if ((await store.door(me.account)) === "closed") return send(ws, { t: "friendno", why: "yourdoor" });
+        invites.set(`${me.account}>${them}`, now + INVITE_MS);
+        const c = connOf(them);
+        if (c) {
+          const prof = await store.profile(me.account);
+          send(c.ws, { t: "invited", publicId: prof?.publicId ?? "", name: me.name });
+          pushFriends(them).catch(() => {});
+        }
+        return send(ws, { t: "homeok", a: "invited", name: row.name });
+      }
+      if (msg.a === "visit") {
+        if (me.place === "home" && me.host === them) return;
+        const hc = atHome(them);
+        if (!hc) return send(ws, { t: "friendno", why: "nothome" });
+        const door = await store.door(them);
+        const invited = (invites.get(`${them}>${me.account}`) ?? 0) > now;
+        const back = now - (guestsLately.get(`${them}>${me.account}`) ?? 0) < BACK_MS;
+        if (door !== "closed" && (invited || back)) return admit(me, them);
+        if (door !== "friends") return send(ws, { t: "friendno", why: door === "closed" ? "doorclosed" : "invitedonly" });
+        const key = `${me.account}>${them}`;
+        if (now - (rings.get(key) ?? 0) < RING_GAP) return send(ws, { t: "friendno", why: "rang" });
+        rings.set(key, now);
+        const prof = await store.profile(me.account);
+        if (gone()) return;
+        send(hc.ws, { t: "doorbell", publicId: prof?.publicId ?? "", name: me.name });
+        return send(ws, { t: "homeok", a: "rang", name: hc.name });
+      }
+      // answering the bell: they rang lately, and you're still home
+      const key = `${them}>${me.account}`;
+      const at = rings.get(key);
+      if (!at || now - at > RING_MS) return;
+      rings.delete(key);
+      const c = connOf(them);
+      if (!c) return;
+      if (msg.a === "turnaway" || !atHome(me.account)) return send(c.ws, { t: "friendno", why: "notnow" });
+      return admit(c, me.account);
+    } else if (msg.t === "door") {
+      // who may come into your room
+      if (!me.account) return send(ws, { t: "door", door: "closed", guest: true });
+      if (DOORS.includes(msg.door)) {
+        await store.setPref(me.account, "door", msg.door);
+        // shutting the door sends everyone home; "invited only" keeps who's in
+        if (msg.door === "closed") sendGuestsHome(me.account, "closed");
+        friendsHear(me.account).catch(() => {});
+      }
+      if (!gone()) send(ws, { t: "door", door: await store.door(me.account) });
+    } else if (msg.t === "homepos") {
+      // walking about a room: only the people in it hear
+      if (me.place !== "home" || !me.host) return;
+      me.moves = Math.min(POS_BURST, me.moves + ((now - me.movedAt) / 1000) * POS_REFILL);
+      me.movedAt = now;
+      if (me.moves < 1) return;
+      me.moves -= 1;
+      const { x, z, yaw } = msg;
+      if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || x < 0 || z < 0 || x > 10 || z > 10) return;
+      me.homePos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100, sit: msg.sit === true };
+      toHome(me.host, id, { t: "homepos", id, ...me.homePos });
     } else if (msg.t === "friend") {
       // ask someone here (by who they are in the room) or someone on your list
       if (!me.account) return send(ws, { t: "friendno", why: "signin" });
@@ -1049,7 +1321,12 @@ wss.on("connection", (ws, req) => {
         const r = await store.befriend(me.account, them);
         if (r === "no" || r === "full") send(ws, { t: "friendno", why: r === "full" ? "full" : "unavailable" });
       } else if (msg.a === "remove") await store.unfriend(me.account, them);
-      else if (msg.a === "block") await store.block(me.account, them);
+      else if (msg.a === "block") {
+        await store.block(me.account, them);
+        // a block ends a visit either way round
+        sendGuestsHome(me.account, "closed", them);
+        sendGuestsHome(them, "closed", me.account);
+      }
       else if (msg.a === "unblock") await store.unblock(me.account, them);
       else return;
       await Promise.all([friendsHear(me.account), friendsHear(them)]);
@@ -1129,34 +1406,28 @@ wss.on("connection", (ws, req) => {
         if (gone()) return;
         return send(ws, { t: "home", layout: layout ? cleanLayout(layout, (i) => !!me.owned?.has(i)) : null });
       }
+      if (msg.a === "shelf") return store.setPref(me.account, "shelf", cleanShelf(msg.shelf));
       if (msg.a === "save") {
         const layout = cleanLayout(msg.layout, (i) => !!me.owned?.has(i));
         await store.saveHome(me.account, layout, now);
+        // anyone visiting sees the room as it's rearranged
+        for (const g of homeFolk(me.account)) if (g !== me) send(g.ws, { t: "visitroom", layout });
         if (gone()) return;
         return send(ws, { t: "home", layout, saved: true });
       }
     } else if (msg.t === "place") {
       // off to your apartment, or back: the café's room stops or starts seeing you
       const at = msg.at === "home" ? "home" : "cafe";
-      if (at === me.place) return;
+      if (at === me.place && (at === "cafe" || me.host === me.account)) return;
       if (at === "home") {
-        if (me.seat !== null) {
-          const was = tableOf(me);
-          me.seat = null;
-          everyone({ t: "seat", id, seat: null });
-          leaveBoard(id);
-          for (const t of tgames.leave(id)) tellGame(t);
-          if (me.voice) {
-            me.voice = false;
-            tellVoices(was);
-          }
-        }
-        me.place = "home";
-        others(id, { t: "leave", id });
+        // from someone else's room, or from the café
+        leaveHome(me);
+        leaveCafe(me);
+        me.host = me.account;
+        tellHome(me.host);
       } else {
-        me.place = "cafe";
-        me.pos = null;
-        others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
+        leaveHome(me);
+        backToCafe(me);
       }
       if (me.account) friendsHear(me.account).catch(() => {});
     } else if (msg.t === "sitat") {
@@ -1172,21 +1443,6 @@ wss.on("connection", (ws, req) => {
         send(ws, { t: "voices", ids: [] });
       }
       tellVoices(tableOf(me));
-    } else if (msg.t === "tgame") {
-      // chess or reversi at the table you're sitting at
-      const table = me.seat === null ? null : TABLES[me.seat];
-      if (msg.a === "leave") {
-        for (const t of tgames.leave(id)) tellGame(t);
-        return;
-      }
-      if (!table) return;
-      if (msg.a === "look") return send(ws, tgames.state(table));
-      const ok =
-        msg.a === "join" ? tgames.join(table, id, msg.kind)
-        : msg.a === "move" ? tgames.move(table, id, msg)
-        : msg.a === "resign" ? tgames.resign(table, id)
-        : false;
-      if (ok) tellGame(table);
     } else if (msg.t === "note") {
       // a sticky note: a line of text, and with pin the drawing on your table's notebook
       const text = plain(msg.text, 90);
@@ -1260,9 +1516,14 @@ wss.on("connection", (ws, req) => {
     if (!was?.look) return quiet();
     // they stay a few seconds in case it's a blip; mid-game, their seat and
     // side wait a minute. signed out or deleted: gone at once
-    const game = tgames.live(id) || tavliLive(id);
+    const game = tavliLive(id);
     const key = was.resume;
-    held.set(key, { id, name: was.name, seat: was.seat, account: was.account, shown: was.shown, place: was.place, timer: null });
+    held.set(key, { id, name: was.name, seat: was.seat, account: was.account, shown: was.shown, place: was.place, host: was.host, timer: null });
+    // the room they were in loses them now; a host's guests wait to see if they're back
+    if (was.place === "home" && was.host) {
+      if (was.host !== was.account) guestsLately.set(`${was.host}>${was.account}`, Date.now());
+      tellHome(was.host);
+    }
     if (was.gone) return dropHeld(key);
     held.get(key).timer = setTimeout(() => dropHeld(key), game ? RESUME_MS : LINGER_MS);
     if (game) tellPlaying(id, `${was.name} lost the connection: waiting a minute for them`);
@@ -1341,6 +1602,9 @@ setInterval(() => {
   for (const list of at.values()) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) pairs.push([list[i], list[j]]);
   store.together(pairs, now)?.catch((err) => console.error("together:", err.message));
   for (const [k, when] of knocks) if (now - when > KNOCK_GAP * 5) knocks.delete(k);
+  for (const [k, until] of invites) if (until < now) invites.delete(k);
+  for (const [k, when] of rings) if (now - when > RING_MS) rings.delete(k);
+  for (const [k, when] of guestsLately) if (now - when > BACK_MS * 5) guestsLately.delete(k);
 }, MINUTE).unref();
 // one credit at a time, so a slow database never has two overlapping
 let crediting = Promise.resolve();

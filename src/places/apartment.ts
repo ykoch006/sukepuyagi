@@ -10,7 +10,7 @@ import { createLook } from "../cafe/look";
 import { Patron } from "../cafe/patron";
 import type { Seat } from "../cafe/room";
 import type { Appearance } from "../cafe/character";
-import { CAP, FLOORS, LIGHTS, PIECE, PIECES, ROOM, WALLS, cleanLayout, size, usable, type Layout, type Piece, type Placed } from "../../shared/furniture";
+import { CAP, DOORS, FLOORS, LIGHTS, PIECE, PIECES, ROOM, WALLS, cleanLayout, size, usable, type Door, type Layout, type Piece, type Placed, type Shelf } from "../../shared/furniture";
 import { buildPiece, sitsOf } from "./furniture";
 
 export type HomeLink = {
@@ -21,7 +21,22 @@ export type HomeLink = {
   buy: (item: string, done: (ok: boolean) => void) => void;
   onOwned: (fn: () => void) => () => void;
   look: () => Appearance;
+  // your mixtapes and records, for the shelves (and for visitors to see)
+  shelf: () => Shelf;
+  playTape: (i: number) => void;
+  openLaptop: () => void;
+  // who may come in (null: not signed in, so nobody can)
+  door: Door | null;
+  setDoor: (d: Door) => void;
+  letIn: (publicId: string, yes: boolean) => void;
+  // where you are, for anyone else in the room
+  step: (x: number, z: number, yaw: number, sit: boolean) => void;
 };
+// someone else's room, as the server handed it over
+export type Visit = { name: string; layout: Layout; shelf: Shelf };
+export type Rates = { focused: number; background: number; lowPower: boolean; reduceMotion: boolean };
+export type Folk = { id: number; name: string; look: Appearance; pos: { x: number; z: number; yaw: number; sit?: boolean } | null };
+const DOOR_LABEL: Record<Door, string> = { closed: "closed", friends: "friends ring", invited: "invited only" };
 
 const C = 0.6; // metres a cell
 const W = ROOM.w * C;
@@ -150,14 +165,19 @@ const night = () =>
     }
   });
 
-export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { reduceMotion: boolean }) {
+const HINT = "click the floor to walk, or wasd. click a seat to sit, the desk or its chair for your laptop, a lamp or a shelf";
+export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { visit?: Visit; rates: () => Rates }) {
+  const visit = opts.visit ?? null;
   const root = document.createElement("div");
   root.className = "place";
-  root.innerHTML = `<canvas class="canvas" aria-label="your apartment"></canvas>
+  root.innerHTML = `<canvas class="canvas" aria-label="${visit ? "a friend's apartment" : "your apartment"}"></canvas>
     <div class="placeBar">
       <button type="button" data-a="edit" aria-expanded="false">arrange</button>
-      <span class="placeHint">click the floor to walk, or wasd. click a chair, the sofa or the bed to sit</span>
+      <label class="placeDoor">door <select>${DOORS.map((d) => `<option value="${d}">${DOOR_LABEL[d]}</option>`).join("")}</select></label>
+      <span class="placeHint">${HINT}</span>
     </div>
+    <div class="doorbell" role="alert" hidden><span></span><button type="button" data-a="in">let them in</button><button type="button" data-a="out">not now</button></div>
+    <div class="shelfPanel" hidden></div>
     <div class="tray" hidden></div>`;
   // first in the stage, so the café's own controls stay on top
   host.prepend(root);
@@ -165,7 +185,26 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   const tray = root.querySelector<HTMLElement>(".tray")!;
   const editBtn = root.querySelector<HTMLButtonElement>('[data-a="edit"]')!;
   const hint = root.querySelector<HTMLElement>(".placeHint")!;
+  const doorEl = root.querySelector<HTMLLabelElement>(".placeDoor")!;
+  const doorSel = doorEl.querySelector("select")!;
+  const bell = root.querySelector<HTMLElement>(".doorbell")!;
+  const shelfPanel = root.querySelector<HTMLElement>(".shelfPanel")!;
+  // a visitor looks round; only the host arranges, and only a signed-in host has a door
+  editBtn.hidden = !!visit;
+  doorEl.hidden = !!visit || !link.door;
+  if (link.door) doorSel.value = link.door;
+  doorSel.onchange = () => link.setDoor(doorSel.value as Door);
+  if (visit) hint.textContent = `${visit.name}'s room. click the floor to walk, or a seat to sit`;
+  let ringing: string | null = null;
+  bell.onclick = (e) => {
+    const a = (e.target as HTMLElement).closest("button")?.dataset.a;
+    if (!a || !ringing) return;
+    link.letIn(ringing, a === "in");
+    ringing = null;
+    bell.hidden = true;
+  };
 
+  let rates = opts.rates();
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "low-power" });
   renderer.setPixelRatio(1);
   const scene = new THREE.Scene();
@@ -262,7 +301,8 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   let dirty = true;
 
   // ── furniture ──
-  let layout: Layout = await link.load();
+  let layout: Layout = visit ? visit.layout : await link.load();
+  let shelf: Shelf = visit ? visit.shelf : link.shelf();
   const groups = new Map<THREE.Object3D, Placed>();
   const placedRoot = new THREE.Group();
   scene.add(placedRoot);
@@ -287,7 +327,7 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     blocked = new Set();
     for (const it of layout.items) {
       const piece = PIECE.get(it.p)!;
-      const g = buildPiece(piece, C, lights());
+      const g = buildPiece(piece, C, lights(), shelf);
       put(g, it);
       placedRoot.add(g);
       groups.set(g, it);
@@ -303,7 +343,7 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     rebuild();
     standClear();
     clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => link.save(layout), 600);
+    if (!visit) saveTimer = window.setTimeout(() => link.save(layout), 600);
   };
   rebuild();
   dress();
@@ -344,6 +384,20 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   }
   const me = new Patron(link.look(), 1);
   scene.add(me.figure.root);
+  // the others in the room, by connection id
+  const folk = new Map<number, Patron>();
+  // where you are, said a few times a second while you move, once when you stop
+  let lastSent: string | null = null;
+  let sentAt = 0;
+  const tellStep = (now: number) => {
+    if (now - sentAt < 200) return;
+    const sit = me.state === "seated";
+    const k = `${me.x.toFixed(2)},${me.z.toFixed(2)},${sit}`;
+    if (k === lastSent) return;
+    lastSent = k;
+    sentAt = now;
+    link.step(me.x, me.z, me.yaw, sit);
+  };
   // start somewhere free near the middle of the room
   function standClear() {
     if (me.state === "seated" || me.state === "climb") {
@@ -361,7 +415,8 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
           }
   }
   // facing the camera on arrival
-  me.place(W / 2, D - 0.5, Math.atan2(camera.position.x - W / 2, camera.position.z - D / 2));
+  // a visitor comes in a step to the side of where the host would stand
+  me.place(W / 2 + (visit ? -0.9 : 0), D - 0.5, Math.atan2(camera.position.x - W / 2, camera.position.z - D / 2));
   standClear();
 
   // the seats furniture offers, as the café's seats are shaped
@@ -396,6 +451,92 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     me.goTo(seat, path);
     return true;
   }
+  // sat down on a chair at your desk: the laptop opens once you're down
+  let atDesk = false;
+  const byDesk = (it: Placed) =>
+    it.p === "chair" &&
+    layout.items.some((d) => {
+      if (d.p !== "desk") return false;
+      const s = size(PIECE.get(d.p)!, d.r);
+      return it.x >= d.x - 1 && it.x <= d.x + s.w && it.z >= d.z - 1 && it.z <= d.z + s.d;
+    });
+  // walk up beside a piece, then do something with it
+  function walkUp(it: Placed, then: () => void) {
+    const s = size(PIECE.get(it.p)!, it.r);
+    const around: { i: number; j: number }[] = [];
+    for (let i = it.x - 1; i <= it.x + s.w; i++) for (let j = it.z - 1; j <= it.z + s.d; j++) if (i < it.x || j < it.z || i >= it.x + s.w || j >= it.z + s.d) around.push({ i, j });
+    const path = route(around);
+    if (!path) return then();
+    me.walkTo(path, then);
+  }
+  // the things in a room you can use: the desk, lamps, the shelves
+  const USE = new Set(["desk", "lamp", "neon", "tapes", "records", "crate", "turntable"]);
+  function use(it: Placed) {
+    if (it.p === "lamp" || it.p === "neon") {
+      // on and off, just for now
+      const g = [...groups].find(([, x]) => x === it)?.[0];
+      g?.traverse((o) => {
+        if (o instanceof THREE.PointLight) o.visible = !o.visible;
+        else if (o instanceof THREE.Mesh && (o.material as THREE.MeshLambertMaterial).emissive?.getHex()) {
+          const m = o.material as THREE.MeshLambertMaterial;
+          m.emissiveIntensity = m.emissiveIntensity ? 0 : 0.9;
+        }
+      });
+      renderer.shadowMap.needsUpdate = true;
+      dirty = true;
+      return;
+    }
+    if (it.p === "desk") {
+      if (visit) return showShelf(`${visit.name}'s desk. their laptop's their own.`);
+      return walkUp(it, link.openLaptop);
+    }
+    walkUp(it, () => showShelf());
+  }
+  // what's on the shelves: tapes to put on (your own), records to look at
+  const li = (text: string, cls = "") => Object.assign(document.createElement("li"), { className: cls, textContent: text });
+  function showShelf(note?: string) {
+    shelfPanel.replaceChildren();
+    const head = document.createElement("div");
+    head.className = "shelfHead";
+    head.textContent = note ?? (visit ? `${visit.name}'s tapes and records` : "your tapes and records");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "close";
+    close.onclick = () => (shelfPanel.hidden = true);
+    head.append(close);
+    shelfPanel.append(head);
+    const list = (title: string, rows: HTMLElement[], empty: string) => {
+      const h = document.createElement("h3");
+      h.textContent = title;
+      const ul = document.createElement("ul");
+      ul.append(...(rows.length ? rows : [li(empty, "shelfEmpty")]));
+      shelfPanel.append(h, ul);
+    };
+    if (!note) {
+      list(
+        "mixtapes",
+        shelf.tapes.map((t, i) => {
+          const row = li("");
+          const dot = document.createElement("span");
+          dot.className = "shelfTape";
+          dot.style.background = t.color;
+          row.append(dot, document.createTextNode(t.name));
+          if (!visit) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = "put it on";
+            b.onclick = () => link.playTape(i);
+            row.append(b);
+          }
+          return row;
+        }),
+        visit ? "no tapes yet." : "no tapes yet: make one in mixtapes on your laptop.",
+      );
+      list("records", shelf.records.map((r) => li(r.channel ? `${r.title} · ${r.channel}` : r.title)), visit ? "no records yet." : "the songs on your mixtapes go on the record display.");
+    }
+    shelfPanel.hidden = false;
+  }
+
   // keys walk you about, the way the café's do, along the camera's view
   const held = new Set<string>();
   const KEYS: Record<string, [number, number]> = { KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
@@ -477,7 +618,8 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     pointAt(e);
     if (!holding) {
       // a hand over what you can sit on
-      canvas.style.cursor = !editing && pieceUnder() && sitsOf(PIECE.get(pieceUnder()!.p)!, C).length ? "pointer" : editing && pieceUnder() ? "grab" : "default";
+      const under = pieceUnder();
+      canvas.style.cursor = !editing && under && (USE.has(under.p) || sitsOf(PIECE.get(under.p)!, C).length) ? "pointer" : editing && under ? "grab" : "default";
       return;
     }
     const at = cellUnder();
@@ -491,7 +633,12 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     if (!editing) {
       // walking: sit on what you clicked, or go to that spot on the floor
       const it = pieceUnder();
-      if (it && sitOn(it)) return;
+      atDesk = false;
+      if (it && USE.has(it.p)) return use(it);
+      if (it && sitOn(it)) {
+        atDesk = !visit && byDesk(it);
+        return;
+      }
       const at = cellUnder();
       if (!at) return;
       const path = route([at]);
@@ -575,7 +722,7 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     layout = { ...layout, [k]: v };
     dress();
     clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => link.save(layout), 600);
+    if (!visit) saveTimer = window.setTimeout(() => link.save(layout), 600);
     paintTray();
   };
   function paintTray() {
@@ -615,7 +762,7 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     editBtn.setAttribute("aria-expanded", String(editing));
     editBtn.textContent = editing ? "done" : "arrange";
     tray.hidden = !editing;
-    hint.textContent = editing ? "pick a piece and click the floor · r to turn · click a piece to move it · esc to put it away" : "click the floor to walk, or wasd. click a chair, the sofa or the bed to sit";
+    hint.textContent = editing ? "pick a piece and click the floor · r to turn · click a piece to move it · esc to put it away" : HINT;
     grid.visible = editing;
     if (!editing) {
       holding = null;
@@ -631,7 +778,7 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   const resize = () => {
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    const k = Math.min(1, RENDER_HEIGHT / h);
+    const k = Math.min(1, (rates.lowPower ? RENDER_HEIGHT * 0.75 : RENDER_HEIGHT) / h);
     const lw = Math.max(1, Math.round(w * k));
     const lh = Math.max(1, Math.round(h * k));
     renderer.setSize(lw, lh, false);
@@ -649,10 +796,21 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     const dt = Math.min(0.1, (now - lastTick) / 1000);
     lastTick = now;
     walkByHand(dt);
-    const moving = me.state !== "idle" && me.state !== "seated";
+    let moving = me.state !== "idle" && me.state !== "seated";
     me.update(dt, now / 1000);
-    // 30 a second while moving, 10 for breathing and the grain, less with reduced motion
-    const gap = moving || dirty ? 1000 / 30 : opts.reduceMotion ? 1000 : 100;
+    for (const p of folk.values()) {
+      if (p.state !== "idle" && p.state !== "seated") moving = true;
+      p.update(dt, now / 1000);
+    }
+    tellStep(now);
+    if (atDesk && me.state === "seated") {
+      atDesk = false;
+      link.openLaptop();
+    }
+    // 30 a second while moving, 10 for breathing and the grain, less with
+    // reduced motion; never more than the graphics settings allow
+    const cap = document.hasFocus() ? rates.focused : rates.background;
+    const gap = Math.max(1000 / cap, moving || dirty ? 1000 / 30 : rates.reduceMotion ? 1000 : 100);
     if (now - lastDraw < gap) return;
     if (moving) renderer.shadowMap.needsUpdate = true;
     dirty = false;
@@ -660,8 +818,79 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     look.render(camera, now / 1000);
   };
   raf = requestAnimationFrame(loop);
+  // what the graphics settings say, now and when they change
+  const applyRates = () => {
+    rates = opts.rates();
+    bulb.castShadow = !rates.lowPower;
+    renderer.shadowMap.needsUpdate = true;
+    resize();
+  };
+  applyRates();
 
   return {
+    // the graphics settings changed
+    setRates: applyRates,
+    // someone at the door (your room only)
+    ring(publicId: string, name: string) {
+      ringing = publicId;
+      bell.querySelector("span")!.textContent = `${name} is at the door.`;
+      bell.hidden = false;
+    },
+    // what the server says the door is (it's signed in, so there is one)
+    setDoor(d: Door) {
+      doorSel.value = d;
+      doorEl.hidden = !!visit;
+    },
+    // who's in the room with you (you're in the list too)
+    setFolk(list: Folk[], mine: number | null) {
+      const keep = new Set<number>();
+      for (const f of list) {
+        if (f.id === mine) continue;
+        keep.add(f.id);
+        let p = folk.get(f.id);
+        if (!p) {
+          p = new Patron(f.look, f.id);
+          folk.set(f.id, p);
+          scene.add(p.figure.root);
+          if (f.pos) p.place(f.pos.x, f.pos.z, f.pos.yaw);
+          else p.place(Math.min(W - 0.4, me.x + 0.9), me.z, me.yaw);
+        } else p.setLook(f.look);
+      }
+      for (const [id, p] of folk)
+        if (!keep.has(id)) {
+          scene.remove(p.figure.root);
+          p.dispose();
+          folk.delete(id);
+        }
+      // newcomers learn where you are
+      lastSent = null;
+      dirty = true;
+    },
+    // someone else in the room moved, or sat down
+    stepOf(id: number, pos: { x: number; z: number; yaw: number; sit?: boolean }) {
+      const p = folk.get(id);
+      if (!p) return;
+      const seat = pos.sit ? seats().find((s) => Math.hypot(s.x - pos.x, s.z - pos.z) < 0.08) : null;
+      if (seat) {
+        // they sit down from wherever their last steps left them, as they did
+        seat.stand = new THREE.Vector2(p.x, p.z);
+        p.goTo(seat, []);
+      }
+      else p.follow(pos.x, pos.z, pos.yaw);
+    },
+    // the host rearranged while you're visiting
+    setLayout(l: Layout) {
+      layout = l;
+      rebuild();
+      standClear();
+    },
+    // your tapes changed: the shelves fill again
+    setShelf(s: Shelf) {
+      if (visit) return;
+      shelf = s;
+      rebuild();
+      if (!shelfPanel.hidden) showShelf();
+    },
     // your look changed in the wardrobe
     setLook(l: Appearance) {
       me.setLook(l);
@@ -670,13 +899,15 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     leave() {
       cancelAnimationFrame(raf);
       clearTimeout(saveTimer);
-      link.save(layout);
+      if (!visit) link.save(layout);
       ro.disconnect();
       offOwned();
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       me.dispose();
+      for (const p of folk.values()) p.dispose();
+      folk.clear();
       scene.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
       disposeTree(placedRoot);
       for (const m of [...made, ...surfaces]) m.dispose();

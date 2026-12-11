@@ -18,6 +18,17 @@ to change the port, or `VITE_SERVER_URL` at build time to point the site at a
 server somewhere else. `npm run build:solo` builds a café with no server at
 all.
 
+## ci
+
+Every pull request, and every push to `main`, runs
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) on GitHub Actions:
+`npm ci`, `npm test` and `npm run build` (typecheck and production build) on
+Node.js 22, with npm's download cache kept between runs. It only reads the
+code: no secrets, no write access. The tests need no real credentials. Their
+servers use a fresh database file each, local stand-ins for YouTube and
+Discord, and never pick up `DATABASE_URL`, Discord or YouTube keys from the
+environment they run in.
+
 Click a free seat to sit, or walk with wasd. Press enter to chat. Drag to look
 around and scroll to zoom. Sound is top right. Once you're seated, the laptop
 opens a small desktop: music, a pomodoro timer, its own look, tavli and
@@ -30,7 +41,7 @@ Guests need nothing: your look, name and aura are kept in the browser. If you
 sign in with discord, the server keeps them, so they follow you to any
 browser. Aura is then counted by the server.
 
-The laptop's notes, tasks, journal, calendar and calculator history work the
+The laptop's notes, tasks, journal and calendar work the
 same way: a guest's stay in the browser; signed in, they're kept with the
 account on the server and only ever sent back to that account. The first
 sign-in in a browser moves the guest's things across, and signing out wipes
@@ -110,7 +121,7 @@ src/
   laptop/            the laptop: pomodoro timer, its look (kit), the desktop
     os/              windows, taskbar, icons, themes, sounds, settings, reminders,
                      and the vault: private app data, synced for accounts
-    apps/            notes, tasks, journal, calendar, calculator (each loaded on first open)
+    apps/            notes, tasks, journal, calendar, regulars, mixtapes… (each loaded on first open)
   music/             the café's generated tapes and the youtube screen
   mural/             the shared mural wall: painting screen and brushes
   tavli/             the tavli board in the games app

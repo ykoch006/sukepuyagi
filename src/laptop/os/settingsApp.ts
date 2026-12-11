@@ -106,12 +106,12 @@ export function mountSettings(body: HTMLElement, ctx: Ctx) {
       const wipe = careful(
         "delete everything",
         () => {
-          done.textContent = v.forgetAll() ? "gone: notes, tasks, journal, calendar and the calculator's history." : "the café's server can't be reached right now, so nothing was deleted. try again when it's back.";
+          done.textContent = v.forgetAll() ? "gone: notes, tasks, journal, and calendar." : "the café's server can't be reached right now, so nothing was deleted. try again when it's back.";
         },
         "setOpt setDanger",
       );
       return [
-        el("p", "", v.signedIn ? "signed in. your look, name and aura, and the laptop's notes, tasks, journal, calendar and calculator, are kept with your account on the café's server. only you can get them back." : "you're a guest. the laptop's notes, tasks, journal and calendar are kept in this browser only. sign in to keep them with an account; they'll move across."),
+        el("p", "", v.signedIn ? "signed in. your look, name and aura, and the laptop's notes, tasks, journal and calendar are kept with your account on the café's server. only you can get them back." : "you're a guest. the laptop's notes, tasks, journal and calendar are kept in this browser only. sign in to keep them with an account; they'll move across."),
         el("p", "setAside", "settings and the desktop's layout stay in this browser either way. signing out removes the account's copy from this browser."),
         go,
         el("h3", "setHead", "your things"),

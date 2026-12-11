@@ -54,6 +54,26 @@ export function cleanLayout(raw: unknown, owned: (item: string) => boolean): Lay
   return { items, wall: pick(WALLS, r0.wall), floor: pick(FLOORS, r0.floor), light: pick(LIGHTS, r0.light) };
 }
 
+// who may come in: nobody, friends who ring the bell, or only friends you invited
+export const DOORS = ["closed", "friends", "invited"] as const;
+export type Door = (typeof DOORS)[number];
+
+// what visitors see on your tape shelf and record display: names and colours
+// only (the mixtapes themselves stay private with your things)
+export type ShelfTape = { name: string; color: string; ink: string; pattern: number };
+export type Shelf = { tapes: ShelfTape[]; records: { title: string; channel: string }[] };
+export const SHELF_MAX = 12;
+const hex = (v: unknown, d: string) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
+const text = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, n) : "");
+export function cleanShelf(raw: unknown): Shelf {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v.slice(0, SHELF_MAX).filter((x) => x && typeof x === "object") : []);
+  return {
+    tapes: list(r.tapes).map((t: any) => ({ name: text(t.name, 40) || "untitled mix", color: hex(t.color, "#c98f8f"), ink: hex(t.ink, "#1a1a22"), pattern: Number.isInteger(t.pattern) && t.pattern >= 0 && t.pattern < 6 ? t.pattern : 0 })),
+    records: list(r.records).map((t: any) => ({ title: text(t.title, 80), channel: text(t.channel, 60) })).filter((t) => t.title),
+  };
+}
+
 // a first room, so it never starts bare
 export const STARTER: Layout = {
   wall: WALLS[0],

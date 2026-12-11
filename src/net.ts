@@ -37,8 +37,6 @@ export type NetEvents = {
   pos: (id: number, at: Spot) => void;
   // the tavli board at your table
   tavli: (board: TableBoard) => void;
-  // chess or reversi at your table (checked as loosely as tavli's: shown, not trusted)
-  tgame: (state: unknown) => void;
   // your friends list, and a friend request the server turned down
   friends: (m: unknown) => void;
   friendno: (why: string) => void;
@@ -47,11 +45,15 @@ export type NetEvents = {
   knocked: (name: string) => void;
   // mail, the noticeboard, reports (laptop/os/social.ts reads them)
   social: (m: any) => void;
+  // a regular's profile (laptop/os/profiles.ts reads it)
+  profile: (m: any) => void;
   joinseat: (seat: number, table: string, by: string | null) => void;
   // voice at your table: who else has it on, and their connection setup
   voices: (ids: number[]) => void;
   // your apartment's layout (null: none kept yet; guest: kept on this browser instead)
   home: (m: { layout: unknown; guest?: boolean; saved?: boolean }) => void;
+  // apartments: the door, the bell, invitations, a visit and who's in the room
+  apt: (m: any) => void;
   // someone came back on a new connection: the figure moves to the new id
   renew: (from: number, to: number, look: Appearance, name: string) => void;
   rtc: (from: number, data: any) => void;
@@ -131,7 +133,19 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
   let timer = 0;
   let closed = false;
   // where you are: the café, or your apartment (said again on every hello)
-  let place: "cafe" | "home" = "cafe";
+  // kept for this tab, so a reload takes you back to your room or a friend's
+  let saved = "";
+  try {
+    saved = sessionStorage.getItem("sukepuyagi.place") ?? "";
+  } catch {}
+  let place: "cafe" | "home" = saved === "home" || saved.startsWith("visit:") ? "home" : "cafe";
+  // whose room you're visiting (their public id), so a reconnect walks back in
+  let visit: string | null = saved.startsWith("visit:") ? saved.slice(6) : null;
+  const keepPlace = () => {
+    try {
+      sessionStorage.setItem("sukepuyagi.place", visit ? `visit:${visit}` : place);
+    } catch {}
+  };
   // the seat you hold, resent after a reconnect so you keep it
   let wantSeat: number | null = null;
   // reached the server at least once this visit
@@ -154,7 +168,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       try {
         resume = sessionStorage.getItem("sukepuyagi.resume");
       } catch {}
-      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume, place });
+      send({ t: "hello", look: getLook(), name: getName(), ...creds.get(), resume, place, ...(visit ? { visit } : {}) });
     };
     sock.onmessage = (e) => {
       let m: any;
@@ -180,8 +194,8 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "hush") on.hush(m.about === "queue" || m.about === "notes" ? m.about : "say");
       else if (m.t === "music") on.music(toMusic(m));
       else if (m.t === "tavli") on.tavli({ players: Array.isArray(m.players) ? m.players : [], game: m.game ?? null, note: String(m.note ?? "") });
-      else if (m.t === "tgame") on.tgame(m);
       else if (m.t === "friends") on.friends(m);
+      else if (m.t === "profile") on.profile(m);
       else if (m.t === "friendno") on.friendno(String(m.why ?? ""));
       else if (m.t === "knock" && typeof m.publicId === "string") on.knock({ publicId: m.publicId, name: String(m.name ?? "someone"), table: String(m.table ?? "") });
       else if (["mailbox", "mailno", "mailsent", "newmail", "notices", "reports", "reported"].includes(m.t)) on.social(m);
@@ -200,7 +214,14 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
-      else if (m.t === "home") on.home({ layout: m.layout ?? null, guest: !!m.guest, saved: !!m.saved });
+      else if (["door", "doorbell", "invited", "visiting", "homefolk", "homepos", "visitend", "visitroom", "homeok"].includes(m.t)) {
+        if (m.t === "visitend" && visit) {
+          visit = null;
+          place = "cafe";
+          keepPlace();
+        }
+        on.apt(m);
+      } else if (m.t === "home") on.home({ layout: m.layout ?? null, guest: !!m.guest, saved: !!m.saved });
       else if (m.t === "renew" && Number.isInteger(m.from) && Number.isInteger(m.to)) on.renew(m.from, m.to, m.look, String(m.name ?? ""));
       else if (m.t === "voices" && Array.isArray(m.ids)) on.voices(m.ids.filter(Number.isInteger));
       else if (m.t === "rtc" && Number.isInteger(m.from)) on.rtc(m.from, m.data);
@@ -278,9 +299,26 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     place(at: "cafe" | "home") {
       place = at;
+      keepPlace();
       send({ t: "place", at });
     },
-    home(msg: { a: "get" } | { a: "save"; layout: unknown }) {
+    // in someone's room (their public id), or not
+    visiting(publicId: string | null) {
+      visit = publicId;
+      if (publicId) place = "home";
+      keepPlace();
+    },
+    // at home in your own room when this tab last loaded
+    get startsHome() {
+      return place === "home" && !visit;
+    },
+    door(door: string | null) {
+      send({ t: "door", ...(door ? { door } : {}) });
+    },
+    homePos(x: number, z: number, yaw: number, sit: boolean) {
+      send({ t: "homepos", x, z, yaw, sit });
+    },
+    home(msg: { a: "get" } | { a: "save"; layout: unknown } | { a: "shelf"; shelf: unknown }) {
       send({ t: "home", ...msg });
     },
     // an invitation link: a free seat at that table, if there is one
@@ -293,9 +331,6 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     rtc(to: number, data: object) {
       send({ t: "rtc", to, data });
     },
-    tgame(msg: { a: string; kind?: string; from?: number; to?: number; promo?: string; at?: number }) {
-      send({ t: "tgame", ...msg });
-    },
     friend(msg: { a: string; peer?: number; publicId?: string }) {
       send({ t: "friend", ...msg });
     },
@@ -307,6 +342,10 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
     },
     find(q: string) {
       send({ t: "find", q });
+    },
+    // one youtube video by id: answered as "found" with q set to the id
+    video(id: string) {
+      send({ t: "video", id });
     },
     // put a note up on the pegboard (pin: with your table's notebook drawing on it), or take yours down
     note(text: string, color: number, pin: boolean) {
