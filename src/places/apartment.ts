@@ -165,7 +165,7 @@ const night = () =>
     }
   });
 
-const HINT = "click the floor to walk, or wasd. click a seat to sit, the desk for your laptop, a lamp or a shelf";
+const HINT = "click the floor to walk, or wasd. click a seat to sit, the desk or its chair for your laptop, a lamp or a shelf";
 export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { visit?: Visit; rates: () => Rates }) {
   const visit = opts.visit ?? null;
   const root = document.createElement("div");
@@ -451,6 +451,15 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     me.goTo(seat, path);
     return true;
   }
+  // sat down on a chair at your desk: the laptop opens once you're down
+  let atDesk = false;
+  const byDesk = (it: Placed) =>
+    it.p === "chair" &&
+    layout.items.some((d) => {
+      if (d.p !== "desk") return false;
+      const s = size(PIECE.get(d.p)!, d.r);
+      return it.x >= d.x - 1 && it.x <= d.x + s.w && it.z >= d.z - 1 && it.z <= d.z + s.d;
+    });
   // walk up beside a piece, then do something with it
   function walkUp(it: Placed, then: () => void) {
     const s = size(PIECE.get(it.p)!, it.r);
@@ -624,8 +633,12 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     if (!editing) {
       // walking: sit on what you clicked, or go to that spot on the floor
       const it = pieceUnder();
+      atDesk = false;
       if (it && USE.has(it.p)) return use(it);
-      if (it && sitOn(it)) return;
+      if (it && sitOn(it)) {
+        atDesk = !visit && byDesk(it);
+        return;
+      }
       const at = cellUnder();
       if (!at) return;
       const path = route([at]);
@@ -790,6 +803,10 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
       p.update(dt, now / 1000);
     }
     tellStep(now);
+    if (atDesk && me.state === "seated") {
+      atDesk = false;
+      link.openLaptop();
+    }
     // 30 a second while moving, 10 for breathing and the grain, less with
     // reduced motion; never more than the graphics settings allow
     const cap = document.hasFocus() ? rates.focused : rates.background;

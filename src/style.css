@@ -1331,7 +1331,7 @@ textarea.appField { resize: none; line-height: 1.5; }
 .stage[data-place="home"] .chat { z-index: 3; }
 .place .canvas { cursor: default; }
 .stage[data-place="home"] > .canvas { visibility: hidden; }
-.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"]),
+.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"], [data-action="laptop"]),
 .stage[data-place="home"] .hint,
 .stage[data-place="home"] .prompt,
 .stage[data-place="home"] .where { display: none !important; }

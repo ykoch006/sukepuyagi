@@ -894,7 +894,7 @@ applySettings();
 if (import.meta.env.DEV) Object.assign(window, { settings });
 openLaptop = (on) => {
   // at your table in the café, or at your desk at home
-  if (on && !cafe?.seated && place !== "home") return;
+  if (on && !cafe?.seated && (place !== "home" || visiting)) return;
   laptop.open(on);
 };
 laptopBtn.addEventListener("click", () => openLaptop(!laptop.isOpen));
@@ -1275,6 +1275,8 @@ async function travel(to: "cafe" | "home", visit?: { publicId: string; name: str
   net.visiting(visiting?.publicId ?? null);
   stage.dataset.place = to;
   roomBtn.hidden = to === "home" && !visit;
+  // your laptop: at your table in the café, anywhere in your own room
+  laptopBtn.hidden = to === "home" ? !!visit : !cafe?.seated;
   toCafeBtn.hidden = to === "cafe";
   openLaptop(false);
   // from one room to another: the last one goes first
