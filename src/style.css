@@ -24,6 +24,8 @@ button, input { font: inherit; color: inherit; }
   position: fixed;
   inset: 0;
   overflow: hidden;
+  /* never scrolled sideways by a focus or a too-wide laptop */
+  overflow: clip;
   user-select: none;
   -webkit-user-select: none;
 }

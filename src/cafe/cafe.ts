@@ -764,8 +764,15 @@ export function createCafe(
     // other people get a laptop once they've sat down
     for (const p of peers.values()) {
       const has = laptops.has(p);
-      if (p.state === "seated" && !has && p.seat) setLaptop(p, p.seat, false);
-      else if (p.state !== "seated" && has) setLaptop(p, null, false);
+      const wants = p.state === "seated" && !!p.seat && !p.look.held;
+      if (wants && !has) setLaptop(p, p.seat, false);
+      else if (!wants && has) setLaptop(p, null, false);
+    }
+    // filming at a table: the laptop's put away so the camcorder has room, back when it's down
+    if (seated && you.seat && !editing) {
+      const has = laptops.has(you);
+      if (you.look.held && has) setLaptop(you, null, false);
+      else if (!you.look.held && !has) setLaptop(you, you.seat, true);
     }
 
     for (const r of rains) r.update(Math.min(dt, 0.1));
