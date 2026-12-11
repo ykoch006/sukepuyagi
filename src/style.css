@@ -627,9 +627,9 @@ input[type="range"]::-moz-range-thumb { width: 7px; height: 7px; border: 0; bord
   background: rgba(0, 0, 0, 0.25);
 }
 .laptop[data-open="true"] .base { opacity: 1; transition-delay: 0s; }
-/* ── the look: chassis, bezel, keys, stickers (os/cosmetics.ts) ── */
+/* ── the look: chassis, bezel, stickers (os/cosmetics.ts) ── */
 .lid { position: relative; background: linear-gradient(180deg, color-mix(in srgb, var(--bezel, var(--lid)) 88%, #fff), var(--bezel, var(--lid)) 30%, color-mix(in srgb, var(--bezel, var(--lid)) 80%, #000)); box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5), inset 0 0 0 3px var(--lid); }
-.base { background-image: repeating-linear-gradient(90deg, transparent 0 6px, #2a2c31 6px 16px, transparent 16px 18px), linear-gradient(180deg, color-mix(in srgb, var(--lid) 70%, #fff), color-mix(in srgb, var(--lid) 75%, #000)); background-size: calc(100% - 60px) 5px, 100% 100%; background-position: 30px 6px, 0 0; background-repeat: no-repeat; }
+.base { background-image: linear-gradient(180deg, color-mix(in srgb, var(--lid) 70%, #fff), color-mix(in srgb, var(--lid) 75%, #000)); }
 .laptop[data-chassis="slim"] .lid { padding: 6px 6px 9px; border-radius: 6px 6px 2px 2px; }
 .laptop[data-chassis="slim"] .base { height: 9px; }
 .laptop[data-chassis="rounded"] .lid { padding: 14px 14px 18px; border-radius: 26px 26px 6px 6px; }
