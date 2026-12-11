@@ -33,8 +33,12 @@ export function tempDb(t) {
   return join(dir, "cafe.db");
 }
 
+// never anything real: a test server gets no database, sign-in or youtube
+// credentials from the environment it runs in, only what the test gives it
+const REAL = ["DATABASE_URL", "DATABASE_AUTH_TOKEN", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "YOUTUBE_API", "YOUTUBE_API_KEY", "SITE_URL", "PUBLIC_URL"];
+const testEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !REAL.includes(k)));
 export async function startServer(t, env = {}) {
-  const child = spawn(process.execPath, [SERVER], { env: { ...process.env, PORT: "0", AURA_MINUTE_MS: "60000", ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [SERVER], { env: { ...testEnv(), PORT: "0", AURA_MINUTE_MS: "60000", ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let err = "";
   child.stderr.on("data", (d) => (err += d));
   const port = await new Promise((resolve, reject) => {
