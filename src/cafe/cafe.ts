@@ -899,17 +899,34 @@ export function createCafe(
     get yourSeat() {
       return you.seat?.id ?? null;
     },
-    // replace everyone with the server's list; if one of them has your seat, you get up
+    // match the server's list; anyone already here in the same seat stays as
+    // they are (no flicker after a reconnect). if one of them has your seat, you get up
     setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number } | null }[]) => {
-      for (const id of [...peers.keys()]) removePeer(id, false);
-      if (you.seat && list.some((p) => p.seat === you.seat!.id)) standUp();
-      for (const p of list) {
+      const next = new Map(list.map((p) => [p.id, p]));
+      for (const [id, p] of [...peers]) {
+        const n = next.get(id);
+        if (n && (n.seat ?? null) === (p.seat?.id ?? null)) {
+          p.setLook(n.look);
+          if (n.seat === null && n.pos) p.place(n.pos.x, n.pos.z, n.pos.yaw);
+          next.delete(id);
+        } else removePeer(id, false);
+      }
+      if (you.seat && list.some((p) => p.seat === you.seat!.id && next.has(p.id))) standUp();
+      for (const p of next.values()) {
         addPeer(p.id, p.look, p.seat, false);
         // standing somewhere, not in a seat: put them there
         if (p.seat === null && p.pos) peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw);
       }
     },
     addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
+    // the same person on a new connection: keep their figure where it is
+    renamePeer: (from: number, to: number, look: Appearance) => {
+      const p = peers.get(from);
+      if (!p) return addPeer(to, look, null, true);
+      peers.delete(from);
+      peers.set(to, p);
+      p.setLook(look);
+    },
     removePeer: (id: number) => removePeer(id),
     peerLook: (id: number, look: Appearance) => {
       const p = peers.get(id);

@@ -21,13 +21,15 @@
         <button type="button" data-action="notebook" aria-expanded="false" hidden>notebook</button>
         <button type="button" data-action="mural" aria-expanded="false" hidden>mural</button>
         <button type="button" data-action="chat" aria-expanded="false">chat</button>
-        <button type="button" data-action="names" aria-pressed="true">names</button>
-        <button type="button" data-action="you" aria-expanded="false">you</button>
-        <button type="button" data-action="sound" aria-expanded="false">sound</button>
-        <button type="button" data-action="view">room view</button>
+        <button type="button" data-action="sound" aria-expanded="false">settings</button>
       </div>
 
-      <div class="mixer" data-open="false" aria-label="sound">
+      <div class="mixer" data-open="false" aria-label="settings">
+        <div class="mixerGroup">
+          <button type="button" data-action="you" aria-expanded="false">your look &amp; account</button>
+          <button type="button" data-action="names" aria-pressed="true">names above people</button>
+          <button type="button" data-action="view" hidden>room view</button>
+        </div>
         <div class="mixerHead">
           <span>sound</span>
           <button type="button" data-action="master">on</button>
@@ -52,7 +54,7 @@
           <button type="button" data-action="toggle" title="brown noise">brown</button>
           <input type="range" min="0" max="1" step="0.01" aria-label="brown noise volume" />
         </div>
-        <div class="mixerFoot">
+        <div class="mixerGroup">
           <button type="button" data-action="pip">picture in picture</button>
           <button type="button" data-action="voice" aria-pressed="false" hidden>voice at my table</button>
           <button type="button" data-action="mute" hidden>mute</button>

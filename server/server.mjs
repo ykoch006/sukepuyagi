@@ -52,8 +52,10 @@ const VAULT_REFILL = 1;
 const VAULT_BYTES_BURST = 400_000;
 const VAULT_BYTES_REFILL = 20_000;
 // a burst allowance, refilled at this rate per second
-const BURST = 12;
-const REFILL = 3;
+const BURST = 24;
+const REFILL = 4;
+// past the allowance messages are dropped; only a long flood is cut off
+const FLOOD = 60;
 // walking about sends positions often, so those have their own, roomier allowance
 const POS_BURST = 20;
 const POS_REFILL = 12;
@@ -467,7 +469,10 @@ const seatHolder = (seat) => {
 // for a while. it comes back with the resume key it was given (a secret only
 // that browser has), or, signed in, as the same account ──
 const RESUME_MS = Number(process.env.RESUME_MS) || 60_000;
-/** @type {Map<string, {id: number, name: string, seat: number | null, account: string | null, timer: any}>} */
+// anyone else whose connection drops stays in the room this long, so a
+// blip doesn't show them walking out and back in
+const LINGER_MS = Number(process.env.LINGER_MS) || 8_000;
+/** @type {Map<string, {id: number, name: string, seat: number | null, account: string | null, shown: object | null, timer: any}>} */
 const held = new Map();
 function heldName(id) {
   for (const h of held.values()) if (h.id === id) return h.name;
@@ -488,9 +493,19 @@ function dropHeld(key) {
   clearTimeout(h.timer);
   // the seat frees now; the name stays for the last note
   h.seat = null;
+  everyone({ t: "leave", id: h.id });
   leaveBoard(h.id);
   for (const t of tgames.leave(h.id)) tellGame(t);
   held.delete(key);
+  if (h.account) friendsHear(h.account).catch(() => {});
+  quiet();
+}
+// nobody left to listen: the music stops and the queue clears
+function quiet() {
+  if (people.size || held.size) return;
+  clearTimeout(songTimer);
+  playing = null;
+  queue.length = 0;
 }
 function resume(key, account, id) {
   let k = typeof key === "string" && held.has(key) ? key : null;
@@ -579,7 +594,10 @@ wss.on("connection", (ws, req) => {
     if (msg?.t === "rtc") {
       me.rtcs = Math.min(RTC_BURST, me.rtcs + ((now - me.rtcAt) / 1000) * RTC_REFILL);
       me.rtcAt = now;
-      if (--me.rtcs < 0) return ws.close(1008, "slow down");
+      if (--me.rtcs < 0) {
+        if (me.rtcs < -FLOOD) return ws.close(1008, "slow down");
+        return;
+      }
       const to = people.get(msg.to);
       const data = cleanRtc(msg.data);
       if (!data || !to || !me.voice || !to.voice || !me.voicePeers.has(msg.to) || !to.voicePeers.has(id) || tableOf(me) !== tableOf(to) || !tableOf(me)) return;
@@ -659,7 +677,10 @@ wss.on("connection", (ws, req) => {
     // everything else: a token bucket per connection; floods get cut off
     me.tokens = Math.min(BURST, me.tokens + ((now - me.at) / 1000) * REFILL);
     me.at = now;
-    if (--me.tokens < 0) return ws.close(1008, "slow down");
+    if (--me.tokens < 0) {
+      if (me.tokens < -FLOOD) return ws.close(1008, "slow down");
+      return;
+    }
     if (!msg || typeof msg !== "object") return;
 
     if (msg.t === "hello" && !me.look) {
@@ -705,6 +726,7 @@ wss.on("connection", (ws, req) => {
         for (const [pid, p] of people)
           if (pid !== id && p.account === account) {
             p.account = null;
+            p.gone = true;
             send(p.ws, { t: "elsewhere" });
             p.ws.close(4001, "elsewhere");
           }
@@ -713,8 +735,23 @@ wss.on("connection", (ws, req) => {
       me.look = look;
       me.name = name;
       me.shown = show(me);
+      // a reload can arrive before the old page's connection has closed: the
+      // new one takes over from it, as if it had dropped
+      for (const [pid, p] of people)
+        if (pid !== id && p.look && typeof msg.resume === "string" && p.resume === msg.resume && p.account === account) {
+          people.delete(pid);
+          held.set(p.resume, { id: pid, name: p.name, seat: p.seat, account: p.account, shown: p.shown, timer: null });
+          skipVotes.delete(pid);
+          flushLook(p);
+          p.ws.close(4005, "replaced");
+        }
+      // back from a dropped connection: the same seat, side and place in the room
+      const back = resume(msg.resume, account, id);
+      if (back?.seat != null && seatHolder(back.seat) === null) me.seat = back.seat;
       const peers = [];
       for (const [pid, p] of people) if (pid !== id && p.look) peers.push({ id: pid, look: p.shown, name: p.name, seat: p.seat, pos: p.seat === null ? p.pos : null, act: p.act ?? null });
+      // others who dropped a moment ago are still here for a while
+      for (const h of held.values()) if (h.shown) peers.push({ id: h.id, look: h.shown, name: h.name, seat: h.seat, pos: null, act: null });
       const since = Date.now() - HISTORY_AGE;
       const you = acct
         ? { look: token ? look : null, name, claimable: !acct.migrated_at, key: vaultKey(account), admin: acct.role === "admin", ...walletMsg(me), t: undefined }
@@ -724,16 +761,12 @@ wss.on("connection", (ws, req) => {
       send(ws, { t: "pages", pages: Object.fromEntries(pages) });
       send(ws, { t: "played", played });
       send(ws, { t: "mural", strokes: mural });
-      others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
-      // back from a dropped connection mid-game: the same seat and side
-      const back = resume(msg.resume, account, id);
       if (back) {
-        if (back.seat !== null && seatHolder(back.seat) === null) {
-          me.seat = back.seat;
-          everyone({ t: "seat", id, seat: back.seat });
-        }
+        // everyone else just relabels the figure they already have
+        others(id, { t: "renew", from: back.id, to: id, look: me.shown, name: me.name });
+        if (me.seat !== null) send(ws, { t: "seat", id, seat: me.seat });
         tellPlaying(id, "");
-      }
+      } else others(id, { t: "join", id, look: me.shown, name: me.name, seat: null });
       if (me.account) friendsHear(me.account).catch(() => {});
       store.notices().then((n) => send(ws, { t: "notices", notices: n }), () => {});
       if (me.account) sendBox(me).catch(() => {});
@@ -841,6 +874,7 @@ wss.on("connection", (ws, req) => {
       await flushLook(me);
       if (msg.everywhere === true) await store.endAllSessions(me.account);
       else await store.endSessionHash(me.tokenHash);
+      me.gone = true;
       send(ws, { t: "signedout" });
       ws.close(4002, "signed out");
     } else if (msg.t === "forget") {
@@ -853,6 +887,7 @@ wss.on("connection", (ws, req) => {
       await store.deleteAccount(me.account);
       me.account = null;
       me.lookDirty = false;
+      me.gone = true;
       send(ws, { t: "deleted" });
       ws.close(4003, "deleted");
     } else if (msg.t === "tavli") {
@@ -1092,27 +1127,19 @@ wss.on("connection", (ws, req) => {
     const was = people.get(id);
     if (was) flushLook(was);
     people.delete(id);
-    if (was?.look) everyone({ t: "leave", id });
     if (was?.voice) tellVoices(tableOf(was));
-    // dropped mid-game: the seat and side wait a minute for them to come back
-    if (was?.look && (tgames.live(id) || tavliLive(id))) {
-      const key = was.resume;
-      held.set(key, { id, name: was.name, seat: was.seat, account: was.account, timer: setTimeout(() => dropHeld(key), RESUME_MS) });
-      tellPlaying(id, `${was.name} lost the connection: waiting a minute for them`);
-    } else {
-      leaveBoard(id);
-      for (const t of tgames.leave(id)) tellGame(t);
-    }
-    if (was?.account) friendsHear(was.account).catch(() => {});
     // their skip vote goes with them, and fewer votes may now be enough
     skipVotes.delete(id);
     if (was?.look && playing) checkSkip();
-    // nobody left to listen: the music stops and the queue clears
-    if (people.size === 0) {
-      clearTimeout(songTimer);
-      playing = null;
-      queue.length = 0;
-    }
+    if (!was?.look) return quiet();
+    // they stay a few seconds in case it's a blip; mid-game, their seat and
+    // side wait a minute. signed out or deleted: gone at once
+    const game = tgames.live(id) || tavliLive(id);
+    const key = was.resume;
+    held.set(key, { id, name: was.name, seat: was.seat, account: was.account, shown: was.shown, timer: null });
+    if (was.gone) return dropHeld(key);
+    held.get(key).timer = setTimeout(() => dropHeld(key), game ? RESUME_MS : LINGER_MS);
+    if (game) tellPlaying(id, `${was.name} lost the connection: waiting a minute for them`);
   });
 });
 

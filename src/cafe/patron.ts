@@ -60,6 +60,8 @@ export class Patron {
 
   // swap in a newly built figure, keeping where and how they are
   setLook(look: Appearance) {
+    // the same look again (a reconnect, a repeat): nothing to rebuild
+    if (JSON.stringify(look) === JSON.stringify(this.look)) return;
     this.look = look;
     const old = this.figure;
     // the brush and palette move over to the new figure, not away with the old

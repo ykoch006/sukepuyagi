@@ -110,3 +110,57 @@ test("an invitation link finds a free seat at that table, and refuses made-up ta
   await wait(150);
   assert.equal(a.got.filter((x) => x.t === "joinseat").length, 1);
 });
+
+test("a blip: others keep the figure and just relabel it; gone for good only after a while", async (t) => {
+  const srv = await startServer(t, { DB_PATH: tempDb(t), LINGER_MS: "400" });
+  const a = client(srv.url);
+  const aw = await a.hello();
+  const b = client(srv.url);
+  await b.hello();
+  a.send({ t: "seat", seat: 2 });
+  await b.next("seat", (m) => m.id === aw.id && m.seat === 2);
+  a.ws.terminate();
+  await wait(150);
+  assert.ok(!b.got.some((m) => m.t === "leave"));
+  // a newcomer still sees them, in their seat
+  const c = client(srv.url);
+  const cw = await c.hello();
+  assert.ok(cw.peers.some((p) => p.id === aw.id && p.seat === 2));
+  const a2 = client(srv.url);
+  const a2w = await a2.hello({ resume: aw.resume });
+  const renew = await b.next("renew");
+  assert.deepEqual([renew.from, renew.to], [aw.id, a2w.id]);
+  await a2.next("seat", (m) => m.id === a2w.id && m.seat === 2);
+  assert.ok(!b.got.some((m) => (m.t === "join" && m.id === a2w.id) || m.t === "leave"));
+  // and someone who doesn't come back leaves once the wait is over
+  a2.ws.terminate();
+  const left = await b.next("leave", () => true, 2000);
+  assert.equal(left.id, a2w.id);
+});
+
+test("a burst of messages is dropped, not disconnected", async (t) => {
+  const srv = await startServer(t, { DB_PATH: tempDb(t) });
+  const a = client(srv.url);
+  await a.hello();
+  for (let i = 0; i < 40; i++) a.send({ t: "tgame", a: "look" });
+  await wait(300);
+  assert.equal(a.ws.readyState, a.ws.OPEN);
+  // a real flood still is
+  for (let i = 0; i < 200; i++) a.send({ t: "tgame", a: "look" });
+  assert.equal(await a.closed, 1008);
+});
+
+test("a reload that beats the old connection's close takes over from it", async (t) => {
+  const srv = await startServer(t, { DB_PATH: tempDb(t) });
+  const a = client(srv.url);
+  const aw = await a.hello();
+  const b = client(srv.url);
+  await b.hello();
+  const a2 = client(srv.url);
+  const a2w = await a2.hello({ resume: aw.resume });
+  assert.equal(await a.closed, 4005);
+  const renew = await b.next("renew");
+  assert.deepEqual([renew.from, renew.to], [aw.id, a2w.id]);
+  await wait(150);
+  assert.ok(!b.got.some((m) => m.t === "join" || m.t === "leave"));
+});

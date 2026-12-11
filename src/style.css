@@ -61,7 +61,9 @@ button, input { font: inherit; color: inherit; }
   position: absolute;
   right: 16px;
   top: 40px;
-  width: 200px;
+  width: 210px;
+  max-height: calc(100% - 80px);
+  overflow-y: auto;
   padding: 8px 10px 10px;
   background: var(--shade);
   border: 1px solid rgba(230, 220, 200, 0.14);
@@ -87,8 +89,10 @@ button, input { font: inherit; color: inherit; }
 .row[data-on="false"] button { color: var(--mute); text-decoration: line-through; }
 .row[data-on="false"] input { opacity: 0.35; }
 .mixer[data-master="false"] .mixerHead button { color: var(--mute); }
-.mixerFoot { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-.mixerFoot button[aria-pressed="true"] { color: var(--on); }
+.mixerGroup { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin: 8px 0; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.mixerGroup:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.mixerGroup button[aria-pressed="true"][data-action="voice"] { color: var(--on); }
+.mixer button[data-action="names"][aria-pressed="false"] { color: var(--mute); text-decoration: line-through; }
 
 input[type="range"] {
   -webkit-appearance: none;
