@@ -19,7 +19,7 @@ import { createNet, serverUrl, type MusicState, type Song, type Video } from "./
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
 import { YouTubeScreen } from "./music/youtube";
 import { loadKit, wallpaperTint } from "./laptop/kit";
-import { Pomodoro } from "./laptop/timer";
+import { PHASE_NAME, Pomodoro } from "./laptop/timer";
 import { createLaptop } from "./laptop/laptop";
 import { createVault } from "./laptop/os/vault";
 import { startReminders } from "./laptop/os/reminders";
@@ -796,6 +796,18 @@ function paintMusic() {
 }
 // ── the laptop ──
 const timer = new Pomodoro();
+// the timer in the tab's title, so it's there while you're on other tabs:
+// counting down, or paused part way. otherwise just the café's name
+const BASE_TITLE = document.title;
+const showTimerTitle = () => {
+  const left = Math.ceil(timer.left);
+  const started = timer.running || left < timer.total;
+  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const title = started ? `${clock} ${PHASE_NAME[timer.phase]}${timer.running ? "" : " (paused)"} · ${BASE_TITLE}` : BASE_TITLE;
+  if (document.title !== title) document.title = title;
+};
+setInterval(showTimerTitle, 1000);
+showTimerTitle();
 // a soft two-note bell when a timer phase ends
 const chime = (up: boolean) => {
   const ctx = sound.context;
