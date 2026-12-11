@@ -1331,7 +1331,7 @@ textarea.appField { resize: none; line-height: 1.5; }
 .stage[data-place="home"] .chat { z-index: 3; }
 .place .canvas { cursor: default; }
 .stage[data-place="home"] > .canvas { visibility: hidden; }
-.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"], [data-action="laptop"]),
+.stage[data-place="home"] .tools > button:not([data-action="chat"], [data-action="sound"], [data-action="tocafe"], [data-action="laptop"], [data-action="camcorder"], [data-action="fp"]),
 .stage[data-place="home"] .hint,
 .stage[data-place="home"] .prompt,
 .stage[data-place="home"] .where { display: none !important; }
@@ -1359,3 +1359,57 @@ textarea.appField { resize: none; line-height: 1.5; }
 .shelfPanel li button { margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer; color: var(--on); }
 .shelfTape { flex: none; width: 14px; height: 9px; border: 1px solid rgba(0, 0, 0, 0.4); }
 .shelfEmpty { color: var(--mute); }
+
+/* ── the camcorder: a minidv viewfinder over the middle 4:3 of the view ── */
+.tools button:is([data-action="camcorder"], [data-action="fp"])[aria-pressed="false"] { color: inherit; text-decoration: none; }
+.tools button:is([data-action="camcorder"], [data-action="fp"])[aria-pressed="true"] { color: var(--on); }
+.camcorder { position: absolute; inset: 0; z-index: 11; pointer-events: none; background: #000; }
+.camcorder[hidden] { display: none; }
+/* names over heads and chat bubbles are page furniture, not in the picture */
+.stage.filming .nametag, .stage.filming .bubble { visibility: hidden; }
+.vfPic { position: absolute; overflow: hidden; }
+.vfCanvas { display: block; width: 100%; height: 100%; }
+.vfHud { position: absolute; inset: 0; font: bold clamp(11px, 2.4vmin, 18px) / 1 "Courier New", ui-monospace, monospace; color: #f2f2ea; text-shadow: 0 0 2px #000, 1px 1px 0 #000; letter-spacing: 0.04em; }
+.vfHud > span { position: absolute; }
+.vfMode { left: 7%; top: 7%; }
+.camcorder.recording .vfMode { color: #ff4b3e; animation: vfBlink 1s steps(2, start) infinite; }
+@keyframes vfBlink { to { visibility: hidden; } }
+.vfBatt { right: 7%; top: 7%; display: flex; gap: 6px; align-items: center; }
+.vfBatt i { width: 1.6em; height: 0.8em; border: 2px solid currentColor; background: linear-gradient(90deg, currentColor 70%, transparent 70%); box-shadow: 0 0 2px #000; }
+.vfTape { left: 7%; top: 14%; font-size: 0.8em; }
+.vfZoom { left: 50%; top: 7%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; }
+.vfZoom > span { width: 7em; height: 0.55em; border: 2px solid currentColor; box-shadow: 0 0 2px #000; }
+.vfZoom i { display: block; height: 100%; width: 0; background: currentColor; }
+.vfTc { left: 7%; bottom: 8%; }
+.vfLeft { left: 7%; bottom: 14%; font-size: 0.8em; }
+.vfCorner { position: absolute; width: 5%; height: 6.5%; border: 2px solid rgba(242, 242, 234, 0.85); }
+.vfCorner:nth-of-type(1) { left: 4%; top: 4%; border-width: 2px 0 0 2px; }
+.vfCorner:nth-of-type(2) { right: 4%; top: 4%; border-width: 2px 2px 0 0; }
+.vfCorner:nth-of-type(3) { left: 4%; bottom: 4%; border-width: 0 0 2px 2px; }
+.vfCorner:nth-of-type(4) { right: 4%; bottom: 4%; border-width: 0 2px 2px 0; }
+.vfFlash { position: absolute; inset: 0; background: #fff; opacity: 0; }
+.vfFlash.go { animation: vfFlash 260ms ease-out; }
+@keyframes vfFlash { from { opacity: 0.85; } to { opacity: 0; } }
+.vfControls { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; padding: 6px; background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); }
+.vfControls button { padding: 4px 10px; font: inherit; color: var(--ink); background: none; border: 1px solid rgba(230, 220, 200, 0.25); cursor: pointer; touch-action: none; }
+.vfControls button:hover { border-color: var(--ink); }
+.vfRecBtn { color: #ff6b5e !important; }
+.vfRecBtn[aria-pressed="true"] { background: #b3261e !important; color: #fff !important; }
+.vfFx { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); display: grid; grid-template-columns: repeat(2, auto); gap: 6px 16px; padding: 10px 12px; pointer-events: auto; background: var(--shade); border: 1px solid rgba(230, 220, 200, 0.14); font-size: 12px; }
+.vfFx[hidden] { display: none; }
+.vfFx label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+
+/* the album on the laptop */
+.albumApp { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.albumGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; margin: 0; padding: 10px; list-style: none; overflow: auto; }
+.albumItem { display: grid; gap: 3px; min-width: 0; }
+.albumThumb { position: relative; padding: 0; border: 1px solid rgba(0, 0, 0, 0.25); background: #000; cursor: pointer; aspect-ratio: 4 / 3; }
+.albumThumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.albumDur { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; background: rgba(0, 0, 0, 0.7); color: #fff; font: 11px ui-monospace, monospace; }
+.albumName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.albumMeta { opacity: 0.7; font-size: 11px; margin: 0; }
+.albumView { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; flex: 1; }
+.albumView[hidden] { display: none; }
+.albumBar { display: flex; gap: 6px; align-items: center; }
+.albumBar .appField { flex: 1; min-width: 0; }
+.albumMedia { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }

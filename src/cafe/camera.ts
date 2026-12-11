@@ -37,10 +37,23 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.B
     return t;
   };
 
+  // first person: the camera at this eye, looking along yaw and pitch (null: orbit)
+  let eye: THREE.Vector3 | null = null;
   const orbit = (dx: number, dy: number) => {
     want.yaw -= dx * 0.006;
-    want.pitch = THREE.MathUtils.clamp(want.pitch + dy * 0.004, 0.08, 1.25);
+    want.pitch = eye ? THREE.MathUtils.clamp(want.pitch + dy * 0.004, -1.1, 1.2) : THREE.MathUtils.clamp(want.pitch + dy * 0.004, 0.08, 1.25);
   };
+  const firstPerson = (at: THREE.Vector3 | null) => {
+    if (!!at === !!eye) {
+      if (at) eye!.copy(at);
+      return;
+    }
+    eye = at ? at.clone() : null;
+    // looking out level; back in orbit, from above again
+    want.pitch = at ? 0.05 : Math.max(0.3, want.pitch);
+    if (at) cur.pitch = want.pitch;
+  };
+  const look = new THREE.Vector3();
   const zoom = (delta: number) => {
     want.dist = THREE.MathUtils.clamp(want.dist * Math.exp(delta * 0.001), MIN_DIST, MAX_DIST);
   };
@@ -63,6 +76,12 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.B
     cur.focus.lerp(want.focus, 1 - Math.exp(-dt * 3));
 
     along(cur.yaw, cur.pitch, dir);
+    if (eye) {
+      // looking the other way along the same line the orbit camera would sit on
+      camera.position.copy(eye);
+      camera.lookAt(look.copy(eye).sub(dir));
+      return;
+    }
     let t = 0;
     for (const box of spaces) if (box.containsPoint(cur.focus)) t = Math.max(t, reach(box, cur.dist));
     if (t === 0) t = reach(spaces[0], cur.dist);
@@ -70,5 +89,5 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, spaces: THREE.B
     camera.lookAt(cur.focus);
   };
 
-  return { orbit, zoom, frame, update, room, get view() { return want; } };
+  return { orbit, zoom, frame, update, room, firstPerson, get view() { return want; }, get fp() { return !!eye; } };
 }

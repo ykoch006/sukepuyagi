@@ -105,6 +105,16 @@ from boxes by the client, and placed on a grid.
 - [x] yuumi the café cat: wanders on the same clock for everyone, click to pet
 - [x] the mural wall in the tatami room: shared painting with brushes, shapes, eyedropper, zoom, undo of your own, a stabiliser, private references; a private mural kept in your browser; you're seen painting
 
+## camcorder update
+- [x] first person (v, or the "first person" button): the camera behind your eyes, drag to look, wasd along where you look; your figure hides for you and turns for everyone else. in your room the two open walls close while you're in first person
+- [x] a handheld camcorder after the sony trv900e (c): silver-grey 3ccd body, square lens hood, top handle with the mic over the lens, rear eyepiece, flip-out lcd and grip strap. picking it up puts you in first person; everyone else sees it in your hands (it travels with your look, never saved with it)
+- [x] minidv viewfinder over the middle 4:3 of the view: stby / ● rec, h:mm:ss:ff timecode, zoom bar (up to 12×, scroll or + −), battery, tape mode, corner marks
+- [x] photos (p) and recordings (r) from the 3d canvas only, so names, chat, the laptop, voice and youtube players never get in. no audio at all. 640×480 jpeg stills; webm (mp4 on safari) video at 25 fps, capped at 60 s, the stream and recorder let go of when it ends
+- [x] vintage effects, each one switchable, with one strength: tape colour, colour bleed, scanlines, noise, vignette, tracking wobble, a burned-in date and time
+- [x] album app on the laptop: thumbnails, playback, rename, download, delete. kept in this browser (indexeddb), never uploaded; nobody else sees it
+- [x] works in the café and in rooms (yours or a friend's); any new place only has to offer the same small lens (frame tap, zoom) and first-person switch
+- [ ] later: sound on tapes (café ambience only, never voice), filming a friend's room checked with two signed-in accounts, the album shown in the file manager
+
 ## the regulars update (in progress)
 The full plan, risks and acceptance criteria are in [REGULARS.md](REGULARS.md).
 

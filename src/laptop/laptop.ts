@@ -20,7 +20,7 @@ import type { SpecialId } from "../cafe/character";
 import type { Vault } from "./os/vault";
 import type { AppCtx } from "./apps/ui";
 
-export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "solitaire" | "minesweeper" | "terminal" | "regulars" | "mail" | "guestbook" | "noticeboard" | "mixtapes" | "look" | "games" | "settings";
+export type AppId = "music" | "timer" | "notes" | "tasks" | "journal" | "calendar" | "files" | "stats" | "solitaire" | "minesweeper" | "terminal" | "regulars" | "mail" | "guestbook" | "noticeboard" | "mixtapes" | "look" | "games" | "settings" | "album";
 const FLIP_MS = 650;
 
 type Options = {
@@ -157,6 +157,7 @@ export function createLaptop({ root, kit, timer, onKit, onOpen, onLayout, onFull
     lazy("journal", "journal", { w: 0.7, h: 0.8 }, { w: 340, h: 260 }, () => import("./apps/journal").then((m) => m.mountJournal)),
     lazy("calendar", "calendar", { w: 0.76, h: 0.84 }, { w: 340, h: 300 }, () => import("./apps/calendar").then((m) => m.mountCalendar)),
     lazy("files", "files", { w: 0.72, h: 0.76 }, { w: 340, h: 240 }, () => import("./apps/files").then((m) => m.mountFiles)),
+    lazy("album", "album", { w: 0.78, h: 0.84 }, { w: 340, h: 300 }, () => import("./apps/album").then((m) => m.mountAlbum)),
     lazy("stats", "stats", { w: 0.64, h: 0.8 }, { w: 320, h: 300 }, () => import("./apps/stats").then((m) => m.mountStats)),
     { id: "look", title: "look", size: { w: 0.62, h: 0.78 }, min: { w: 300, h: 220 }, body: body("look"), desktop: true },
     lazy("solitaire", "solitaire", { w: 0.78, h: 0.86 }, { w: 360, h: 340 }, () => import("./apps/games/solitaire").then((m) => m.mountSolitaire)),

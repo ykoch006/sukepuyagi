@@ -216,8 +216,17 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   scene.traverse((o) => o instanceof THREE.HemisphereLight && (fill = o));
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
   const centre = new THREE.Vector3(W / 2, 0.8, D / 2);
-  camera.position.set(W / 2 + 5.4, 5.0, D / 2 + 6.0);
+  const overhead = new THREE.Vector3(W / 2 + 5.4, 5.0, D / 2 + 6.0);
+  camera.position.copy(overhead);
   camera.lookAt(centre);
+  // first person: behind your eyes, turned by dragging (yaw as the café's camera has it)
+  let fp = false;
+  let fpYaw = 0;
+  let fpPitch = 0.1;
+  let fpDrag: { x: number; y: number; moved: number; e: PointerEvent } | null = null;
+  let tap: ((c: HTMLCanvasElement) => void) | null = null;
+  const eye = new THREE.Vector3();
+  const lookAt = new THREE.Vector3();
 
   // ── the room: a floor slab and two walls, open to the camera ──
   const made: { dispose(): void }[] = [];
@@ -239,7 +248,13 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, WALL, D), sideMat);
   sideWall.position.set(-0.1, WALL / 2, D / 2);
   sideWall.receiveShadow = true;
-  scene.add(slab, backWall, sideWall);
+  // the two walls the overhead view leaves off: only there in first person
+  const frontWall = new THREE.Mesh(backWall.geometry, backMat);
+  frontWall.position.set(W / 2, WALL / 2, D + 0.1);
+  const rightWall = new THREE.Mesh(sideWall.geometry, sideMat);
+  rightWall.position.set(W + 0.1, WALL / 2, D / 2);
+  frontWall.visible = rightWall.visible = false;
+  scene.add(slab, backWall, sideWall, frontWall, rightWall);
   // walls and floor change with your choices: a texture per surface, made on demand
   const surfaces: THREE.Texture[] = [];
   function surface(m: THREE.MeshLambertMaterial, name: string, w: number, h: number) {
@@ -392,7 +407,7 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   const tellStep = (now: number) => {
     if (now - sentAt < 200) return;
     const sit = me.state === "seated";
-    const k = `${me.x.toFixed(2)},${me.z.toFixed(2)},${sit}`;
+    const k = `${me.x.toFixed(2)},${me.z.toFixed(2)},${me.yaw.toFixed(1)},${sit}`;
     if (k === lastSent) return;
     lastSent = k;
     sentAt = now;
@@ -546,7 +561,8 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     let iz = 0;
     for (const k of held) [ix, iz] = [ix + KEYS[k][0], iz + KEYS[k][1]];
     if (!ix && !iz && !me.walkingByHand) return;
-    me.steer(fwd.x * iz - fwd.y * ix, fwd.y * iz + fwd.x * ix, dt, free);
+    const f = fp ? new THREE.Vector2(-Math.sin(fpYaw), -Math.cos(fpYaw)) : fwd;
+    me.steer(f.x * iz - f.y * ix, f.y * iz + f.x * ix, dt, free);
   };
 
   // ── arranging: hold a piece, move it over the grid, click to set it down ──
@@ -628,7 +644,35 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
       setGhost();
     }
   };
+  // in first person a drag looks round; a click (no drag) does what it always does
+  const fpMove = (e: PointerEvent) => {
+    if (!fpDrag) return;
+    const dx = e.clientX - fpDrag.x;
+    const dy = e.clientY - fpDrag.y;
+    fpDrag.x = e.clientX;
+    fpDrag.y = e.clientY;
+    fpDrag.moved += Math.abs(dx) + Math.abs(dy);
+    if (fpDrag.moved <= 6) return;
+    fpYaw -= dx * 0.006;
+    fpPitch = Math.min(1.2, Math.max(-1.1, fpPitch + dy * 0.004));
+    dirty = true;
+  };
+  const fpUp = () => {
+    const d = fpDrag;
+    fpDrag = null;
+    if (d && d.moved <= 6) act(d.e);
+  };
   const onDown = (e: PointerEvent) => {
+    if (fp && !editing) {
+      fpDrag = { x: e.clientX, y: e.clientY, moved: 0, e };
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {}
+      return;
+    }
+    act(e);
+  };
+  const act = (e: PointerEvent) => {
     pointAt(e);
     if (!editing) {
       // walking: sit on what you clicked, or go to that spot on the floor
@@ -696,6 +740,9 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   const onBlur = () => held.clear();
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerdown", onDown);
+  canvas.addEventListener("pointermove", fpMove);
+  canvas.addEventListener("pointerup", fpUp);
+  canvas.addEventListener("pointercancel", () => (fpDrag = null));
   canvas.addEventListener("contextmenu", (e) => editing && e.preventDefault());
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("keyup", onKeyUp);
@@ -802,6 +849,25 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
       if (p.state !== "idle" && p.state !== "seated") moving = true;
       p.update(dt, now / 1000);
     }
+    const fpNow = fp && !editing;
+    if (fpNow) {
+      // standing, you face where you look
+      if (me.state === "idle") me.yaw = fpYaw + Math.PI;
+      me.figure.head.getWorldPosition(eye);
+      eye.y += 0.04;
+      camera.position.copy(eye);
+      lookAt.set(Math.sin(fpYaw) * Math.cos(fpPitch), Math.sin(fpPitch), Math.cos(fpYaw) * Math.cos(fpPitch));
+      camera.lookAt(lookAt.subVectors(eye, lookAt));
+    } else if (fp) {
+      // arranging: back up overhead for now
+      camera.position.copy(overhead);
+      camera.lookAt(centre);
+    }
+    me.figure.root.visible = !fpNow;
+    if (frontWall.visible !== fpNow) {
+      frontWall.visible = rightWall.visible = fpNow;
+      renderer.shadowMap.needsUpdate = true;
+    }
     tellStep(now);
     if (atDesk && me.state === "seated") {
       atDesk = false;
@@ -810,12 +876,13 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
     // 30 a second while moving, 10 for breathing and the grain, less with
     // reduced motion; never more than the graphics settings allow
     const cap = document.hasFocus() ? rates.focused : rates.background;
-    const gap = Math.max(1000 / cap, moving || dirty ? 1000 / 30 : rates.reduceMotion ? 1000 : 100);
+    const gap = Math.max(1000 / cap, moving || dirty || fpNow || tap ? 1000 / 30 : rates.reduceMotion ? 1000 : 100);
     if (now - lastDraw < gap) return;
     if (moving) renderer.shadowMap.needsUpdate = true;
     dirty = false;
     lastDraw = now;
     look.render(camera, now / 1000);
+    tap?.(canvas);
   };
   raf = requestAnimationFrame(loop);
   // what the graphics settings say, now and when they change
@@ -828,6 +895,30 @@ export async function enterApartment(host: HTMLElement, link: HomeLink, opts: { 
   applyRates();
 
   return {
+    // first person on or off
+    setFirstPerson(on: boolean) {
+      if (on === fp) return;
+      fp = on;
+      fpDrag = null;
+      if (on) {
+        // looking into the room, not out of its open side
+        fpYaw = Math.atan2(me.x - centre.x, me.z - centre.z);
+        fpPitch = 0.1;
+      } else {
+        camera.position.copy(overhead);
+        camera.lookAt(centre);
+      }
+      dirty = true;
+    },
+    // what the camcorder needs: each drawn frame, and the lens's zoom
+    lens: {
+      canvas,
+      tap: (fn: ((c: HTMLCanvasElement) => void) | null) => (tap = fn),
+      zoom: (k: number) => {
+        camera.zoom = k;
+        camera.updateProjectionMatrix();
+      },
+    },
     // the graphics settings changed
     setRates: applyRates,
     // someone at the door (your room only)

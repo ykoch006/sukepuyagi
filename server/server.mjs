@@ -635,9 +635,9 @@ const cleanText = (text) => clean(text, SAY_MAX);
 // how someone looks to everyone else: specials only if they own them, the
 // title the server worked out, and for guests neither
 const show = (p) => publicLook(p.look, p.account ? { owned: p.owned, title: p.wallet?.title } : {});
-// what's kept of a look: not the drink in your hand or a title you claimed
+// what's kept of a look: not the drink or camcorder in your hand or a title you claimed
 const keepable = (look) => {
-  const { drink: _d, title: _t, ...rest } = look;
+  const { drink: _d, held: _h, title: _t, ...rest } = look;
   return rest;
 };
 const walletMsg = (p) => ({ t: "wallet", balance: p.wallet.balance, owned: p.wallet.owned, title: p.wallet.title, minutes: p.wallet.minutes, days: p.wallet.days });
@@ -651,6 +651,8 @@ const reshow = (id, p) => {
   if (JSON.stringify(next) === JSON.stringify(p.shown)) return;
   p.shown = next;
   others(id, { t: "look", id, look: next });
+  // the people in a room with you see it too (a camcorder picked up, say)
+  if (p.place === "home") tellHome(p.host);
 };
 const saveLookSoon = (p) => (p.lookDirty = !!p.account);
 const flushLook = async (p) => {
