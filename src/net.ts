@@ -47,6 +47,8 @@ export type NetEvents = {
   joinseat: (seat: number, table: string, by: string | null) => void;
   // voice at your table: who else has it on, and their connection setup
   voices: (ids: number[]) => void;
+  // someone came back on a new connection: the figure moves to the new id
+  renew: (from: number, to: number, look: Appearance, name: string) => void;
   rtc: (from: number, data: any) => void;
   join: (peer: Peer) => void;
   leave: (id: number) => void;
@@ -191,6 +193,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
+      else if (m.t === "renew" && Number.isInteger(m.from) && Number.isInteger(m.to)) on.renew(m.from, m.to, m.look, String(m.name ?? ""));
       else if (m.t === "voices" && Array.isArray(m.ids)) on.voices(m.ids.filter(Number.isInteger));
       else if (m.t === "rtc" && Number.isInteger(m.from)) on.rtc(m.from, m.data);
       else if (m.t === "look") on.look(m.id, m.look);

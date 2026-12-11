@@ -52,6 +52,10 @@ const sound = new Ambience();
 let status: Status | null = null;
 let seatedAt = 0;
 let mySeat: number | null = null;
+// connection drops: in at least once; a pending "it's really gone"; whether we said so
+let everIn = false;
+let dropTimer = 0;
+let saidLost = false;
 // a link to a table (?table=…): that's where you'll sit once you're in
 let inviteTo: string | null = (() => {
   const t = new URLSearchParams(location.search).get("table");
@@ -105,7 +109,7 @@ try {
       }
       status = s;
       afterStatus();
-      viewBtn.textContent = s.view === "seat" ? "room view" : "seat view";
+      viewBtn.textContent = s.view === "seat" ? "switch to room view" : "switch to seat view";
       viewBtn.hidden = s.phase !== "seated";
       laptopBtn.hidden = s.phase !== "seated";
       voiceBtn.hidden = inviteBtn.hidden = s.phase !== "seated";
@@ -224,6 +228,7 @@ $<HTMLButtonElement>(".shutterSkip").addEventListener("click", openShutter);
 if (!url) $<HTMLButtonElement>('[data-action="chat"]').hidden = true;
 const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   welcome: (_id, peers, history, m) => {
+    clearTimeout(dropTimer);
     openShutter();
     friends.connected();
     setMusic(m, false);
@@ -240,9 +245,15 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     if (mine !== null) net.seat(mine);
     names.clear();
     for (const p of peers) names.set(p.id, p.name);
-    chat.clear();
-    for (const line of history) chat.add(line, false, false);
-    chat.note(peers.length ? `you're in. ${peers.length === 1 ? "one other person is" : `${peers.length} others are`} here.` : "you're in. nobody else is here yet.");
+    // a blip: the chat you had is still right. a longer drop: catch up
+    if (!everIn || saidLost) {
+      chat.clear();
+      for (const line of history) chat.add(line, false, false);
+    }
+    if (!everIn) chat.note(peers.length ? `you're in. ${peers.length === 1 ? "one other person is" : `${peers.length} others are`} here.` : "you're in. nobody else is here yet.");
+    else if (saidLost) chat.note("back in.");
+    everIn = true;
+    saidLost = false;
     chat.refresh();
     showCount();
   },
@@ -345,16 +356,29 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     prompt.hidden = false;
     prompt.textContent = "someone just took that seat";
   },
+  // a short drop changes nothing on screen: everyone stays where they are and
+  // the music plays on. only if it lasts does the room empty out
   offline: () => {
     accountPane.set({ online: false });
     vault.offline();
-    board.clearTable();
-    setMusic({ now: null, queue: [], skew: 0 }, false);
-    cafe?.clearPeers();
     cafe?.setAsk(null);
-    names.clear();
-    chat.note("lost the connection. trying again…");
-    chat.refresh();
+    clearTimeout(dropTimer);
+    dropTimer = window.setTimeout(() => {
+      board.clearTable();
+      setMusic({ now: null, queue: [], skew: 0 }, false);
+      cafe?.clearPeers();
+      names.clear();
+      chat.note("lost the connection. trying again…");
+      saidLost = true;
+      chat.refresh();
+      showCount();
+    }, 6000);
+  },
+  renew: (from, to, look, name) => {
+    cafe?.renamePeer(from, to, look);
+    chat.dropBubble(from);
+    names.delete(from);
+    names.set(to, name || "someone");
     showCount();
   },
   full: () => {
@@ -903,6 +927,7 @@ youBtn.addEventListener("click", () => setEditing(wardrobe.dataset.open !== "tru
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && laptop.isOpen) openLaptop(false);
   else if (e.key === "Escape" && wardrobe.dataset.open === "true") setEditing(false);
+  else if (e.key === "Escape" && mixer.dataset.open === "true") soundBtn.click();
   else if (e.key === "Escape" && chat.isOpen) chat.open(false);
   // enter anywhere (not in a field) opens the chat and puts you in the input
   else if (e.key === "Enter" && url && !laptop.isOpen && !(e.target as HTMLElement).closest?.("input, button, textarea")) {
