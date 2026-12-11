@@ -55,6 +55,8 @@ test("mail: friends only, offline delivery, read, archive, delete, mail off", as
   a.send({ t: "mail", a: "send", to: bo.publicId, body: "again" });
   assert.equal((await a.next("mailno")).why, "off");
   // offline delivery: bo leaves, ana writes (mail back on first), bo comes back to it
+  // only a mailbox from after this counts (earlier ones said "on" too)
+  for (const m of b.got) m.__seen = true;
   b.send({ t: "mail", a: "off", off: false });
   await b.next("mailbox", (m) => !m.off);
   b.close();
