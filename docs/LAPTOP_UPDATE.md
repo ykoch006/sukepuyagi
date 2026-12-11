@@ -333,8 +333,12 @@ table games don't survive a reconnect yet.
 | criterion | status |
 |---|---|
 | music: playlists, favourites, history, café radio, local files, per-source volume | ⬜ |
-| picture-in-picture (document pip where supported, a small fallback otherwise), drawn at a low resolution | ⬜ |
-| accessibility pass; performance profiled over hours; multiplayer, security, persistence and mobile tests | ⬜ |
+| picture-in-picture (document pip where supported, a small fallback otherwise), drawn at a low resolution | 🟡 video picture-in-picture of the café at 320 px wide and 4 frames a second, kept drawing while the tab is hidden (as often as the browser lets a hidden tab, about once a second); the button hides where the browser can't do it (firefox) · no fallback window yet · frame copying checked, the popped-out window not seen (this browser pane has no picture-in-picture) |
+| accessibility pass; performance profiled over hours; multiplayer, security, persistence and mobile tests | 🟡 new server tests: game resume (only its own key or account), voice relay (same table, both opted in, never between blocked people, cleaned, rate limited), invitation links · frame-rate caps were already in settings · mobile and hours-long profiling not done |
+| voice at your table | ✅ opt-in, peer to peer, mute, ends when you leave the seat; the server only relays setup between allowed pairs · not tried with two real microphones |
+| white and brown noise | ✅ two more mixer channels, generated in the browser, off by default |
+| game reconnection | ✅ chess, reversi and tavli: a dropped player's seat and side wait a minute (`RESUME_MS`); after that the one who stayed wins as before |
+| public and private instances; discord invitations and presence | 🟡 an invitation link seats people at your table · instances and presence deferred (see SPEC) |
 
 ## 4. risks, limits and outside setup
 

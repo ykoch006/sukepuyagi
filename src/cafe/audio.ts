@@ -2,12 +2,12 @@
 // rain is filtered noise with drips on the glass, the café is a low murmur.
 // each channel has its own toggle and volume.
 
-export type Channel = "rain" | "cafe" | "music";
+export type Channel = "rain" | "cafe" | "music" | "whitenoise" | "brownnoise";
 export type ChannelState = { on: boolean; volume: number };
 export type Mix = Record<Channel, ChannelState> & { master: boolean };
 
 const STORE = "sukepuyagi.mix";
-const DEFAULT_MIX: Mix = { master: true, rain: { on: true, volume: 0.7 }, cafe: { on: true, volume: 0.45 }, music: { on: true, volume: 0.6 } };
+const DEFAULT_MIX: Mix = { master: true, rain: { on: true, volume: 0.7 }, cafe: { on: true, volume: 0.45 }, music: { on: true, volume: 0.6 }, whitenoise: { on: false, volume: 0.3 }, brownnoise: { on: false, volume: 0.4 } };
 
 export function loadMix(): Mix {
   try {
@@ -62,7 +62,7 @@ export class Ambience {
       }
     }
 
-    for (const c of ["rain", "cafe", "music"] as Channel[]) {
+    for (const c of ["rain", "cafe", "music", "whitenoise", "brownnoise"] as Channel[]) {
       const g = ctx.createGain();
       g.gain.value = this.level(c);
       g.connect(this.master);
@@ -70,7 +70,25 @@ export class Ambience {
     }
     this.buildRain();
     this.buildCafe();
+    this.buildNoise();
     this.onStart?.();
+  }
+
+  // plain noise to work to: white softened a little at the top, brown deep and round
+  private buildNoise() {
+    const ctx = this.ctx!;
+    for (const [buf, c] of [[this.white, "whitenoise"], [this.brown, "brownnoise"]] as const) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const soft = ctx.createBiquadFilter();
+      soft.type = "lowpass";
+      soft.frequency.value = c === "whitenoise" ? 9000 : 1200;
+      const g = ctx.createGain();
+      g.gain.value = c === "whitenoise" ? 0.18 : 0.6;
+      src.connect(soft).connect(g).connect(this.gains[c]);
+      src.start();
+    }
   }
 
   // called once the audio is allowed to start (the first click or key)

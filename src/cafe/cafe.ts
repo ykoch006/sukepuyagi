@@ -701,7 +701,12 @@ export function createCafe(
   let clock = 0;
   let shadowAge = Infinity;
   renderer.shadowMap.autoUpdate = false;
+  // picture in picture copies each frame out; hidden tabs get no animation
+  // frames, so while it's open a slow timer draws instead
+  let afterFrame: ((canvas: HTMLCanvasElement) => void) | null = null;
+  let hiddenTimer = 0;
   const frame = (now: number) => {
+    cancelAnimationFrame(raf);
     raf = requestAnimationFrame(frame);
     pending += (now - last) / 1000;
     last = now;
@@ -779,6 +784,7 @@ export function createCafe(
     }
     if (editing) rig.frame({ focus: editFocus() });
     look.render(camera, clock);
+    afterFrame?.(canvas);
     if (editing) placeBox();
   };
   raf = requestAnimationFrame(frame);
@@ -786,6 +792,11 @@ export function createCafe(
 
   return {
     // frames a second while focused and in the background (Infinity: every display refresh)
+    onFrame(fn: ((canvas: HTMLCanvasElement) => void) | null) {
+      afterFrame = fn;
+      clearInterval(hiddenTimer);
+      if (fn) hiddenTimer = window.setInterval(() => document.hidden && frame(performance.now()), 250);
+    },
     setFrameRates(focused: number, background: number) {
       fpsFocused = focused > 0 ? focused : FPS_FOCUSED;
       fpsBackground = background > 0 ? background : FPS_BACKGROUND;

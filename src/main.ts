@@ -9,6 +9,9 @@ import { tableGame } from "./laptop/os/tablegame";
 import { friends } from "./laptop/os/friends";
 import { social } from "./laptop/os/social";
 import { musicHub } from "./laptop/os/musichub";
+import { createVoice } from "./cafe/voice";
+import { createPip, pipSupported } from "./pip";
+import TABLES from "../shared/tables.json";
 import { MENU, drinkName, type DrinkId } from "./cafe/drinks";
 import { createNet, serverUrl, type MusicState, type Song, type Video } from "./net";
 import { MusicPlayer, TRACKS, trackById } from "./music/tapes";
@@ -48,6 +51,12 @@ const sound = new Ambience();
 // ── status line: where you are and how long you've been sitting ──
 let status: Status | null = null;
 let seatedAt = 0;
+let mySeat: number | null = null;
+// a link to a table (?table=…): that's where you'll sit once you're in
+let inviteTo: string | null = (() => {
+  const t = new URLSearchParams(location.search).get("table");
+  return t && (TABLES as string[]).includes(t) ? t : null;
+})();
 const showWhere = () => {
   if (!status) return;
   if (status.phase === "arriving") where.textContent = "at the door";
@@ -75,6 +84,11 @@ const visits = trackVisits((_id, label) => {
 });
 const withKit = (look: Appearance): Appearance => ({ ...look, laptop: kit.lid, sticker: kit.sticker, drink: drink ?? undefined, title: visits.title });
 const laptopBtn = $<HTMLButtonElement>('[data-action="laptop"]');
+const voiceBtn = $<HTMLButtonElement>('[data-action="voice"]');
+const muteBtn = $<HTMLButtonElement>('[data-action="mute"]');
+const inviteBtn = $<HTMLButtonElement>('[data-action="invite"]');
+// set once voice exists: leaving your seat ends it
+let leaveVoice = () => {};
 // set once the laptop exists
 let openLaptop = (_on: boolean) => {};
 
@@ -94,6 +108,8 @@ try {
       viewBtn.textContent = s.view === "seat" ? "room view" : "seat view";
       viewBtn.hidden = s.phase !== "seated";
       laptopBtn.hidden = s.phase !== "seated";
+      voiceBtn.hidden = inviteBtn.hidden = s.phase !== "seated";
+      if (s.phase !== "seated") leaveVoice();
       if (s.phase !== "seated") openLaptop(false);
       showWhere();
     },
@@ -213,6 +229,9 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     setMusic(m, false);
     cafe?.setPeers(peers);
     for (const p of peers) if (p.act) cafe?.peerAct(p.id, p.act);
+    // arrived by an invitation link: a seat at that table
+    if (inviteTo && !cafe?.seated) net.sitAt(inviteTo);
+    inviteTo = null;
     // back after a drop: still painting
     if (mural?.isOpen) net.act(mural.colour);
     cafe?.setAsk((seat) => net.seat(seat));
@@ -248,8 +267,11 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     names.set(id, name);
     if (was) chat.note(`${was} is now ${name}`);
   },
+  voices: (ids) => voice.voices(ids),
+  rtc: (from, data) => void voice.rtc(from, data),
   seat: (id, seat) => {
     if (id === net.id) {
+      mySeat = seat;
       // a new table: the server sends its board, if there's a game on
       board.clearTable();
       tableGame.sat(seat !== null);
@@ -301,6 +323,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
   },
   knocked: (name) => friends.said(`asked ${name}. you'll sit down if they say yes.`),
   joinseat: (seat, table, by) => {
+    if (seat < 0) return chat.note(`the ${table} is full just now.`);
     friends.said(by ? `${by} said yes: off to the ${table}.` : `off to the ${table}.`);
     net.seat(seat);
   },
@@ -1031,6 +1054,46 @@ for (const row of mixer.querySelectorAll<HTMLElement>(".row")) {
   });
 }
 paintMixer();
+
+// ── picture in picture, voice at your table, an invitation link ──
+const pipBtn = $<HTMLButtonElement>('[data-action="pip"]');
+const pip = createPip((fn) => cafe?.onFrame(fn), (on) => (pipBtn.textContent = on ? "close the small window" : "picture in picture"));
+pipBtn.hidden = !pipSupported();
+pipBtn.addEventListener("click", () => void pip.toggle(canvas));
+const voice = createVoice({
+  me: () => net.id,
+  toggle: (on) => net.voice(on),
+  send: (to, data) => net.rtc(to, data),
+  changed: (v) => {
+    voiceBtn.setAttribute("aria-pressed", String(v.on));
+    voiceBtn.textContent = !v.on ? "voice at my table" : `stop voice · ${v.peers} connected`;
+    muteBtn.hidden = !v.on;
+    muteBtn.textContent = v.muted ? "unmute" : "mute";
+  },
+});
+leaveVoice = () => voice.stop();
+muteBtn.addEventListener("click", () => voice.mute());
+voiceBtn.addEventListener("click", async () => {
+  if (!voice.on) {
+    if (!confirm("talk with the others at your table who also turn voice on? it goes straight between your browsers, so they can see your network address.")) return;
+    try {
+      await voice.start();
+    } catch {
+      chat.note("the microphone wasn't allowed, so voice stayed off.");
+    }
+  } else voice.stop();
+});
+inviteBtn.addEventListener("click", async () => {
+  const table = mySeat === null ? null : (TABLES as string[])[mySeat];
+  if (!table) return;
+  const link = `${location.origin}${location.pathname}?table=${encodeURIComponent(table)}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    chat.note("a link to your table is copied: paste it to a friend, in discord or anywhere.");
+  } catch {
+    chat.note(`a link to your table: ${link}`);
+  }
+});
 
 // hand focus back after a hud click so the canvas keeps the keyboard
 document.addEventListener("click", (e) => {
