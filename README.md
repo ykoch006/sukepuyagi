@@ -1,9 +1,44 @@
-# sukepuyagi
+<div align="center">
 
-A virtual Japanese café where it's always night. You sit down, get your own
-work done, and other people are around.
+<img src="docs/banner.svg" alt="sukepuyagi: a café where it's always night" width="100%">
 
-```
+<br>
+
+**[☕ open the café](https://cafe.yukselkoc.com/)**
+
+[![ci](https://github.com/ykoch006/sukepuyagi/actions/workflows/ci.yml/badge.svg)](https://github.com/ykoch006/sukepuyagi/actions/workflows/ci.yml)
+![three.js](https://img.shields.io/badge/three.js-0.187-0b1020?logo=threedotjs&logoColor=white)
+![typescript](https://img.shields.io/badge/typescript-5.9-0b1020?logo=typescript&logoColor=white)
+![node](https://img.shields.io/badge/node-%E2%89%A522.18-0b1020?logo=nodedotjs&logoColor=white)
+
+<sub>a virtual japanese café where it's always night. you sit down, get your own work done, and other people are around.</sub>
+
+</div>
+
+---
+
+## 🏮 in the café
+
+Click a free seat to sit, or walk with <kbd>w</kbd><kbd>a</kbd><kbd>s</kbd><kbd>d</kbd>.
+Press <kbd>enter</kbd> to chat. Drag to look around and scroll to zoom. Sound is
+top right.
+
+Once you're seated, the laptop opens a small desktop: music, a pomodoro timer,
+its own look, tavli and settings, in windows you can drag and stack, with
+themes and a fullscreen view (<kbd>alt</kbd>+<kbd>f</kbd>). Settings also caps
+the café's frame rate and has a low-power mode.
+
+|   |   |
+|---|---|
+| 🪑 **sit anywhere** | seats, tables and table chat, with names and titles over heads |
+| 💻 **the laptop** | notes, tasks, journal, calendar, mixtapes, regulars and tavli |
+| 🎨 **the mural** | a shared wall everyone paints on, saved on the server |
+| 🐈 **yuumi** | the café cat |
+| 🌧️ **the night** | rain, a sky that follows uk time, and a low-res grainy look |
+
+## 🌙 run it
+
+```sh
 npm install
 npm run server   # the café server on :8787 (one public room)
 npm run dev      # http://localhost:5173, passes /ws and /auth through to the server
@@ -18,39 +53,27 @@ to change the port, or `VITE_SERVER_URL` at build time to point the site at a
 server somewhere else. `npm run build:solo` builds a café with no server at
 all.
 
-## ci
-
-Every pull request, and every push to `main`, runs
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) on GitHub Actions:
-`npm ci`, `npm test` and `npm run build` (typecheck and production build) on
-Node.js 22, with npm's download cache kept between runs. It only reads the
-code: no secrets, no write access. The tests need no real credentials. Their
-servers use a fresh database file each, local stand-ins for YouTube and
-Discord, and never pick up `DATABASE_URL`, Discord or YouTube keys from the
-environment they run in.
-
-Click a free seat to sit, or walk with wasd. Press enter to chat. Drag to look
-around and scroll to zoom. Sound is top right. Once you're seated, the laptop
-opens a small desktop: music, a pomodoro timer, its own look, tavli and
-settings, in windows you can drag and stack, with themes and a fullscreen view
-(alt+f). Settings also caps the café's frame rate and has a low-power mode.
-
-## accounts
+## 🔑 accounts
 
 Guests need nothing: your look, name and aura are kept in the browser. If you
 sign in with discord, the server keeps them, so they follow you to any
 browser. Aura is then counted by the server.
 
-The laptop's notes, tasks, journal and calendar work the
-same way: a guest's stay in the browser; signed in, they're kept with the
-account on the server and only ever sent back to that account. The first
-sign-in in a browser moves the guest's things across, and signing out wipes
-the account's copy from that browser. Settings › account exports everything as
-json or deletes it, here and on the server.
-[docs/REGULARS.md](docs/REGULARS.md) covers how this works, how local progress
-carries over (capped), and the plan for the rest of the regulars update.
+The laptop's notes, tasks, journal and calendar work the same way: a guest's
+stay in the browser; signed in, they're kept with the account on the server
+and only ever sent back to that account. The first sign-in in a browser moves
+the guest's things across, and signing out wipes the account's copy from that
+browser. Settings › account exports everything as json or deletes it, here and
+on the server.
 
-### server settings
+> [!NOTE]
+> [docs/REGULARS.md](docs/REGULARS.md) covers how this works, how local
+> progress carries over (capped), and the plan for the rest of the regulars
+> update.
+
+<details>
+<summary><b>⚙️ server settings</b></summary>
+<br>
 
 | variable | what it's for |
 |---|---|
@@ -66,7 +89,11 @@ carries over (capped), and the plan for the rest of the regulars update.
 | `RESUME_MS` | how long a seat and a game side wait for someone whose connection dropped mid-game (default 60000) |
 | `VITE_STUN` | at build time: the STUN server voice chat uses to find a way between two browsers (default Google's public one). It sees the address of whoever uses voice |
 
-### keeping accounts for free with turso (manual)
+</details>
+
+<details>
+<summary><b>🗄️ keeping accounts for free with turso</b> (manual)</summary>
+<br>
 
 1. Make a free account at https://turso.tech and install their CLI.
 2. Run `turso db create sukepuyagi`. Then `turso db show sukepuyagi --url`
@@ -75,7 +102,11 @@ carries over (capped), and the plan for the rest of the regulars update.
 3. Set `DATABASE_URL` and `DATABASE_AUTH_TOKEN` on the server, in the host's
    dashboard and never in the repo. The tables are created on first start.
 
-### setting up discord sign-in (manual)
+</details>
+
+<details>
+<summary><b>🎮 setting up discord sign-in</b> (manual)</summary>
+<br>
 
 1. Create an application at https://discord.com/developers/applications.
 2. Under OAuth2, add the redirect `<PUBLIC_URL>/auth/discord/callback`. For
@@ -88,7 +119,23 @@ carries over (capped), and the plan for the rest of the regulars update.
 
 The café only asks discord for `identify` and keeps only the discord user id.
 
-## layout
+</details>
+
+## 🧪 ci
+
+Every pull request, and every push to `main`, runs
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) on GitHub Actions:
+`npm ci`, `npm test` and `npm run build` (typecheck and production build) on
+Node.js 22, with npm's download cache kept between runs. It only reads the
+code: no secrets, no write access. The tests need no real credentials. Their
+servers use a fresh database file each, local stand-ins for YouTube and
+Discord, and never pick up `DATABASE_URL`, Discord or YouTube keys from the
+environment they run in.
+
+## 🗺️ layout
+
+<details>
+<summary>where everything lives</summary>
 
 ```
 src/
@@ -144,6 +191,13 @@ docs/
   REGULARS.md        the regulars update: design, risks, acceptance criteria
 ```
 
+</details>
+
 `character.ts` and `look.ts` started as copies of the portfolio's `/drive`
 game files. They were copied rather than imported, so the driving game is
 never affected.
+
+<div align="center">
+<br>
+<sub>🌙 open all night · <a href="https://cafe.yukselkoc.com/">cafe.yukselkoc.com</a></sub>
+</div>

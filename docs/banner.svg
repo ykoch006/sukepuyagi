@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="sukepuyagi: a café where it's always night">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#05070d"/>
+      <stop offset="0.65" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#151a2e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb35c" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffb35c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moonglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#cfd8ff" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#cfd8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="window" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffcf8a"/>
+      <stop offset="1" stop-color="#e88a3a"/>
+    </linearGradient>
+    <mask id="crescent">
+      <rect width="1200" height="360" fill="#000"/>
+      <circle cx="1020" cy="92" r="34" fill="#fff"/>
+      <circle cx="1036" cy="80" r="30" fill="#000"/>
+    </mask>
+  </defs>
+
+  <rect width="1200" height="360" fill="url(#sky)"/>
+
+  <!-- stars -->
+  <g fill="#e8ecff">
+    <circle cx="80" cy="40" r="1.2" opacity="0.8"/>
+    <circle cx="190" cy="96" r="0.9" opacity="0.5"/>
+    <circle cx="260" cy="30" r="1.4" opacity="0.9"/>
+    <circle cx="345" cy="70" r="0.8" opacity="0.4"/>
+    <circle cx="420" cy="22" r="1.1" opacity="0.7"/>
+    <circle cx="540" cy="58" r="0.9" opacity="0.5"/>
+    <circle cx="610" cy="18" r="1.3" opacity="0.8"/>
+    <circle cx="700" cy="84" r="0.8" opacity="0.4"/>
+    <circle cx="770" cy="36" r="1.2" opacity="0.7"/>
+    <circle cx="860" cy="64" r="0.9" opacity="0.5"/>
+    <circle cx="930" cy="20" r="1.1" opacity="0.8"/>
+    <circle cx="1110" cy="44" r="1.3" opacity="0.7"/>
+    <circle cx="1160" cy="120" r="0.8" opacity="0.4"/>
+    <circle cx="130" cy="150" r="0.8" opacity="0.3"/>
+    <circle cx="1080" cy="170" r="0.9" opacity="0.3"/>
+  </g>
+
+  <!-- moon -->
+  <circle cx="1020" cy="92" r="90" fill="url(#moonglow)"/>
+  <rect width="1200" height="360" fill="#f3f1ff" mask="url(#crescent)"/>
+
+  <!-- the café -->
+  <g transform="translate(110 150)">
+    <ellipse cx="130" cy="110" rx="220" ry="120" fill="url(#glow)"/>
+    <!-- roof -->
+    <path d="M-10 40 L130 -6 L270 40 Z" fill="#1c2238"/>
+    <rect x="-14" y="36" width="288" height="8" rx="2" fill="#262d48"/>
+    <!-- walls -->
+    <rect x="10" y="44" width="240" height="146" fill="#121729"/>
+    <!-- noren curtain over the door -->
+    <g fill="#3a2a5a">
+      <rect x="150" y="62" width="22" height="40"/>
+      <rect x="176" y="62" width="22" height="40"/>
+      <rect x="202" y="62" width="22" height="40"/>
+    </g>
+    <rect x="150" y="102" width="74" height="88" fill="#ffb35c" opacity="0.18"/>
+    <!-- window -->
+    <rect x="34" y="70" width="92" height="70" rx="3" fill="url(#window)"/>
+    <path d="M80 70 V140 M34 105 H126" stroke="#121729" stroke-width="4"/>
+    <!-- lanterns -->
+    <g>
+      <line x1="20" y1="44" x2="20" y2="58" stroke="#262d48" stroke-width="2"/>
+      <ellipse cx="20" cy="70" rx="9" ry="12" fill="#ff8a4c"/>
+      <line x1="240" y1="44" x2="240" y2="58" stroke="#262d48" stroke-width="2"/>
+      <ellipse cx="240" cy="70" rx="9" ry="12" fill="#ff8a4c"/>
+    </g>
+    <!-- step -->
+    <rect x="-30" y="190" width="320" height="6" fill="#1c2238"/>
+  </g>
+
+  <!-- rain -->
+  <g stroke="#9fb0ff" stroke-width="1" opacity="0.18" stroke-linecap="round">
+    <line x1="470" y1="120" x2="464" y2="140"/>
+    <line x1="520" y1="210" x2="514" y2="230"/>
+    <line x1="980" y1="230" x2="974" y2="250"/>
+    <line x1="1090" y1="270" x2="1084" y2="290"/>
+    <line x1="60" y1="250" x2="54" y2="270"/>
+    <line x1="890" y1="150" x2="884" y2="170"/>
+    <line x1="1140" y1="210" x2="1134" y2="230"/>
+  </g>
+
+  <!-- title -->
+  <text x="460" y="180" fill="#f3f1ff" font-family="Georgia, 'Times New Roman', serif" font-size="68" letter-spacing="2">sukepuyagi</text>
+  <text x="464" y="222" fill="#ffcf8a" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" letter-spacing="3">a café where it's always night</text>
+  <text x="464" y="252" fill="#8f98bf" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" letter-spacing="1">sit down · get your work done · other people are around</text>
+</svg>
