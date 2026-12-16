@@ -799,7 +799,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     // the listening corner's pit: dark boards, lined round with timber,
     // a ceiling at the same height as the alcove's, and a flat roof on top
     flat(LC.x0, LC.x1, LC.z0, LC.z1, LC.y, boardMat, 1.2);
-    flat(LC.x0, LC.x1, LC.z0, LC.z1, LOW, ceilingMat, 1, true);
+    flat(LC.x0, LC.x1, LC.z0, LC.z1, LOW - 0.01, ceilingMat, 1, true);
     slab(LC.x0 - T, LC.x1 + T, ALCOVE.z0 - T, LC.z1 + 0.06, LOW, LOW + 0.15, panel, false);
     // its side toward the stairs, and the partition it shares with the tatami room
     slab(LC.x1, LC.x1 + T, ROOM.z0, LC.steps.z0, LC.y, LOW, panel, false);
@@ -917,7 +917,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   );
   add(new THREE.PlaneGeometry(TAT.x1 - TAT.x0, TAT.z1 - TAT.z0 - 0.18).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tatami }), (TAT.x0 + TAT.x1) / 2, DAIS + 0.002, (TAT.z0 + TAT.z1 - 0.06) / 2, false);
   // its own pale ceiling of thin battens, and the roof over it
-  flat(TAT.x0, TAT.x1, TAT.z0, TAT.z1, LOW, ceilingMat, 1, true);
+  flat(TAT.x0, TAT.x1, TAT.z0, TAT.z1, LOW - 0.01, ceilingMat, 1, true);
   slab(TAT.x0 - T, TAT.x1 + T, TAT.z0, TAT.z1 + 0.06, LOW, LOW + 0.15, panel, false);
   for (let x = TAT.x0 + 0.45; x < TAT.x1; x += 0.45) slab(x - 0.02, x + 0.02, TAT.z0, TAT.z1, LOW - 0.05, LOW, woodLight, false);
   // a stepping stone at the way in
