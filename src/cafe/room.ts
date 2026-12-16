@@ -650,52 +650,30 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
 
   // the main floor. seat ids follow the order seats are added here: the
-  // round tables first, then the long table from id 4
+  // tables for two first, then the tables for four from id 4
 
-  // ── two round tables for two, centre right ──
-  const roundGeo = (() => {
-    const parts = [
-      new THREE.CylinderGeometry(0.4, 0.4, 0.04, 16).translate(0, TABLE_H, 0),
-      new THREE.CylinderGeometry(0.035, 0.035, TABLE_H, 6).translate(0, TABLE_H / 2, 0),
-      new THREE.CylinderGeometry(0.24, 0.26, 0.03, 12).translate(0, 0.015, 0),
-    ];
-    return merge(parts);
-  })();
-  for (const [name, x, z] of [["round table", 2.3, -0.3], ["round table by the door", 2.3, 1.75]] as const) {
-    add(roundGeo, woodLight, x, 0, z);
-    obstacles.push({ x0: x - 0.4, z0: z - 0.4, x1: x + 0.4, z1: z + 0.4 });
+  // a table with chairs on its two sides along z
+  const table = (name: string, x: number, z: number, w: number, d: number, perSide: number) => {
+    add(tableGeo(w, d, TABLE_H), woodLight, x, 0, z);
+    obstacles.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2 });
     tables.push({ x, z });
-    notebookAt(name, x + 0.18, z, Math.PI / 2 - 0.1);
-    for (const side of [-1, 1]) {
-      chair(x, z + side * 0.68, side < 0 ? 0 : Math.PI);
-      addSeat(name, x, z + side * 0.66, side < 0 ? 0 : Math.PI, 0.49, TABLE_H + 0.03, 0.42);
+    // the table's notebook: in the middle of a long table, off to one side of a small one
+    if (perSide > 1) notebookAt(name, x, z, 0.08);
+    else notebookAt(name, x + w / 2 - 0.12, z, Math.PI / 2 - 0.1);
+    const off = d / 2 + 0.3;
+    for (let i = 0; i < perSide; i++) {
+      const cx = perSide === 1 ? x : x - w / 4 + (i * w) / 2;
+      chair(cx, z - off, 0);
+      addSeat(name, cx, z - off + 0.02, 0, 0.49, TABLE_H + 0.03, 0.42);
+      chair(cx, z + off, Math.PI);
+      addSeat(name, cx, z + off - 0.02, Math.PI, 0.49, TABLE_H + 0.03, 0.42);
     }
-  }
-
-  // ── the long communal table, front to back down the middle of the left side ──
-  {
-    const name = "long table";
-    const x = -1.55;
-    const z = 0.7;
-    const len = 3.4;
-    const w = 0.9;
-    const top = new THREE.BoxGeometry(w, 0.06, len).translate(0, TABLE_H - 0.005, 0);
-    const parts: THREE.BufferGeometry[] = [top];
-    // trestle legs: a slab each end and one in the middle, tied by a stretcher
-    for (const lz of [-len / 2 + 0.25, 0, len / 2 - 0.25]) parts.push(new THREE.BoxGeometry(w - 0.2, TABLE_H - 0.03, 0.08).translate(0, (TABLE_H - 0.03) / 2, lz));
-    parts.push(new THREE.BoxGeometry(0.08, 0.08, len - 0.5).translate(0, 0.25, 0));
-    add(merge(parts), woodLight, x, 0, z);
-    obstacles.push({ x0: x - w / 2, z0: z - len / 2, x1: x + w / 2, z1: z + len / 2 });
-    tables.push({ x, z: z - 0.8 }, { x, z: z + 0.8 });
-    notebookAt(name, x, z, Math.PI / 2 + 0.08);
-    for (const side of [-1, 1])
-      for (const dz of [-1.275, -0.425, 0.425, 1.275]) {
-        const cx = x + side * (w / 2 + 0.3);
-        const yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-        chair(cx, z + dz, yaw);
-        addSeat(name, cx - side * 0.02, z + dz, yaw, 0.49, TABLE_H + 0.03, 0.42);
-      }
-  }
+  };
+  // two square tables for two, centre right, then two for four on the left
+  table("table for two", 2.3, -0.3, 0.7, 0.7, 1);
+  table("table for two by the door", 2.3, 1.75, 0.7, 0.7, 1);
+  table("table by the stairs", -1.6, -0.35, 1.3, 0.8, 2);
+  table("table by the window", -1.6, 1.85, 1.3, 0.8, 2);
 
   // ── the left side: two little rooms of dark timber inside the tall hall,
   // each with a low ceiling of its own. at the back, three steps down, the
@@ -760,6 +738,38 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     obstacles.push({ x0: -4.75, z0: -3.65, x1: -4.35, z1: -2.75 });
     tables.push({ x: -4.55, z: -3.2 });
     notebookAt("listening corner", -4.55, -3.2, Math.PI / 2, LC.y + 0.385);
+
+    // the music: a low cabinet on the back wall with the turntable on it, a
+    // speaker either end, and a crate of records on the floor beside it
+    const BZ = ALCOVE.z0;
+    const CX = -5.55;
+    const CH = LC.y + 0.5;
+    slab(CX - 0.6, CX + 0.6, BZ, BZ + 0.45, LC.y + 0.06, CH, wood);
+    slab(CX - 0.57, CX + 0.57, BZ + 0.45, BZ + 0.46, LC.y + 0.1, CH - 0.04, panel, false);
+    for (const x of [CX - 0.55, CX + 0.55]) slab(x - 0.03, x + 0.03, BZ + 0.03, BZ + 0.42, LC.y, LC.y + 0.06, iron, false);
+    obstacles.push({ x0: CX - 0.6, z0: BZ, x1: CX + 0.6, z1: BZ + 0.45 });
+    // the deck: plinth, platter, a black record with a red label, the arm
+    slab(CX - 0.24, CX + 0.24, BZ + 0.06, BZ + 0.42, CH, CH + 0.07, woodLight, false);
+    add(new THREE.CylinderGeometry(0.155, 0.155, 0.015, 20), frame, CX - 0.04, CH + 0.078, BZ + 0.24, false);
+    add(new THREE.CylinderGeometry(0.15, 0.15, 0.006, 20), lambert("#141416"), CX - 0.04, CH + 0.089, BZ + 0.24, false);
+    add(new THREE.CylinderGeometry(0.045, 0.045, 0.008, 12), fabric, CX - 0.04, CH + 0.09, BZ + 0.24, false);
+    const arm = add(new THREE.BoxGeometry(0.012, 0.012, 0.24), iron, CX + 0.15, CH + 0.105, BZ + 0.22, false);
+    arm.rotation.y = 0.35;
+    add(new THREE.CylinderGeometry(0.02, 0.025, 0.04, 8), iron, CX + 0.18, CH + 0.09, BZ + 0.33, false);
+    // speakers: dark boxes, a pale cone in each
+    for (const x of [CX - 0.43, CX + 0.43]) {
+      slab(x - 0.12, x + 0.12, BZ + 0.08, BZ + 0.36, CH, CH + 0.38, frame);
+      for (const [y, r] of [[0.13, 0.075], [0.3, 0.03]]) {
+        const c = add(new THREE.CircleGeometry(r, 12), woodLight, x, CH + y, BZ + 0.361, false);
+        c.rotation.y = 0;
+      }
+    }
+    // a crate of records, sleeves of all colours standing in it
+    const RX = CX + 0.95;
+    slab(RX - 0.2, RX + 0.2, BZ + 0.08, BZ + 0.4, LC.y, LC.y + 0.26, woodLight);
+    const sleeves = [fabric, panel, iron, frame, woodLight, wood];
+    for (let i = 0; i < 9; i++) slab(RX - 0.17 + i * 0.038, RX - 0.17 + i * 0.038 + 0.012, BZ + 0.1, BZ + 0.38, LC.y + 0.1, LC.y + 0.4, sleeves[i % sleeves.length], false);
+    obstacles.push({ x0: RX - 0.2, z0: BZ, x1: RX + 0.2, z1: BZ + 0.4 });
     sofa(-4.45, -4.6, 0.9, -Math.PI / 2, LC.y);
     addSeat("listening corner", -4.55, -4.6, -Math.PI / 2, SEAT, LC.y + 0.39, 0.5).stand.set(-5.2, -4.6);
     // a floor lamp in the front corner, by the way down
@@ -845,19 +855,23 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     obstacles.push({ x0: TAT.x1, z0: TAT.z0, x1: TAT.x1 + T, z1: TAT.door.z0 }, { x0: TAT.x1, z0: TAT.door.z1, x1: TAT.x1 + T, z1: TAT.z1 }, { x0: TAT.x0, z0: TAT.z1 - 0.12, x1: TAT.x1 + T, z1: TAT.z1 });
   }
 
-  // ── the mural wall: the tatami room's back wall, for everyone to paint on
-  // together (the painting itself is drawn at run time) ──
+  // ── the mural wall: the long flat right wall, for everyone to paint on
+  // together (the painting itself is drawn at run time), lit from above ──
   const muralWall = surface(1060, 590);
+  const MURAL = { z0: -3.5, z1: 1.0, y0: 0.42 };
   {
-    const z0 = TAT.z0 + 0.12;
-    const w = TAT.z1 - 0.18 - z0;
+    const { z0, z1, y0 } = MURAL;
+    const w = z1 - z0;
+    const X = ROOM.x1;
     // the canvas's own shape, whatever the wall
     const h = (w * 590) / 1060;
-    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), TAT.x0 + 0.012, DAIS + 0.1 + h / 2, z0 + w / 2, false);
-    m.rotation.y = Math.PI / 2;
+    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), X - 0.012, y0 + h / 2, (z0 + z1) / 2, false);
+    m.rotation.y = -Math.PI / 2;
     muralPick = m;
-    slab(TAT.x0, TAT.x0 + 0.04, z0, z0 + w, DAIS + 0.04, DAIS + 0.1, woodLight, false);
-    slab(TAT.x0, TAT.x0 + 0.05, z0, z0 + w, DAIS + 0.1 + h, DAIS + 0.16 + h, railMat, false);
+    // a ledge along the bottom, a rail along the top, thin posts at the ends
+    slab(X - 0.06, X, z0 - 0.05, z1 + 0.05, y0 - 0.06, y0, woodLight, false);
+    slab(X - 0.05, X, z0 - 0.05, z1 + 0.05, y0 + h, y0 + h + 0.05, railMat, false);
+    for (const z of [z0 - 0.03, z1 + 0.03]) slab(X - 0.04, X, z - 0.02, z + 0.02, y0, y0 + h, railMat, false);
   }
 
   // ── the tall main room: the boards of the floor above, joists on heavy
@@ -924,19 +938,18 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       const len = Math.hypot(run, MEZ.y);
       const pitch = Math.atan2(MEZ.y, run);
       const zc = (STAIR.z0 + STAIR.z1) / 2;
-      const along = (w: number, h: number, x: number, y: number) => {
-        const m = add(new THREE.BoxGeometry(w, h, len), beamMat, x, y, zc, false);
+      const along = (w: number, h: number, x: number, y: number, l: number) => {
+        const m = add(new THREE.BoxGeometry(w, h, l), beamMat, x, y, zc, false);
         m.rotation.x = pitch;
       };
-      // the stringer under the open side, and the rail over it
-      along(0.07, 0.26, STAIR.x1 - 0.04, MEZ.y / 2 - 0.12);
-      along(0.06, 0.06, STAIR.x1 - 0.04, MEZ.y / 2 + 0.88);
+      // the stringer under the open side (short of the floor and the
+      // mezzanine's edge, so its ends don't poke through), and the rail over it
+      along(0.07, 0.26, STAIR.x1 - 0.04, MEZ.y / 2 - 0.12, len - 0.25);
+      along(0.06, 0.06, STAIR.x1 - 0.04, MEZ.y / 2 + 0.88, len);
       for (let i = 1; i < STAIR.risers; i += 3) {
         const z = STAIR.z1 - (i + 0.5) * tread;
         slab(STAIR.x1 - 0.06, STAIR.x1 - 0.02, z - 0.02, z + 0.02, (i + 1) * rise, (i + 1) * rise + 0.9, iron, false);
       }
-      // a handrail fixed to the listening corner's wall
-      along(0.04, 0.04, STAIR.x0 + 0.03, MEZ.y / 2 + 0.85);
       obstacles.push({ x0: STAIR.x1 - 0.06, z0: STAIR.z0, x1: STAIR.x1, z1: STAIR.z1 });
     }
 
@@ -1012,8 +1025,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z0 - 0.06, DOORZ.z0, MEZ.y, MEZ.y + 2.05, beamMat, false);
       slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z1, DOORZ.z1 + 0.06, MEZ.y, MEZ.y + 2.05, beamMat, false);
       slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z0 - 0.06, DOORZ.z1 + 0.06, MEZ.y + 2.0, MEZ.y + 2.08, beamMat, false);
-      const door = add(new THREE.BoxGeometry(0.04, 1.95, DOORZ.z1 - DOORZ.z0), beamMat, GARDEN.x0 - 0.45, MEZ.y + 0.99, DOORZ.z1 - 0.3, false);
-      door.rotation.y = 1.2;
+      // folded right back against the wall, out of the way of the doorway
+      add(new THREE.BoxGeometry(0.04, 1.95, DOORZ.z1 - DOORZ.z0), beamMat, MEZ.x1 - 0.03, MEZ.y + 0.99, DOORZ.z0 - 0.06 - (DOORZ.z1 - DOORZ.z0) / 2, false);
       const bistro = lambert("#2e3a30");
       add(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 12), bistro, BAL.x0 + 0.85, MEZ.y + 0.72, -5.68);
       add(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5), bistro, BAL.x0 + 0.85, MEZ.y + 0.36, -5.68);
@@ -1036,8 +1049,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   }
 
 
-  // ── murals: ink mountains and a red sun over the reading corner,
-  // an indigo wave pattern inside the quiet nook ──
+  // ── prints: ink mountains and a red sun, an indigo wave pattern ──
   const mountains = pixelTexture(128, 48, (g) => {
     g.fillStyle = "#e9e1cf";
     g.fillRect(0, 0, 128, 48);
@@ -1093,9 +1105,10 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     frame.rotation.y = yaw;
     frame.translateZ(-0.005);
   };
-  // (the pegboard has the alcove's back wall; the mountains hang where it used to be)
-  mural(mountains, 1.7, 0.64, ROOM.x1 - 0.02, 1.95, -2.94, -Math.PI / 2);
-  mural(waves, 1.7, 1.13, ROOM.x1 - 0.02, 1.75, -0.47, -Math.PI / 2);
+  // the mountains on the tatami room's back wall, over the low table; the
+  // waves inside the listening corner, across from the sofa
+  mural(mountains, 2.4, 0.9, TAT.x0 + 0.02, TAT.y + 1.45, (TAT.z0 + TAT.z1) / 2, Math.PI / 2);
+  mural(waves, 1.2, 0.8, LC.x1 - 0.02, LC.y + 1.45, -3.1, -Math.PI / 2);
 
   // ── counter along the back, stools in front ──
   const CX0 = -2.5;
@@ -1282,14 +1295,15 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     clickables.push(s);
   }
   {
-    // records played lately, on a shelf over the reading alcove's bookcase
+    // records played lately, on a shelf over the turntable in the listening corner
     const Z = ALCOVE.z0 + 0.02;
-    const X0 = -6.3;
-    const X1 = -3.9;
+    const X0 = -6.35;
+    const X1 = -4.35;
     const xc = (X0 + X1) / 2;
-    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, 2.3, 2.34, lambert("#5a4230"));
-    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, 2.2, 2.3, iron, false);
-    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, 2.5, Z + 0.12, false);
+    const Y = LC.y + 1.5;
+    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, Y, Y + 0.04, railMat);
+    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, Y - 0.1, Y, iron, false);
+    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, Y + 0.2, Z + 0.12, false);
     recs.rotation.x = -0.12;
     clickables.push(recs);
   }
@@ -1418,7 +1432,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     addSeat("window", x, 3.62, 0, PLAT.y + 0.49, 1.07, 0.6).stand.set(x, 3.5);
   }
 
-  // ── a long rug under the long table ──
+  // ── a long rug under the two tables for four ──
   const rugTex = pixelTexture(32, 32, (g) => {
     g.fillStyle = "#2e3a52";
     g.fillRect(0, 0, 32, 32);
@@ -1435,7 +1449,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       }
   });
   {
-    const rug = add(new THREE.PlaneGeometry(2.4, 4.4).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), -1.55, 0.004, 0.7, false);
+    const rug = add(new THREE.PlaneGeometry(2.4, 4.4).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), -1.6, 0.004, 0.75, false);
     rug.receiveShadow = true;
   }
 
@@ -1524,7 +1538,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   light(-1.5, 1.9, -2.95, 4, 5, "#ffcf8a");
   light(0.3, 1.9, -2.95, 3.5, 5, "#ffcf8a");
   // a few shared pendants over the floor, not one per table
-  for (const [x, z] of [[-1.55, -0.2], [-1.55, 1.6], [2.3, 0.72]]) {
+  for (const [x, z] of [[-1.6, -0.35], [-1.6, 1.85], [2.3, 0.72]]) {
     lantern(x, 2.25, z, "#f6ead6", 0.8);
     light(x, 1.9, z, 3.6, 6);
   }
@@ -1545,16 +1559,32 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   }
 
   // paper sconces washing up the plaster
-  const sconce = (x: number, z: number, yaw: number) => {
-    const m = add(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, true, 0, Math.PI), new THREE.MeshLambertMaterial({ color: "#f3e6cc", emissive: "#ffd9a0", emissiveIntensity: 0.8, side: THREE.DoubleSide }), x, 1.95, z, false);
+  const sconceMat = new THREE.MeshLambertMaterial({ color: "#f3e6cc", emissive: "#ffd9a0", emissiveIntensity: 0.8, side: THREE.DoubleSide });
+  const sconce = (x: number, z: number, yaw: number, y = 1.95) => {
+    const m = add(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, true, 0, Math.PI), sconceMat, x, y, z, false);
     m.rotation.y = yaw;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    light(x + fx * 0.25, 2.1, z + fz * 0.25, 2.2, 4, "#ffcf96");
+    light(x + fx * 0.25, y + 0.15, z + fz * 0.25, 2.2, 4, "#ffcf96");
   };
   sconce(ROOM.x1 - 0.01, 2.6, -Math.PI / 2);
-  sconce(ROOM.x1 - 0.01, -1.86, -Math.PI / 2);
-  sconce(ALCOVE.x1 - 0.01, -5.1, -Math.PI / 2);
+  sconce(LC.x1 - 0.01, -4.95, -Math.PI / 2, LC.y + 1.6);
+  // brass picture lamps on arms over the mural, washing it from above
+  {
+    const brass = lambert("#9a7a44");
+    const glow = new THREE.MeshBasicMaterial({ color: "#ffe2a8" });
+    const top = MURAL.y0 + ((MURAL.z1 - MURAL.z0) * 590) / 1060 + 0.12;
+    const n = 3;
+    for (let i = 0; i < n; i++) {
+      const z = MURAL.z0 + ((i + 0.5) * (MURAL.z1 - MURAL.z0)) / n;
+      slab(ROOM.x1 - 0.03, ROOM.x1, z - 0.05, z + 0.05, top - 0.04, top + 0.06, brass, false);
+      slab(ROOM.x1 - 0.3, ROOM.x1 - 0.02, z - 0.01, z + 0.01, top + 0.01, top + 0.03, brass, false);
+      const hood = add(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 8, 1, false), brass, ROOM.x1 - 0.32, top, z, false);
+      hood.rotation.x = Math.PI / 2;
+      add(new THREE.BoxGeometry(0.02, 0.012, 0.44), glow, ROOM.x1 - 0.32, top - 0.04, z, false);
+    }
+    for (const f of [0.28, 0.72]) light(ROOM.x1 - 0.7, top - 0.3, MURAL.z0 + f * (MURAL.z1 - MURAL.z0), 3.2, 4.5, "#ffd9a0");
+  }
 
   // small lanterns along the window bar, so the window seats aren't silhouettes
   for (const x of [-3.9, 3.9]) {
@@ -1617,7 +1647,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       });
     }
   };
-  noren(KITCHEN.x0, KITCHEN.x1, 2.28, 0.8, ROOM.z0 + 0.04, 2, 1, "whisk");
+  // (the kitchen doorway is lower now, under the mezzanine)
+  noren(KITCHEN.x0, KITCHEN.x1, 2.03, 0.6, ROOM.z0 + 0.04, 2, 1, "whisk");
   noren(DOOR.x0, DOOR.x1, 2.28, 0.7, ROOM.z1 + 0.3, 3, 1, "cup");
 
   // ── back garden: gravel, stepping stones, a maple, a stone lantern,
@@ -2594,7 +2625,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     boardPicks: clickables,
     mural: muralWall,
     muralPick: muralPick!,
-    muralSpot: { x: -4.1, z: 0.2 },
+    muralSpot: { x: 5.2, z: -1.25 },
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

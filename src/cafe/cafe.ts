@@ -931,10 +931,11 @@ export function createCafe(
       return l && room.notebooks.has(l) ? l : null;
     },
     surfaces: () => ({ notebooks: room.notebooks, pegboard: room.pegboard, shelf: room.shelf, mural: room.mural }),
-    // by the tatami room, or sat in it
+    // by the mural wall, standing or sat near it
     get nearMural() {
       const n = room.muralSpot;
-      return you.seat?.label === "tatami room" || (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 3);
+      const at = you.seat ?? you;
+      return Math.hypot(at.x - n.x, at.z - n.z) < 3.3;
     },
     get nearCounter() {
       return nearCounter();
