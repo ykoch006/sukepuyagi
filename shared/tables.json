@@ -19,8 +19,8 @@
   "tatami room",
   "tatami room",
   "tatami room",
-  "reading corner",
-  "reading corner",
+  "listening corner",
+  "listening corner",
   "counter",
   "counter",
   "counter",
@@ -36,5 +36,10 @@
   "garden",
   "garden",
   "smoking area",
-  "smoking area"
+  "smoking area",
+  "listening corner",
+  "mezzanine",
+  "mezzanine",
+  "balcony",
+  "balcony"
 ]

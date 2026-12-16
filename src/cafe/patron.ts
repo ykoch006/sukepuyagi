@@ -23,6 +23,8 @@ export class Patron {
   y = 0;
   yaw = 0;
   state: State = "idle";
+  // the floor's height under a point: flat unless the place says otherwise
+  floor: (x: number, z: number) => number = () => 0;
   seat: Seat | null = null;
 
   private path: THREE.Vector2[] = [];
@@ -87,7 +89,7 @@ export class Patron {
   place(x: number, z: number, yaw: number) {
     this.x = x;
     this.z = z;
-    this.y = 0;
+    this.y = this.floor(x, z);
     this.yaw = yaw;
     this.state = "idle";
   }
@@ -191,6 +193,8 @@ export class Patron {
 
   update(dt: number, time: number) {
     if (this.state === "walk" && !this.manual) this.walk(dt);
+    // on foot, the feet follow the floor: up steps, down into the listening corner
+    if (this.state === "walk") this.y += (this.floor(this.x, this.z) - this.y) * Math.min(1, dt * 14);
     else if (this.state === "climb" && this.seat) {
       this.t = Math.min(1, this.t + dt / CLIMB);
       const k = this.t * this.t * (3 - 2 * this.t);
@@ -210,9 +214,10 @@ export class Patron {
       const s = this.seat;
       this.x = THREE.MathUtils.lerp(this.from.x, s.stand.x, k);
       this.z = THREE.MathUtils.lerp(this.from.z, s.stand.y, k);
-      this.y = THREE.MathUtils.lerp(this.from.y, 0, k) + Math.sin(k * Math.PI) * 0.1;
+      const ground = this.floor(s.stand.x, s.stand.y);
+      this.y = THREE.MathUtils.lerp(this.from.y, ground, k) + Math.sin(k * Math.PI) * 0.1;
       if (this.t >= 1) {
-        this.y = 0;
+        this.y = ground;
         this.state = "idle";
         this.seat = null;
         const next = this.afterRise;

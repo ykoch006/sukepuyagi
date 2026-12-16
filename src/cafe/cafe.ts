@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createLook } from "./look";
 import { applySky } from "./sky";
 import { createCat } from "./cat";
-import { buildRoom, ROOM, type Seat } from "./room";
+import { buildRoom, floorAt, ROOM, type Seat } from "./room";
 import { createNav } from "./nav";
 import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
@@ -143,6 +143,7 @@ export function createCafe(
   const laptops = new Map<Patron, THREE.Group>();
 
   const you = new Patron(loadLook(), 3.1);
+  you.floor = floorAt;
   you.place(room.entrance.x, room.entrance.y, Math.PI);
   scene.add(you.figure.root);
   patrons.push(you);
@@ -223,6 +224,7 @@ export function createCafe(
   const addPeer = (id: number, look: Appearance, seatId: number | null, arriving: boolean) => {
     removePeer(id, false);
     const p = new Patron(look, id * 31.7);
+    p.floor = floorAt;
     const seat = seatById(seatId);
     // a seat you or a regular hold locally can't be shared; they stand by the door instead
     const free = seat && !taken.has(seat.id) ? seat : null;
@@ -920,8 +922,8 @@ export function createCafe(
     },
     get nearBoard() {
       const n = room.notesSpot;
-      // near the alcove, or sat in the reading corner right under it
-      return (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 2) || you.seat?.label === "reading corner";
+      // near the pegboard, or sat in the listening corner under the records
+      return (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 2) || you.seat?.label === "listening corner";
     },
     // the table you're sat at, if it has a notebook
     get table() {
