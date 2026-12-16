@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createLook } from "./look";
 import { applySky } from "./sky";
 import { createCat } from "./cat";
-import { buildRoom, ROOM, type Seat } from "./room";
+import { buildRoom, floorAt, GATES, inGate, levelAt, ROOM, type Seat } from "./room";
 import { createNav } from "./nav";
 import { buildRain } from "./rain";
 import { createCameraRig } from "./camera";
@@ -29,7 +29,8 @@ const CLICK_SLOP = 6;
 export type Station = "counter" | "coffee" | "vending";
 const OUTDOOR_PACE = 2.6;
 
-const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
+// an indigo happi over cream, a tenugui headband, hair up
+const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#2a3550", accent: "#e9e2d0", outfit: "haori", hat: "headband", hairStyle: "bun" };
 
 // laptop stickers: tiny pixel drawings with a white die-cut edge, made once each
 const stickers = new Map<Sticker, THREE.CanvasTexture>();
@@ -106,7 +107,7 @@ export function createCafe(
   // you clicked your own laptop
   onLaptop: () => void = () => {},
   // walking by hand: where you are now (sent a few times a second while you move)
-  onMove: (x: number, z: number, yaw: number) => void = () => {},
+  onMove: (x: number, z: number, yaw: number, level: number) => void = () => {},
   // you got up from your seat by walking off
   onLeaveSeat: () => void = () => {},
 ) {
@@ -116,13 +117,22 @@ export function createCafe(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
   const look = createLook(renderer, scene);
-  // the sky and daylight follow uk time; checked every 20 s
+  // always night
   applySky(scene);
-  const skyTimer = window.setInterval(() => applySky(scene), 20000);
   const room = buildRoom(onCarPass);
   scene.add(room.group);
   const rig = createCameraRig(camera, room.cameraBoxes);
   const nav = createNav(room.navBounds, room.obstacles);
+  // the gallery over the listening corner and tatami room is walked on a grid of its own
+  const navUp = createNav(room.deck.bounds, room.deck.obstacles);
+  const gate = { low: new THREE.Vector2(GATES.low.x, GATES.low.z), up: new THREE.Vector2(GATES.up.x, GATES.up.z) };
+  // a route between two spots on (maybe) different floors: down to the doorway, through it, on
+  const route = (from: THREE.Vector2, fromLevel: number, to: THREE.Vector2, toLevel: number) => {
+    if (fromLevel === toLevel) return (toLevel ? navUp : nav).find(from, to);
+    return fromLevel ? [...navUp.find(from, gate.up), gate.low.clone(), ...nav.find(gate.low, to)] : [...nav.find(from, gate.low), gate.up.clone(), ...navUp.find(gate.up, to)];
+  };
+  // can they stand here? the doorway counts from either floor
+  const canStand = (x: number, z: number, level: number) => inGate(x, z) || (level ? navUp : nav).walkable(x, z);
   // yuumi, the café cat
   const cat = createCat(nav);
   scene.add(cat.root);
@@ -143,6 +153,8 @@ export function createCafe(
   const laptops = new Map<Patron, THREE.Group>();
 
   const you = new Patron(loadLook(), 3.1);
+  you.floor = floorAt;
+  you.levelAt = levelAt;
   you.place(room.entrance.x, room.entrance.y, Math.PI);
   scene.add(you.figure.root);
   patrons.push(you);
@@ -223,17 +235,19 @@ export function createCafe(
   const addPeer = (id: number, look: Appearance, seatId: number | null, arriving: boolean) => {
     removePeer(id, false);
     const p = new Patron(look, id * 31.7);
+    p.floor = floorAt;
+    p.levelAt = levelAt;
     const seat = seatById(seatId);
     // a seat you or a regular hold locally can't be shared; they stand by the door instead
     const free = seat && !taken.has(seat.id) ? seat : null;
     if (free && !arriving) {
-      p.place(free.stand.x, free.stand.y, free.yaw);
+      p.place(free.stand.x, free.stand.y, free.yaw, free.level ?? 0);
       p.goTo(free, []);
     } else {
       // stand a little apart from anyone else at the door
       const k = peers.size;
       p.place(room.entrance.x + ((k % 3) - 1) * 0.35, room.entrance.y - 0.3 - Math.floor(k / 3) * 0.35, Math.PI);
-      if (free) p.goTo(free, nav.find(p.standPoint, free.stand));
+      if (free) p.goTo(free, route(p.standPoint, p.standLevel, free.stand, free.level ?? 0));
     }
     if (free) taken.set(free.id, p);
     scene.add(p.figure.root);
@@ -249,7 +263,7 @@ export function createCafe(
     setLaptop(p, null, false);
     if (!walkOut) return dropPeer(p);
     // dropped after this frame's update loop, which is iterating the patron list
-    p.walkTo(nav.find(p.standPoint, door()), () => queueMicrotask(() => dropPeer(p)));
+    p.walkTo(route(p.standPoint, p.standLevel, door(), 0), () => queueMicrotask(() => dropPeer(p)));
   };
   const peerSeat = (id: number, seatId: number | null) => {
     const p = peers.get(id);
@@ -259,7 +273,7 @@ export function createCafe(
     const seat = seatById(seatId);
     if (seat && !taken.has(seat.id)) {
       taken.set(seat.id, p);
-      p.goTo(seat, nav.find(p.standPoint, seat.stand));
+      p.goTo(seat, route(p.standPoint, p.standLevel, seat.stand, seat.level ?? 0));
     } else p.walkTo([]);
   };
   // you held a seat while offline that someone else had: you get up
@@ -354,24 +368,24 @@ export function createCafe(
     // the camera looks along -(sin yaw, cos yaw); right is a quarter turn from that
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
-    you.steer(fx * iz + -fz * ix, fz * iz + fx * ix, dt, nav.walkable);
+    you.steer(fx * iz + -fz * ix, fz * iz + fx * ix, dt, (x, z) => canStand(x, z, you.level));
     if (!you.walkingByHand && moving) return; // still getting up
     roamed = true;
     following = true;
     const now = performance.now();
     if (!moving || now - sentAt > 100) {
       sentAt = now;
-      onMove(you.x, you.z, you.yaw);
+      onMove(you.x, you.z, you.yaw, you.level);
     }
   };
 
   // where someone else is standing
-  const peerPos = (id: number, x: number, z: number, yaw: number) => {
+  const peerPos = (id: number, x: number, z: number, yaw: number, level = 0) => {
     const p = peers.get(id);
     if (!p) return;
     if (p.seat) freeSeatOf(p);
     setLaptop(p, null, false);
-    p.follow(x, z, yaw);
+    p.follow(x, z, yaw, level);
   };
 
   // ── state ──
@@ -404,7 +418,7 @@ export function createCafe(
     if (you.seat) taken.delete(you.seat.id);
     taken.set(seat.id, you);
     setLaptop(you, null, false);
-    you.goTo(seat, nav.find(you.standPoint, seat.stand));
+    you.goTo(seat, route(you.standPoint, you.standLevel, seat.stand, seat.level ?? 0));
     if (view === "seat" && !editing) frameSeat(seat);
   };
 
@@ -747,12 +761,16 @@ export function createCafe(
       const left = making.until - clock;
       if (making.at === "counter") barista.yaw = left > 1 ? Math.PI : Math.atan2(you.x - barista.x, you.z - barista.z);
       else barista.yaw = Math.sin(clock * 0.15) * 0.9;
+      barista.busy = making.at === "counter" ? 1 : 0;
       if (left <= 0) {
         const done = making.done;
         making = null;
         done();
       }
-    } else barista.yaw = Math.sin(clock * 0.15) * 0.9;
+    } else {
+      barista.yaw = Math.sin(clock * 0.15) * 0.9;
+      barista.busy = 2;
+    }
     placeDrinks();
 
     const seated = you.state === "seated";
@@ -786,7 +804,7 @@ export function createCafe(
         if (Math.abs(Math.sin((you.yaw - fpYawSent) / 2)) > 0.08 && now - sentAt > 200) {
           sentAt = now;
           fpYawSent = you.yaw;
-          onMove(you.x, you.z, you.yaw);
+          onMove(you.x, you.z, you.yaw, you.level);
         }
       }
     } else rig.firstPerson(null);
@@ -896,7 +914,7 @@ export function createCafe(
       following = true;
       roamed = true;
       rig.frame({ focus: new THREE.Vector3(you.x, 0.9, you.z), yaw: 0, pitch: 0.45, dist: 6 });
-      onMove(you.x, you.z, you.yaw);
+      onMove(you.x, you.z, you.yaw, you.level);
     },
     get away() {
       return you.z > ROOM.z1 + 3 || you.x > ROOM.x1 + 6 || you.x < ROOM.x0 - 1;
@@ -920,8 +938,8 @@ export function createCafe(
     },
     get nearBoard() {
       const n = room.notesSpot;
-      // near the alcove, or sat in the reading corner right under it
-      return (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 2) || you.seat?.label === "reading corner";
+      // near the pegboard, or sat in the listening corner under the records
+      return (you.seat === null && you.level === 0 && you.y < 1 && Math.hypot(you.x - n.x, you.z - n.z) < 2) || you.seat?.label === "listening corner";
     },
     // the table you're sat at, if it has a notebook
     get table() {
@@ -929,10 +947,11 @@ export function createCafe(
       return l && room.notebooks.has(l) ? l : null;
     },
     surfaces: () => ({ notebooks: room.notebooks, pegboard: room.pegboard, shelf: room.shelf, mural: room.mural }),
-    // by the tatami room, or sat in it
+    // by the mural wall, standing or sat near it
     get nearMural() {
       const n = room.muralSpot;
-      return you.seat?.label === "tatami room" || (you.seat === null && Math.hypot(you.x - n.x, you.z - n.z) < 3);
+      const at = you.seat ?? you;
+      return Math.hypot(at.x - n.x, at.z - n.z) < 3.3;
     },
     get nearCounter() {
       return nearCounter();
@@ -965,13 +984,13 @@ export function createCafe(
     },
     // match the server's list; anyone already here in the same seat stays as
     // they are (no flicker after a reconnect). if one of them has your seat, you get up
-    setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number } | null }[]) => {
+    setPeers: (list: { id: number; look: Appearance; seat: number | null; pos?: { x: number; z: number; yaw: number; l?: number } | null }[]) => {
       const next = new Map(list.map((p) => [p.id, p]));
       for (const [id, p] of [...peers]) {
         const n = next.get(id);
         if (n && (n.seat ?? null) === (p.seat?.id ?? null)) {
           p.setLook(n.look);
-          if (n.seat === null && n.pos) p.place(n.pos.x, n.pos.z, n.pos.yaw);
+          if (n.seat === null && n.pos) p.place(n.pos.x, n.pos.z, n.pos.yaw, n.pos.l ?? 0);
           next.delete(id);
         } else removePeer(id, false);
       }
@@ -979,7 +998,7 @@ export function createCafe(
       for (const p of next.values()) {
         addPeer(p.id, p.look, p.seat, false);
         // standing somewhere, not in a seat: put them there
-        if (p.seat === null && p.pos) peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw);
+        if (p.seat === null && p.pos) peers.get(p.id)?.place(p.pos.x, p.pos.z, p.pos.yaw, p.pos.l ?? 0);
       }
     },
     addPeer: (id: number, look: Appearance) => addPeer(id, look, null, true),
@@ -1023,7 +1042,7 @@ export function createCafe(
       const r = canvas.getBoundingClientRect();
       return { x: r.left + ((overHead.x + 1) / 2) * r.width, y: r.top + ((1 - overHead.y) / 2) * r.height };
     },
-    debug: { you, room, nav, rig, renderer, peers, sky: (d: Date) => applySky(scene, d) },
+    debug: { you, room, nav, rig, renderer, peers, sky: () => applySky(scene) },
     get view() {
       return view;
     },
@@ -1040,7 +1059,6 @@ export function createCafe(
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", blur);
       look.dispose();
-      clearInterval(skyTimer);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();

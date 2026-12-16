@@ -10,10 +10,64 @@ import { skyTexture } from "./sky";
 export const BARISTA_STEP = 0.45;
 export type Surface = { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture };
 export type Machine = { kind: "coffee" | "vending"; x: number; z: number };
-export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
+export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 5.6 };
+// the alcove keeps a low ceiling of its own, snug under the tall room
+const LOW = 2.75;
+// the street front keeps its eave at a person's scale, with high windows above
+const EAVE_Y = 3.2;
+// where the pale plaster stops and the smoked tone above begins
+const RAIL = 2.95;
+// the main beams' underside and top; the camera stays well below them and the duct
+const BEAM = { y0: ROOM.h - 0.52, y1: ROOM.h - 0.18 };
+const CAM_TOP = ROOM.h - 1.4;
 export const DOOR = { x0: -0.7, x1: 0.7 };
-const ALCOVE = { x0: -6.5, x1: -3.4, z0: -5.7 };
-const BAY = { x1: 7.7, z0: -1.7, z1: 0.75 };
+const ALCOVE = { x0: -6.5, x1: -3.9, z0: -5.7 };
+// ── levels: everyone walks on one floor plan, and the height of the floor
+// under any x, z is worked out from it (see floorAt), so it needs no network ──
+// the listening corner: a sunken room at the back left, three steps down at its front right
+const LC = { x0: ROOM.x0, x1: -3.9, z0: -5.7, z1: -0.3, y: -0.6, steps: { x0: -4.8, z0: -1.5 } };
+// the tatami room in front of it: raised, with its own walls and a way in on the right
+const TAT = { x0: ROOM.x0, x1: -3.6, z0: -0.3, z1: 3.0, y: 0.25, door: { z0: 0.75, z1: 1.8 } };
+// steep wooden stairs up beside the listening corner, rising toward the back wall
+const STAIR = { x0: -3.78, x1: -2.7, z0: -4.5, z1: -1.5, risers: 13 };
+// the mezzanine over the kitchen, behind the back wall
+const MEZ = { x0: -3.78, x1: 2.88, z0: -6.9, z1: ROOM.z0, y: 2.9 };
+// raised window platforms either side of the entrance
+const PLAT = { z0: 3.45, y: 0.3, gap: 1.1 };
+
+// the upper floor: the mezzanine's level carried west over the roofs of the
+// listening corner and the tatami room, as a gallery with a rail along its open
+// edge. it's walked on its own grid (the rooms below sit under it), and joined
+// to the mezzanine by a doorway in the wall they share
+const GALLERY = { x0: ROOM.x0, z0: ALCOVE.z0, xNarrow: LC.x1 + 0.12, xWide: TAT.x1 + 0.12, zJog: TAT.z0, z1: TAT.z1 + 0.06, y: MEZ.y };
+const GATE = { x: LC.x1 + 0.06, z0: -5.6, z1: ROOM.z0 };
+// where the two floors' paths meet, either side of the doorway
+export const GATES = { low: { x: GATE.x + 0.45, z: (GATE.z0 + GATE.z1) / 2 }, up: { x: GATE.x - 0.4, z: (GATE.z0 + GATE.z1) / 2 } };
+
+// which floor someone's on: it changes only as they pass through the doorway
+export function levelAt(x: number, z: number, level: number) {
+  if (z > GATE.z0 && z < GATE.z1 && x > GATE.x - 0.5 && x < GATE.x + 0.5) return x < GATE.x ? 1 : 0;
+  return level;
+}
+// a spot on either side of the doorway, or in it: walkable from both floors
+export const inGate = (x: number, z: number) => z > GATE.z0 + 0.05 && z < GATE.z1 - 0.05 && x > GATE.x - 0.3 && x < GATE.x + 0.3;
+
+// the floor's height at a point. walls and railings keep people off the edges
+export function floorAt(x: number, z: number, level = 0) {
+  if (level === 1 || (z > GATE.z0 && z < GATE.z1 && x > LC.x1 && x < MEZ.x0)) return MEZ.y;
+  if (x > STAIR.x0 && x < STAIR.x1 && z > STAIR.z0 && z < STAIR.z1) {
+    const tread = (STAIR.z1 - STAIR.z0) / STAIR.risers;
+    return (Math.min(STAIR.risers, Math.floor((STAIR.z1 - z) / tread) + 1) * MEZ.y) / STAIR.risers;
+  }
+  if (x > MEZ.x0 && x < MEZ.x1 && z > MEZ.z0 && z <= MEZ.z1) return MEZ.y;
+  if (x < LC.x1 && z > LC.z0 && z < LC.z1) {
+    if (x > LC.steps.x0 && z > LC.steps.z0) return -0.2 * Math.min(3, Math.floor((LC.x1 - x) / 0.3) + 1);
+    return LC.y;
+  }
+  if (x < TAT.x1 && z > TAT.z0 && z < TAT.z1) return TAT.y;
+  if (z > PLAT.z0 && z < ROOM.z1 && Math.abs(x) > PLAT.gap && x > ROOM.x0 && x < ROOM.x1) return PLAT.y;
+  return 0;
+}
 // kitchen doorway right at the end of the counter; the rest of the back wall
 // to the right is glass, with the garden door in the middle of it
 const KITCHEN = { x0: 1.95, x1: 2.85 };
@@ -41,6 +95,8 @@ export type Seat = {
   // the table surface in front of them, for props
   desk: THREE.Vector3;
   pick: THREE.Mesh;
+  // which floor it's on: 0 the main one (and the mezzanine, and the apartment), 1 the gallery
+  level?: number;
 };
 
 export type Room = {
@@ -49,6 +105,8 @@ export type Room = {
   obstacles: Rect[];
   // the walkable extent, and the spaces the camera may move within
   navBounds: Rect;
+  // the gallery's own walkable grid: where it ends, and what's in the way
+  deck: { bounds: Rect; obstacles: Rect[] };
   cameraBoxes: THREE.Box3[];
   // where rain falls besides the street: the garden
   garden: Rect;
@@ -145,9 +203,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     texture.anisotropy = 4;
     return { canvas, texture };
   };
-  const notebookAt = (name: string, x: number, z: number, yaw: number) => {
+  const notebookAt = (name: string, x: number, z: number, yaw: number, y = TABLE_H) => {
     const nb = new THREE.Group();
-    nb.position.set(x, TABLE_H, z);
+    nb.position.set(x, y, z);
     nb.rotation.y = yaw;
     const cover = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.012, 0.21), lambert("#2e3a4e"));
     cover.position.y = 0.006;
@@ -203,71 +261,117 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
           }
         }
     },
-    [(ROOM.x1 - ROOM.x0) / 2.4, (ROOM.z1 - ROOM.z0) / 2.4],
+    [1, 1],
   );
-  const floor = add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tiles }), 0, 0, 0, false);
-  floor.receiveShadow = true;
+  // a flat piece of floor (or ceiling, facing down) with its texture laid in
+  // room space, so pieces side by side line up and share one material
+  const flat = (x0: number, x1: number, z0: number, z1: number, y: number, mat: THREE.Material, size: number, down = false) => {
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(down ? Math.PI / 2 : -Math.PI / 2);
+    const uv = g.getAttribute("uv");
+    const pos = g.getAttribute("position");
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + (x0 + x1) / 2) / size, (pos.getZ(i) + (z0 + z1) / 2) / size);
+    return add(g, mat, (x0 + x1) / 2, y, (z0 + z1) / 2, false);
+  };
+  // the tiled floor, round the listening corner's pit
+  const tileMat = new THREE.MeshLambertMaterial({ map: tiles });
+  flat(LC.x1, ROOM.x1, ROOM.z0, ROOM.z1, 0, tileMat, 2.4);
+  flat(ROOM.x0, LC.x1, LC.z1, ROOM.z1, 0, tileMat, 2.4);
+  // dark oiled floorboards: the listening corner, the platforms, the mezzanine
+  const boards = pixelTexture(
+    32,
+    32,
+    (g) => {
+      const r = rng(19);
+      for (let x = 0; x < 32; x += 4) {
+        const v = 70 + Math.floor(r() * 14);
+        g.fillStyle = `rgb(${v + 14},${v},${v - 12})`;
+        g.fillRect(x, 0, 4, 32);
+        g.fillStyle = "#3a2a20";
+        g.fillRect(x, 0, 1, 32);
+        g.fillRect(x, Math.floor(r() * 32), 4, 1);
+      }
+    },
+    [1, 1],
+  );
+  const boardMat = new THREE.MeshLambertMaterial({ map: boards });
 
   const plaster = lambert(PLASTER);
-  // plain plaster walls, a pale skirting board along the floor
+  // up in the dark: smoked plaster above the picture rail
+  const upperPlaster = lambert("#6e6052");
+  const railMat = lambert("#5a4230");
+  // plaster walls: a pale skirting board, and above the picture rail a
+  // smoked, darker tone so the eye stays down where people sit
   const wall = (x0: number, x1: number, z0: number, z1: number) => {
-    slab(x0, x1, z0, z1, 0, ROOM.h, plaster, false);
-    slab(x0, x1, z0, z1, 0, 0.1, woodLight, false);
+    slab(x0, x1, z0, z1, 0, RAIL, plaster, false);
+    slab(x0, x1, z0, z1, RAIL, ROOM.h, upperPlaster, false);
+    slab(x0 - 0.004, x1 + 0.004, z0 - 0.004, z1 + 0.004, 0, 0.1, woodLight, false);
   };
   const T = 0.12;
-  const tiledFloor = new THREE.MeshLambertMaterial({ map: tiles });
   const ceilingMat = lambert("#d6cdbb");
-  const patch = (x0: number, x1: number, z0: number, z1: number) => {
-    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), tiledFloor, (x0 + x1) / 2, 0, (z0 + z1) / 2, false);
-    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(Math.PI / 2), ceilingMat, (x0 + x1) / 2, ROOM.h, (z0 + z1) / 2, false);
-  };
+  // the little rooms inside the hall (listening corner, tatami room) are built of dark timber
+  const panel = lambert("#4e3c2e");
+  // the heavy timber of the mezzanine and its rails, and the books and cases up there and in the gallery
+  const beamMat = lambert("#4a3a2e");
+  const bookMats = ["#6b3a2e", "#2f4a5a", "#c9b27a", "#3e5a40", "#d8d0c0", "#4a3a5a"].map((c) => lambert(c));
+  const caseMat = lambert("#8c7458");
 
-  // back wall: open into the reading alcove on the left, kitchen doorway,
-  // then glass onto the garden with a door
-  wall(ALCOVE.x1, KITCHEN.x0, ROOM.z0 - T, ROOM.z0);
-  wall(KITCHEN.x1, GARDEN.x0, ROOM.z0 - T, ROOM.z0);
-  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, 2.75, ROOM.h, plaster, false);
-  slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.3, ROOM.h, plaster, false);
-  // the dark kitchen beyond, stopping short of the garden wall so no faces coincide
-  slab(KITCHEN.x0, KITCHEN.x1 + 0.1, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#3a332c"), false);
-  // the alcove: two walls and its own floor and ceiling
+  // back wall: open into the listening corner on the left, then up to the
+  // mezzanine's floor with the kitchen doorway in it, then glass onto the garden
+  const MEZ_UNDER = MEZ.y - 0.2;
+  for (const [x0, x1] of [[ALCOVE.x1, KITCHEN.x0], [KITCHEN.x1, GARDEN.x0]]) {
+    slab(x0, x1, ROOM.z0 - T, ROOM.z0, 0, MEZ_UNDER, plaster, false);
+    slab(x0, x1, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 0.1, woodLight, false);
+  }
+  // (no wall across the gallery here: it runs on over the listening corner)
+  slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.05, MEZ_UNDER, plaster, false);
+  // the dark kitchen beyond, under the mezzanine, stopping short of the garden wall
+  slab(KITCHEN.x0, KITCHEN.x1 + 0.1, ROOM.z0 - 1.4, ROOM.z0 - T, 0, MEZ_UNDER, lambert("#3a332c"), false);
+  // the listening corner's back alcove: walls going down into the pit too
   wall(ALCOVE.x0 - T, ALCOVE.x1 + T, ALCOVE.z0 - T, ALCOVE.z0);
-  wall(ALCOVE.x1, ALCOVE.x1 + T, ALCOVE.z0, ROOM.z0);
+  // (the wall shared with the mezzanine has the gallery's doorway in it)
+  wall(ALCOVE.x1, ALCOVE.x1 + T, ALCOVE.z0, GATE.z0);
+  slab(ALCOVE.x1, ALCOVE.x1 + T, GATE.z0, GATE.z1, 0, MEZ.y, plaster, false);
+  slab(ALCOVE.x1, ALCOVE.x1 + T, GATE.z0, GATE.z1, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
   wall(ALCOVE.x0 - T, ALCOVE.x0, ALCOVE.z0, ROOM.z0);
-  patch(ALCOVE.x0, ALCOVE.x1, ALCOVE.z0, ROOM.z0);
+  slab(ALCOVE.x0 - T, ALCOVE.x1 + T, ALCOVE.z0 - T, ALCOVE.z0, LC.y, 0, plaster, false);
+  slab(ALCOVE.x0 - T, ALCOVE.x0, ALCOVE.z0, LC.z1, LC.y, 0, plaster, false);
   // glass to the garden
   const gardenGlass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.08, depthWrite: false });
   for (const [x0, x1] of [[GARDEN.x0, GDOOR.x0], [GDOOR.x1, ROOM.x1]]) add(new THREE.PlaneGeometry(x1 - x0, 2.6), gardenGlass, (x0 + x1) / 2, 1.4, ROOM.z0 - T / 2, false);
-  for (const x of [GARDEN.x0, (GARDEN.x0 + GDOOR.x0) / 2, GDOOR.x0, GDOOR.x1, (GDOOR.x1 + ROOM.x1) / 2, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T, ROOM.z0, 0, 2.7, iron, false);
-  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.66, 2.72, iron, false);
-  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, ROOM.h, plaster, false);
-  slab(GARDEN.x0, GDOOR.x0, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
-  slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
+  for (const x of [GARDEN.x0, (GARDEN.x0 + GDOOR.x0) / 2, GDOOR.x0, GDOOR.x1, (GDOOR.x1 + ROOM.x1) / 2, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 2.7, iron, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 2.66, 2.72, iron, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, RAIL, plaster, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, RAIL, ROOM.h, upperPlaster, false);
+  slab(GARDEN.x0, GDOOR.x0, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 0.1, iron, false);
+  slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 0.1, iron, false);
 
-  // left wall, and the right wall broken by the bay
+  // left wall, and the right wall: one long flat run, kept for the mural
   wall(ROOM.x0 - T, ROOM.x0, ROOM.z0, ROOM.z1);
-  wall(ROOM.x1, ROOM.x1 + T, ROOM.z0 - T, BAY.z0);
-  wall(ROOM.x1, ROOM.x1 + T, BAY.z1, ROOM.z1);
-  wall(ROOM.x1, BAY.x1 + T, BAY.z0 - T, BAY.z0);
-  wall(ROOM.x1, BAY.x1 + T, BAY.z1, BAY.z1 + T);
-  wall(BAY.x1, BAY.x1 + T, BAY.z0, BAY.z1);
-  patch(ROOM.x1, BAY.x1, BAY.z0, BAY.z1);
+  wall(ROOM.x1, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1);
 
   // everything outside the building that isn't the garden or the street is solid
   obstacles.push(
     { x0: -9, z0: -13, x1: ALCOVE.x1, z1: ALCOVE.z0 },
-    { x0: ALCOVE.x1, z0: -13, x1: GARDEN.x0, z1: ROOM.z0 },
+    // behind the back wall only the mezzanine is open, up its stairs: walls
+    // round it, and the back wall with the railing over it along the front
+    { x0: ALCOVE.x1, z0: -13, x1: GARDEN.x0, z1: MEZ.z0 },
+    // (the doorway's jamb stops short, since the walk grid fattens every rect)
+    { x0: ALCOVE.x1, z0: MEZ.z0, x1: MEZ.x0, z1: GATE.z0 - 0.2 },
+    { x0: MEZ.x1, z0: MEZ.z0, x1: GARDEN.x0, z1: ROOM.z0 },
+    { x0: STAIR.x1, z0: ROOM.z0 - T, x1: MEZ.x1, z1: ROOM.z0 },
     { x0: -9, z0: ALCOVE.z0, x1: ROOM.x0, z1: ROOM.z1 },
     { x0: GARDEN.x0, z0: ROOM.z0 - T, x1: GDOOR.x0, z1: ROOM.z0 },
     { x0: GDOOR.x1, z0: ROOM.z0 - T, x1: ROOM.x1, z1: ROOM.z0 },
-    { x0: ROOM.x1, z0: ROOM.z0, x1: 14, z1: BAY.z0 },
-    { x0: ROOM.x1, z0: BAY.z1, x1: 14, z1: ROOM.z1 },
-    { x0: BAY.x1, z0: BAY.z0, x1: 14, z1: BAY.z1 },
+    { x0: ROOM.x1, z0: ROOM.z0, x1: 14, z1: ROOM.z1 },
   );
 
   // front wall: low sill, big windows with a shoji-like grid, the door in the middle
   const SILL = 0.95;
   const HEAD = 2.85;
+  // high windows under the tall ceiling, kept clear of the name board outside
+  const TRANSOM = { y0: 3.55, y1: 4.6, clear: 1.75 };
+  // one glass for the whole front, so it all draws at once
+  const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide });
   // rain on the outside of the glass: beads that sit, grow, and now and then
   // run down leaving a fading trail. a small canvas per pane, redrawn ~12 times a second
   const drips = (x0: number, x1: number) => {
@@ -325,24 +429,38 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const front = (x0: number, x1: number) => {
     drips(x0, x1);
     slab(x0, x1, ROOM.z1, ROOM.z1 + T, 0, SILL, plaster, false);
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD, ROOM.h, plaster, false);
-    const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide });
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD, RAIL, plaster, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, RAIL, TRANSOM.y0, upperPlaster, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, TRANSOM.y1, ROOM.h, upperPlaster, false);
+    const tx0 = x1 < 0 ? x0 : Math.max(x0, TRANSOM.clear);
+    const tx1 = x1 < 0 ? Math.min(x1, -TRANSOM.clear) : x1;
+    if (x1 < 0) slab(tx1, x1, ROOM.z1, ROOM.z1 + T, TRANSOM.y0, TRANSOM.y1, upperPlaster, false);
+    else slab(x0, tx0, ROOM.z1, ROOM.z1 + T, TRANSOM.y0, TRANSOM.y1, upperPlaster, false);
+    add(new THREE.PlaneGeometry(tx1 - tx0, TRANSOM.y1 - TRANSOM.y0), glass, (tx0 + tx1) / 2, (TRANSOM.y0 + TRANSOM.y1) / 2, ROOM.z1 + 0.06, false);
+    const tn = Math.max(1, Math.round((tx1 - tx0) / 0.9));
+    for (let i = 0; i <= tn; i++) {
+      const x = tx0 + ((tx1 - tx0) * i) / tn;
+      slab(x - 0.03, x + 0.03, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, TRANSOM.y0, TRANSOM.y1, iron, false);
+    }
+    slab(tx0, tx1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, TRANSOM.y0 - 0.04, TRANSOM.y0, iron, false);
+    slab(tx0, tx1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, TRANSOM.y1, TRANSOM.y1 + 0.04, iron, false);
     add(new THREE.PlaneGeometry(x1 - x0, HEAD - SILL), glass, (x0 + x1) / 2, (SILL + HEAD) / 2, ROOM.z1 + 0.06, false);
     // mullions: a post every ~1.2 m, one rail across the top third
     const n = Math.round((x1 - x0) / 1.2);
     for (let i = 0; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n;
-      slab(x - 0.03, x + 0.03, ROOM.z1, ROOM.z1 + T, SILL, HEAD, iron, false);
+      slab(x - 0.03, x + 0.03, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, SILL, HEAD, iron, false);
     }
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.5, HEAD - 0.46, iron, false);
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.04, HEAD, iron, false);
+    slab(x0, x1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, HEAD - 0.5, HEAD - 0.46, iron, false);
+    slab(x0, x1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, HEAD - 0.04, HEAD, iron, false);
     slab(x0, x1, ROOM.z1 - 0.02, ROOM.z1 + T + 0.02, SILL - 0.03, SILL + 0.03, woodLight, false);
   };
   front(ROOM.x0, DOOR.x0 - 0.1);
   front(DOOR.x1 + 0.1, ROOM.x1);
-  slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
-  slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
-  slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, ROOM.h, plaster, false);
+  slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, 0, ROOM.h, iron, false);
+  slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, 0, ROOM.h, iron, false);
+  slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, RAIL, plaster, false);
+  slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, RAIL, ROOM.h, upperPlaster, false);
   obstacles.push({ x0: ROOM.x0, z0: ROOM.z1, x1: DOOR.x0, z1: ROOM.z1 + T }, { x0: DOOR.x1, z0: ROOM.z1, x1: ROOM.x1, z1: ROOM.z1 + T });
 
   // ── the café's face to the street: charred-timber cladding below and above
@@ -367,7 +485,11 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     };
     for (const [x0, x1] of [[ROOM.x0, DOOR.x0 - 0.1], [DOOR.x1 + 0.1, ROOM.x1]]) {
       clad(x0, x1, 0, SILL - 0.04);
-      clad(x0, x1, HEAD, ROOM.h);
+      clad(x0, x1, HEAD, TRANSOM.y0);
+      clad(x0, x1, TRANSOM.y1, ROOM.h);
+      // beside the name board the timber runs on unbroken
+      if (x1 < 0) clad(-TRANSOM.clear, x1, TRANSOM.y0, TRANSOM.y1);
+      else clad(x0, TRANSOM.clear, TRANSOM.y0, TRANSOM.y1);
     }
     clad(DOOR.x0 - 0.1, DOOR.x1 + 0.1, 2.3, ROOM.h);
     // a stone step at the door
@@ -376,10 +498,10 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     // the eave: a deep timber canopy the length of the front, a dark tile edge,
     // and a strip of warm light under it washing down the glass
     const EAVE = 0.95;
-    slab(ROOM.x0 - 0.1, ROOM.x1 + 0.1, OUT, OUT + EAVE, ROOM.h - 0.02, ROOM.h + 0.1, lambert("#5a4230"));
-    slab(ROOM.x0 - 0.15, ROOM.x1 + 0.15, OUT + EAVE - 0.08, OUT + EAVE + 0.04, ROOM.h + 0.06, ROOM.h + 0.2, lambert("#2c3038"));
-    for (let x = ROOM.x0 + 0.4; x < ROOM.x1; x += 0.8) slab(x - 0.03, x + 0.03, OUT, OUT + EAVE, ROOM.h - 0.08, ROOM.h - 0.02, lambert("#4a3424"), false);
-    add(new THREE.BoxGeometry(ROOM.x1 - ROOM.x0 - 0.4, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: "#ffd59a" }), 0, ROOM.h - 0.035, OUT + 0.2, false);
+    slab(ROOM.x0 - 0.1, ROOM.x1 + 0.1, OUT, OUT + EAVE, EAVE_Y - 0.02, EAVE_Y + 0.1, lambert("#5a4230"));
+    slab(ROOM.x0 - 0.15, ROOM.x1 + 0.15, OUT + EAVE - 0.08, OUT + EAVE + 0.04, EAVE_Y + 0.06, EAVE_Y + 0.2, lambert("#2c3038"));
+    for (let x = ROOM.x0 + 0.4; x < ROOM.x1; x += 0.8) slab(x - 0.03, x + 0.03, OUT, OUT + EAVE, EAVE_Y - 0.08, EAVE_Y - 0.02, lambert("#4a3424"), false);
+    add(new THREE.BoxGeometry(ROOM.x1 - ROOM.x0 - 0.4, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: "#ffd59a" }), 0, EAVE_Y - 0.035, OUT + 0.2, false);
 
     // the name board over the eave, lit from below
     const name = pixelTexture(160, 28, (g) => {
@@ -397,8 +519,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillStyle = "#d8b880";
       g.fillText("coffee · tea · tavli", 80, 22);
     });
-    add(new THREE.PlaneGeometry(2.9, 0.52), new THREE.MeshBasicMaterial({ map: name }), 0, ROOM.h + 0.55, OUT + 0.03, false);
-    slab(-1.5, 1.5, OUT, OUT + 0.02, ROOM.h + 0.27, ROOM.h + 0.29, lambert("#2a2622"), false);
+    add(new THREE.PlaneGeometry(2.9, 0.52), new THREE.MeshBasicMaterial({ map: name }), 0, EAVE_Y + 0.55, OUT + 0.03, false);
+    slab(-1.5, 1.5, OUT, OUT + 0.02, EAVE_Y + 0.27, EAVE_Y + 0.29, lambert("#2a2622"), false);
 
     // red paper lanterns either side of the door
     const lanternTex = pixelTexture(8, 16, (g) => {
@@ -410,10 +532,10 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillRect(3, 5, 2, 6);
     });
     for (const x of [DOOR.x0 - 0.45, DOOR.x1 + 0.45]) {
-      add(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 4), iron, x, ROOM.h - 0.17, OUT + 0.45, false);
-      const l = add(new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1.35, 1), new THREE.MeshBasicMaterial({ map: lanternTex }), x, ROOM.h - 0.55, OUT + 0.45, false);
+      add(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 4), iron, x, EAVE_Y - 0.17, OUT + 0.45, false);
+      const l = add(new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1.35, 1), new THREE.MeshBasicMaterial({ map: lanternTex }), x, EAVE_Y - 0.55, OUT + 0.45, false);
       l.rotation.y = 0.6;
-      for (const dy of [-0.24, 0.24]) add(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10), lambert("#1e1a18"), x, ROOM.h - 0.55 + dy, OUT + 0.45, false);
+      for (const dy of [-0.24, 0.24]) add(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10), lambert("#1e1a18"), x, EAVE_Y - 0.55 + dy, OUT + 0.45, false);
     }
 
     // a wooden bench under the right-hand window
@@ -468,17 +590,16 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     obstacles.push({ x0: -1.95, x1: -1.35, z0: OUT + 0.85, z1: OUT + 1.45 });
   }
 
-  // pale flat ceiling over the main room
-  add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), ceilingMat, 0, ROOM.h, 0, false);
 
   // ── seats ──
   const pickGeo = new THREE.BoxGeometry(0.62, 1.3, 0.62).translate(0, 0.65, 0);
   const pickMat = new THREE.MeshBasicMaterial({ visible: false });
-  const addSeat = (label: string, x: number, z: number, yaw: number, height: number, deskHeight: number, reach = 0.5) => {
+  const addSeat = (label: string, x: number, z: number, yaw: number, height: number, deskHeight: number, reach = 0.5, level = 0) => {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const pick = new THREE.Mesh(pickGeo, pickMat);
-    pick.position.set(x, 0, z);
+    // from the floor up (the mezzanine and balcony are a storey up)
+    pick.position.set(x, height > 1.5 ? height - 0.49 : Math.min(0, height - 0.49), z);
     group.add(pick);
     const seat: Seat = {
       id: seats.length,
@@ -490,6 +611,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       stand: new THREE.Vector2(x - fx * 0.55, z - fz * 0.55),
       desk: new THREE.Vector3(x + fx * reach, deskHeight, z + fz * reach),
       pick,
+      level,
     };
     pick.userData.seat = seat;
     seats.push(seat);
@@ -520,11 +642,11 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     parts.push(new THREE.TorusGeometry(0.16, 0.012, 4, 10).rotateX(Math.PI / 2).translate(0, 0.28, 0));
     return merge(parts);
   })();
-  const chair = (x: number, z: number, yaw: number) => {
-    const m = add(chairGeo, wood, x, 0, z);
+  const chair = (x: number, z: number, yaw: number, y = 0) => {
+    const m = add(chairGeo, wood, x, y, z);
     m.rotation.y = yaw;
   };
-  const stool = (x: number, z: number) => add(stoolGeo, wood, x, 0, z);
+  const stool = (x: number, z: number, y = 0) => add(stoolGeo, wood, x, y, z);
 
   const tableGeo = (w: number, d: number, h: number) => {
     const parts = [new THREE.BoxGeometry(w, 0.05, d).translate(0, h, 0)];
@@ -533,48 +655,253 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
 
   const TABLE_H = 0.74;
-  const tables: { x: number; z: number }[] = [];
-  // a table along x with chairs on its two long sides
-  const table = (name: string, x: number, z: number, w: number, d: number, perSide: number) => {
-    add(tableGeo(w, d, TABLE_H), woodLight, x, 0, z);
-    obstacles.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2 });
-    tables.push({ x, z });
+  // where the props go: x, z and the table top's height if it isn't a usual table
+  const tables: { x: number; z: number; top?: number }[] = [];
+
+  // a deep sofa: timber frame, madder cushions. faces +z before turning
+  const fabric = lambert("#6e3328");
+  const frame = lambert("#3a2a20");
+  const sofa = (x: number, z: number, len: number, yaw: number, y = 0, solid = obstacles) => {
+    const body: THREE.BufferGeometry[] = [];
+    const soft: THREE.BufferGeometry[] = [];
+    const b = (to: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number) => to.push(new THREE.BoxGeometry(w, h, d).translate(px, py, pz));
+    b(body, len, 0.22, 0.78, 0, 0.11, 0);
+    b(soft, len - 0.3, 0.16, 0.6, 0, 0.3, 0.06);
+    b(soft, len - 0.3, 0.42, 0.18, 0, 0.5, -0.27);
+    for (const sx of [-1, 1]) b(body, 0.15, 0.36, 0.78, sx * (len / 2 - 0.075), 0.4, 0);
+    for (const [parts, mat] of [[body, frame], [soft, fabric]] as const) {
+      const m = add(merge(parts).rotateY(yaw), mat, x, y, z);
+      m.castShadow = true;
+    }
+    const c = Math.abs(Math.cos(yaw));
+    const hw = (len / 2) * c + 0.39 * (1 - c);
+    const hd = (len / 2) * (1 - c) + 0.39 * c;
+    solid.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd });
+  };
+
+  // the main floor. seat ids follow the order seats are added here: the
+  // tables for two first, then the tables for four from id 4
+
+  // a table with chairs on its two sides along z
+  // (y is the floor it stands on, and solid where it blocks the way: the gallery has its own)
+  const table = (name: string, x: number, z: number, w: number, d: number, perSide: number, y = 0, solid = obstacles, level = 0) => {
+    add(tableGeo(w, d, TABLE_H), woodLight, x, y, z);
+    solid.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2 });
+    tables.push({ x, z, top: y + TABLE_H + 0.025 });
     // the table's notebook: in the middle of a long table, off to one side of a small one
-    if (perSide > 1) notebookAt(name, x, z, 0.08);
-    else notebookAt(name, x + w / 2 - 0.12, z, Math.PI / 2 - 0.1);
+    if (perSide > 1) notebookAt(name, x, z, 0.08, y + TABLE_H);
+    else notebookAt(name, x + w / 2 - 0.12, z, Math.PI / 2 - 0.1, y + TABLE_H);
     const off = d / 2 + 0.3;
     for (let i = 0; i < perSide; i++) {
       const cx = perSide === 1 ? x : x - w / 4 + (i * w) / 2;
-      chair(cx, z - off, 0);
-      addSeat(name, cx, z - off + 0.02, 0, 0.49, TABLE_H + 0.03, 0.42);
-      chair(cx, z + off, Math.PI);
-      addSeat(name, cx, z + off - 0.02, Math.PI, 0.49, TABLE_H + 0.03, 0.42);
+      chair(cx, z - off, 0, y);
+      addSeat(name, cx, z - off + 0.02, 0, y + 0.49, y + TABLE_H + 0.03, 0.42, level);
+      chair(cx, z + off, Math.PI, y);
+      addSeat(name, cx, z + off - 0.02, Math.PI, y + 0.49, y + TABLE_H + 0.03, 0.42, level);
     }
   };
-  table("table by the counter", -2.4, -0.5, 1.3, 0.8, 2);
-  table("middle table", 0.1, -0.5, 0.7, 0.7, 1);
-  table("table by the plants", 2.7, -0.5, 1.3, 0.8, 2);
-  table("corner table", -2.4, 1.9, 0.7, 0.7, 1);
-  table("table near the door", 2.7, 1.9, 0.7, 0.7, 1);
+  // two square tables for two, centre right, then two for four on the left
+  table("table for two", 2.3, -0.3, 0.7, 0.7, 1);
+  table("table for two by the door", 2.3, 1.75, 0.7, 0.7, 1);
+  table("table by the stairs", -1.6, -0.35, 1.3, 0.8, 2);
+  table("table by the window", -1.6, 1.85, 1.3, 0.8, 2);
 
-  // a two-top on the right with chairs facing each other across x
-  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, 6.2, 0, -0.45);
-  obstacles.push({ x0: 5.85, z0: -0.8, x1: 6.55, z1: -0.1 });
-  tables.push({ x: 6.2, z: -0.45 });
-  notebookAt("quiet table", 6.2, -0.45 + 0.23, 0.1);
-  chair(5.55, -0.45, Math.PI / 2);
-  addSeat("quiet table", 5.57, -0.45, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
-  chair(6.85, -0.45, -Math.PI / 2);
-  addSeat("quiet table", 6.83, -0.45, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+  // ── the gallery: the mezzanine's floor carried west over the roofs of the
+  // listening corner and the tatami room, open along its east edge to the hall.
+  // a bar to lean on along the rail, a bookcase on the wall, a table for four
+  // and a sofa nook at the front. it has its own walkable grid ──
+  const deckSolid: Rect[] = [];
+  {
+    const Y = GALLERY.y;
+    const NX = GALLERY.xNarrow;
+    const WX = GALLERY.xWide;
+    // floorboards, the same as the mezzanine's, so the two read as one floor
+    flat(GALLERY.x0, NX, GALLERY.z0, GALLERY.zJog, Y + 0.002, boardMat, 1.2);
+    flat(GALLERY.x0, WX, GALLERY.zJog, GALLERY.z1, Y + 0.002, boardMat, 1.2);
+    // the walls over it are plaster-toned and skirted, with a rail of their own,
+    // in place of the hall's change of tone (which would sit at floor level here)
+    slab(GALLERY.x0, GALLERY.x0 + 0.012, GALLERY.z0, GALLERY.z1, Y, Y + 1.95, plaster, false);
+    slab(GALLERY.x0, GALLERY.x0 + 0.016, GALLERY.z0, GALLERY.z1, Y, Y + 0.1, woodLight, false);
+    slab(GALLERY.x0, GALLERY.x0 + 0.04, GALLERY.z0, GALLERY.z1, Y + 1.92, Y + 1.98, railMat, false);
+    slab(GALLERY.x0, LC.x1, GALLERY.z0, GALLERY.z0 + 0.012, Y, Y + 1.95, plaster, false);
+    slab(GALLERY.x0, LC.x1, GALLERY.z0, GALLERY.z0 + 0.016, Y, Y + 0.1, woodLight, false);
+    slab(GALLERY.x0, LC.x1, GALLERY.z0, GALLERY.z0 + 0.04, Y + 1.92, Y + 1.98, railMat, false);
+    // boards across the threshold, over the roof, the sill and the mezzanine's edge that all end at this height
+    flat(LC.x1, MEZ.x0, GATE.z0, GATE.z1, Y + 0.004, boardMat, 1.2);
+    // the doorway to the mezzanine, framed in the same timber as its rail
+    for (const [z0, z1] of [[GATE.z0, GATE.z0 + 0.07], [GATE.z1 - 0.07, GATE.z1]]) slab(LC.x1 - 0.03, MEZ.x0 + 0.03, z0, z1, Y, Y + 2.1, beamMat, false);
+    slab(LC.x1 - 0.03, MEZ.x0 + 0.03, GATE.z0, GATE.z1, Y + 2.03, Y + 2.1, beamMat, false);
 
-  // ── tatami room along the left wall: raised floor, low tables, cushions,
-  // shoji screens closing it off at both ends and part of the open side ──
-  const TX0 = ROOM.x0;
-  const TX1 = -4.7;
-  const TZ0 = -2.3;
-  const TZ1 = 3.0;
-  const DAIS = 0.25;
-  slab(TX0, TX1, TZ0, TZ1, 0, DAIS, lambert("#4a3a2c"));
+    // the rail round the open edges: square balusters under a broad cap, like the mezzanine's
+    const gRail = (x0: number, z0: number, x1: number, z1: number) => {
+      const alongX = x1 - x0 > z1 - z0;
+      const n = Math.max(1, Math.round((alongX ? x1 - x0 : z1 - z0) / 0.14));
+      for (let i = 0; i <= n; i++) {
+        const x = alongX ? x0 + ((x1 - x0) * i) / n : (x0 + x1) / 2;
+        const z = alongX ? (z0 + z1) / 2 : z0 + ((z1 - z0) * i) / n;
+        slab(x - 0.018, x + 0.018, z - 0.018, z + 0.018, Y, Y + 0.95, wood, false);
+      }
+      slab(x0, x1, z0, z1, Y + 0.95, Y + 1.0, beamMat, false);
+    };
+    gRail(NX - 0.1, -4.5, NX, GALLERY.zJog);
+    gRail(NX - 0.1, GALLERY.zJog - 0.05, WX, GALLERY.zJog + 0.05);
+    gRail(WX - 0.1, GALLERY.zJog, WX, GALLERY.z1);
+    gRail(GALLERY.x0, GALLERY.z1 - 0.1, WX, GALLERY.z1);
+
+    // what's solid up here: the walls and rails (and the air beyond the narrow
+    // part's rail), then furniture as it goes in
+    deckSolid.push(
+      { x0: GALLERY.x0 - 1, z0: GALLERY.z0 - 1, x1: GALLERY.x0, z1: GALLERY.z1 + 1 },
+      { x0: GALLERY.x0, z0: GALLERY.z0 - 1, x1: WX + 0.5, z1: GALLERY.z0 },
+      { x0: LC.x1, z0: GALLERY.z0, x1: NX, z1: GATE.z0 },
+      { x0: LC.x1, z0: GATE.z1, x1: NX, z1: GALLERY.zJog },
+      { x0: NX, z0: GALLERY.z0, x1: WX + 0.5, z1: GALLERY.zJog },
+      { x0: WX - 0.1, z0: GALLERY.zJog, x1: WX + 0.5, z1: GALLERY.z1 },
+      { x0: GALLERY.x0, z0: GALLERY.z1 - 0.1, x1: WX, z1: GALLERY.z1 + 0.5 },
+    );
+
+    // a bar along the rail over the hall, four stools, facing out
+    const BAR = { x0: NX - 0.55, z0: -4.3, z1: -1.2 };
+    slab(BAR.x0, NX, BAR.z0, BAR.z1, Y + 1.0, Y + 1.05, woodLight);
+    deckSolid.push({ x0: BAR.x0, z0: BAR.z0, x1: NX, z1: BAR.z1 });
+    for (const z of [-3.9, -3.1, -2.3, -1.5]) {
+      stool(BAR.x0 - 0.38, z, Y);
+      addSeat("gallery bar", BAR.x0 - 0.38, z, Math.PI / 2, Y + 0.75, Y + 1.07, 0.6, 1);
+    }
+
+    // the old reading corner's kind of wall: books, floor to a little over head height
+    {
+      const [x0, x1, z0, z1] = [GALLERY.x0, GALLERY.x0 + 0.32, -4.4, -1.0];
+      slab(x0, x1, z0, z1, Y, Y + 1.75, caseMat);
+      for (const y of [0.1, 0.52, 0.94, 1.36]) {
+        slab(x0 + 0.02, x1, z0, z1, Y + y - 0.02, Y + y, woodLight, false);
+        for (let z = z0 + 0.06; z < z1 - 0.08; ) {
+          const w = 0.03 + rand() * 0.04;
+          const h = 0.24 + rand() * 0.12;
+          if (rand() < 0.88) add(new THREE.BoxGeometry(0.22, h, w), bookMats[Math.floor(rand() * bookMats.length)], x0 + 0.19, Y + y + h / 2, z + w / 2, false);
+          z += w + 0.005;
+        }
+      }
+      deckSolid.push({ x0, z0, x1, z1 });
+    }
+
+    // a table for four, and a sofa facing the hall across a low table
+    table("gallery table", -5.3, 0.15, 1.3, 0.8, 2, Y, deckSolid, 1);
+    sofa(-6.11, 2.2, 1.4, Math.PI / 2, Y, deckSolid);
+    for (const z of [1.85, 2.55]) addSeat("gallery sofa", -6.0, z, Math.PI / 2, Y + 0.4, Y + 0.39, 1.1, 1).stand.set(-5.4, z);
+    add(tableGeo(0.4, 0.9, 0.36), wood, -4.9, Y, 2.2);
+    deckSolid.push({ x0: -5.1, z0: 1.75, x1: -4.7, z1: 2.65 });
+    tables.push({ x: -4.9, z: 2.2, top: Y + 0.385 });
+  }
+
+  // ── the left side: two little rooms of dark timber inside the tall hall,
+  // each with a low ceiling of its own. at the back, three steps down, the
+  // listening corner; in front of it, raised, the tatami room ──
+  {
+    // the listening corner's pit: dark boards, lined round with timber,
+    // a ceiling at the same height as the alcove's, and a flat roof on top
+    flat(LC.x0, LC.x1, LC.z0, LC.z1, LC.y, boardMat, 1.2);
+    flat(LC.x0, LC.x1, LC.z0, LC.z1, LOW - 0.01, ceilingMat, 1, true);
+    slab(LC.x0 - T, LC.x1 + T, ALCOVE.z0 - T, LC.z1 + 0.06, LOW, LOW + 0.15, panel, false);
+    // its side toward the stairs, and the partition it shares with the tatami room
+    slab(LC.x1, LC.x1 + T, ROOM.z0, LC.steps.z0, LC.y, LOW, panel, false);
+    slab(LC.x1, LC.x1 + T, ALCOVE.z0, ROOM.z0, LC.y, 0, plaster, false);
+    slab(LC.x0, TAT.x1 + T, LC.z1 - 0.06, LC.z1 + 0.06, LC.y, LOW + 0.15, panel, false);
+    slab(LC.x0 - T, LC.x0, ALCOVE.z0, LC.z1, LC.y, 0, plaster, false);
+    // three steps down from the hall at its front right corner
+    for (let i = 1; i <= 2; i++) slab(LC.x1 - 0.3 * i, LC.x1 - 0.3 * (i - 1), LC.steps.z0, LC.z1 - 0.06, LC.y, -0.2 * i, boardMat);
+    slab(LC.x1 - 0.02, LC.x1, LC.steps.z0, LC.z1 - 0.06, -0.2, 0, woodLight, false);
+    obstacles.push({ x0: LC.x1, z0: ROOM.z0 + 0.35, x1: LC.x1 + T, z1: LC.steps.z0 }, { x0: LC.x0, z0: LC.z1 - 0.06, x1: TAT.x1 + T, z1: LC.z1 + 0.06 });
+
+    // an old ottoman rug: madder field, an indigo border, rows of gold medallions
+    const rug = pixelTexture(48, 72, (g) => {
+      g.fillStyle = "#2a2a48";
+      g.fillRect(0, 0, 48, 72);
+      g.fillStyle = "#e6d6b0";
+      g.fillRect(3, 3, 42, 66);
+      g.fillStyle = "#8a2a22";
+      g.fillRect(5, 5, 38, 62);
+      // a running border of little gold diamonds on the indigo
+      g.fillStyle = "#c99a3c";
+      for (let y = 2; y < 70; y += 4) {
+        g.fillRect(1, y, 1, 1);
+        g.fillRect(46, y, 1, 1);
+      }
+      for (let x = 2; x < 46; x += 4) {
+        g.fillRect(x, 1, 1, 1);
+        g.fillRect(x, 70, 1, 1);
+      }
+      // three medallions down the field: stepped diamonds, indigo heart
+      for (const cy of [18, 36, 54]) {
+        for (let r = 9; r >= 1; r -= 2) {
+          g.fillStyle = r === 9 ? "#c99a3c" : r === 7 ? "#5a1a18" : r === 5 ? "#e6d6b0" : r === 3 ? "#2a2a48" : "#c99a3c";
+          for (let d = -r; d <= r; d++) {
+            const w = r - Math.abs(d);
+            g.fillRect(24 - w, cy + d, w * 2 + 1, 1);
+          }
+        }
+      }
+      // little guls in the corners of the field
+      g.fillStyle = "#c99a3c";
+      for (const [x, y] of [[9, 9], [37, 9], [9, 61], [37, 61], [9, 27], [37, 27], [9, 45], [37, 45]]) g.fillRect(x, y, 3, 3);
+    });
+    const rugMesh = add(new THREE.PlaneGeometry(2.0, 3.0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rug }), -5.25, LC.y + 0.004, -3.6, false);
+    rugMesh.receiveShadow = true;
+
+    const SEAT = LC.y + 0.4;
+    // a long sofa against the left wall, facing into the room, a low table
+    // in front of it, and an armchair at the back turned toward it
+    sofa(-6.11, -3.2, 1.6, Math.PI / 2, LC.y);
+    for (const z of [-3.6, -2.8]) addSeat("listening corner", -6.0, z, Math.PI / 2, SEAT, LC.y + 0.39, 1.4).stand.set(-5.25, z);
+    add(tableGeo(0.4, 0.9, 0.36), wood, -4.55, LC.y, -3.2);
+    obstacles.push({ x0: -4.75, z0: -3.65, x1: -4.35, z1: -2.75 });
+    tables.push({ x: -4.55, z: -3.2 });
+    notebookAt("listening corner", -4.55, -3.2, Math.PI / 2, LC.y + 0.385);
+
+    // the music: a low cabinet on the back wall with the turntable on it, a
+    // speaker either end, and a crate of records on the floor beside it
+    const BZ = ALCOVE.z0;
+    const CX = -5.55;
+    const CH = LC.y + 0.5;
+    slab(CX - 0.6, CX + 0.6, BZ, BZ + 0.45, LC.y + 0.06, CH, wood);
+    slab(CX - 0.57, CX + 0.57, BZ + 0.45, BZ + 0.46, LC.y + 0.1, CH - 0.04, panel, false);
+    for (const x of [CX - 0.55, CX + 0.55]) slab(x - 0.03, x + 0.03, BZ + 0.03, BZ + 0.42, LC.y, LC.y + 0.06, iron, false);
+    obstacles.push({ x0: CX - 0.6, z0: BZ, x1: CX + 0.6, z1: BZ + 0.45 });
+    // the deck: plinth, platter, a black record with a red label, the arm
+    slab(CX - 0.24, CX + 0.24, BZ + 0.06, BZ + 0.42, CH, CH + 0.07, woodLight, false);
+    add(new THREE.CylinderGeometry(0.155, 0.155, 0.015, 20), frame, CX - 0.04, CH + 0.078, BZ + 0.24, false);
+    add(new THREE.CylinderGeometry(0.15, 0.15, 0.006, 20), lambert("#141416"), CX - 0.04, CH + 0.089, BZ + 0.24, false);
+    add(new THREE.CylinderGeometry(0.045, 0.045, 0.008, 12), fabric, CX - 0.04, CH + 0.09, BZ + 0.24, false);
+    const arm = add(new THREE.BoxGeometry(0.012, 0.012, 0.24), iron, CX + 0.15, CH + 0.105, BZ + 0.22, false);
+    arm.rotation.y = 0.35;
+    add(new THREE.CylinderGeometry(0.02, 0.025, 0.04, 8), iron, CX + 0.18, CH + 0.09, BZ + 0.33, false);
+    // speakers: dark boxes, a pale cone in each
+    for (const x of [CX - 0.43, CX + 0.43]) {
+      slab(x - 0.12, x + 0.12, BZ + 0.08, BZ + 0.36, CH, CH + 0.38, frame);
+      for (const [y, r] of [[0.13, 0.075], [0.3, 0.03]]) {
+        const c = add(new THREE.CircleGeometry(r, 12), woodLight, x, CH + y, BZ + 0.361, false);
+        c.rotation.y = 0;
+      }
+    }
+    // a crate of records, sleeves of all colours standing in it
+    const RX = CX + 0.95;
+    slab(RX - 0.2, RX + 0.2, BZ + 0.08, BZ + 0.4, LC.y, LC.y + 0.26, woodLight);
+    const sleeves = [fabric, panel, iron, frame, woodLight, wood];
+    for (let i = 0; i < 9; i++) slab(RX - 0.17 + i * 0.038, RX - 0.17 + i * 0.038 + 0.012, BZ + 0.1, BZ + 0.38, LC.y + 0.1, LC.y + 0.4, sleeves[i % sleeves.length], false);
+    obstacles.push({ x0: RX - 0.2, z0: BZ, x1: RX + 0.2, z1: BZ + 0.4 });
+    sofa(-4.45, -4.6, 0.9, -Math.PI / 2, LC.y);
+    addSeat("listening corner", -4.55, -4.6, -Math.PI / 2, SEAT, LC.y + 0.39, 0.5).stand.set(-5.2, -4.6);
+    // a floor lamp in the front corner, by the way down
+    obstacles.push({ x0: -6.3, z0: -0.9, x1: -6.0, z1: -0.6 });
+    add(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 10), iron, -6.15, LC.y + 0.015, -0.75);
+    add(new THREE.CylinderGeometry(0.012, 0.012, 1.45, 5), iron, -6.15, LC.y + 0.74, -0.75);
+    add(new THREE.CylinderGeometry(0.2, 0.24, 0.3, 12, 1, true), new THREE.MeshLambertMaterial({ color: "#e8c89a", emissive: "#ffb870", emissiveIntensity: 0.55, side: THREE.DoubleSide }), -6.15, LC.y + 1.55, -0.75, false);
+  }
+
+  // ── the tatami room: raised on a dais, shoji along its open sides, a long
+  // low table with cushions either side, and the mural on its back wall ──
+  const DAIS = TAT.y;
+  slab(TAT.x0, TAT.x1, TAT.z0 + 0.06, TAT.z1 - 0.12, 0, DAIS, lambert("#4a3a2c"));
   const tatami = pixelTexture(
     32,
     64,
@@ -588,22 +915,33 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillRect(0, 0, 2, 64);
       g.fillRect(30, 0, 2, 64);
     },
-    [(TX1 - TX0) / 0.9, (TZ1 - TZ0) / 1.8],
+    [(TAT.x1 - TAT.x0) / 0.9, (TAT.z1 - TAT.z0) / 1.8],
   );
-  add(new THREE.PlaneGeometry(TX1 - TX0, TZ1 - TZ0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tatami }), (TX0 + TX1) / 2, DAIS + 0.002, (TZ0 + TZ1) / 2, false);
-  obstacles.push({ x0: TX0, z0: TZ0, x1: TX1, z1: TZ1 });
+  add(new THREE.PlaneGeometry(TAT.x1 - TAT.x0, TAT.z1 - TAT.z0 - 0.18).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tatami }), (TAT.x0 + TAT.x1) / 2, DAIS + 0.002, (TAT.z0 + TAT.z1 - 0.06) / 2, false);
+  // its own pale ceiling of thin battens, and the roof over it
+  flat(TAT.x0, TAT.x1, TAT.z0, TAT.z1, LOW - 0.01, ceilingMat, 1, true);
+  slab(TAT.x0 - T, TAT.x1 + T, TAT.z0, TAT.z1 + 0.06, LOW, LOW + 0.15, panel, false);
+  for (let x = TAT.x0 + 0.45; x < TAT.x1; x += 0.45) slab(x - 0.02, x + 0.02, TAT.z0, TAT.z1, LOW - 0.05, LOW, woodLight, false);
+  // a stepping stone at the way in
+  slab(TAT.x1 + T + 0.02, TAT.x1 + T + 0.42, TAT.door.z0 + 0.25, TAT.door.z1 - 0.25, 0, 0.1, lambert("#7a7670"), false);
+
   const LOW_H = DAIS + 0.33;
   const cushionMats = ["#2f3d5c", "#7a3e2e"].map((c) => lambert(c));
-  for (const [tz, n] of [[-0.95, 0], [1.65, 1]] as const) {
-    const tx = -5.75;
-    add(tableGeo(0.7, 1.1, 0.33), woodLight, tx, DAIS, tz);
-    for (const dz of [-0.28, 0.28]) {
-      const z = tz + dz;
-      add(new THREE.BoxGeometry(0.46, 0.07, 0.46), cushionMats[n], -5.0, DAIS + 0.035, z);
-      const seat = addSeat("tatami room", -5.02, z, -Math.PI / 2, DAIS + 0.08, LOW_H + 0.02, 0.4);
-      // step up from the floor at the edge of the dais
-      seat.stand.set(-4.35, z);
-    }
+  {
+    const tx = -5.05;
+    const tz = 1.35;
+    add(tableGeo(0.7, 1.4, 0.33), woodLight, tx, DAIS, tz);
+    obstacles.push({ x0: tx - 0.35, z0: tz - 0.7, x1: tx + 0.35, z1: tz + 0.7 });
+    tables.push({ x: tx, z: tz });
+    for (const [side, n] of [[1, 0], [-1, 1]] as const)
+      for (const dz of [-0.4, 0.4]) {
+        const z = tz + dz;
+        const x = tx + side * 0.63;
+        add(new THREE.BoxGeometry(0.46, 0.07, 0.46), cushionMats[n], x, DAIS + 0.035, z);
+        const seat = addSeat("tatami room", x, z, side > 0 ? -Math.PI / 2 : Math.PI / 2, DAIS + 0.08, LOW_H + 0.02, 0.4);
+        // kneel down from the strip of open mat beside the table
+        seat.stand.set(x + side * 0.55, z);
+      }
   }
   // shoji: pale frames, paper with a lattice, faintly lit from inside
   const shojiTex = pixelTexture(24, 48, (g) => {
@@ -621,59 +959,212 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     for (const [px, pz] of [[x0, z0], [x1, z1]]) slab(px - 0.03, px + 0.03, pz - 0.03, pz + 0.03, DAIS, DAIS + 1.9, woodLight, false);
     slab(Math.min(x0, x1) - 0.03, Math.max(x0, x1) + 0.03, Math.min(z0, z1) - 0.03, Math.max(z0, z1) + 0.03, DAIS + 1.86, DAIS + 1.92, woodLight, false);
   };
-  shoji(TX0, TZ0, TX1, TZ0);
-  shoji(TX0, TZ1, TX1, TZ1);
-
-  // ── the mural wall: the tatami room's whole back wall, for everyone to
-  // paint on together (the painting itself is drawn at run time) ──
-  const muralWall = surface(1060, 590);
   {
-    const w = TZ1 - TZ0;
-    const h = ROOM.h - DAIS;
-    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), TX0 + 0.012, DAIS + h / 2, (TZ0 + TZ1) / 2, false);
-    m.rotation.y = Math.PI / 2;
+    const X = TAT.x1 + T / 2;
+    const Z = TAT.z1 - 0.06;
+    // the right side: a solid stretch (the pegboard hangs on it), the way in, then shoji
+    slab(TAT.x1, TAT.x1 + T, TAT.z0 + 0.06, TAT.door.z0, 0, LOW, panel, false);
+    shoji(X, TAT.door.z1, X, Z);
+    // the front, onto the window seats: shoji all along
+    shoji(TAT.x0, Z, TAT.x1 + T, Z);
+    // a solid frieze above the shoji and the way in, up to the ceiling
+    slab(TAT.x1, TAT.x1 + T, TAT.door.z0, TAT.z1, DAIS + 1.92, LOW, panel, false);
+    slab(TAT.x0, TAT.x1 + T, TAT.z1 - 0.12, TAT.z1, DAIS + 1.92, LOW, panel, false);
+    slab(TAT.x0, TAT.x1 + T, TAT.z1 - 0.12, TAT.z1, 0, DAIS, panel, false);
+    obstacles.push({ x0: TAT.x1, z0: TAT.z0, x1: TAT.x1 + T, z1: TAT.door.z0 }, { x0: TAT.x1, z0: TAT.door.z1, x1: TAT.x1 + T, z1: TAT.z1 }, { x0: TAT.x0, z0: TAT.z1 - 0.12, x1: TAT.x1 + T, z1: TAT.z1 });
+  }
+
+  // ── the mural wall: the long flat right wall, for everyone to paint on
+  // together (the painting itself is drawn at run time), lit from above ──
+  const muralWall = surface(1060, 590);
+  // it runs right down to the floor
+  const MURAL = { z0: -3.5, z1: 1.0, y0: 0.005 };
+  {
+    const { z0, z1, y0 } = MURAL;
+    const w = z1 - z0;
+    const X = ROOM.x1;
+    // the canvas's own shape, whatever the wall
+    const h = (w * 590) / 1060;
+    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), X - 0.012, y0 + h / 2, (z0 + z1) / 2, false);
+    m.rotation.y = -Math.PI / 2;
     muralPick = m;
-    // a thin wooden rail along the foot of it
-    slab(TX0, TX0 + 0.04, TZ0, TZ1, DAIS, DAIS + 0.06, woodLight, false);
+    // a rail along the top, thin posts at the ends down to the floor
+    slab(X - 0.05, X, z0 - 0.05, z1 + 0.05, y0 + h, y0 + h + 0.05, railMat, false);
+    for (const z of [z0 - 0.03, z1 + 0.03]) slab(X - 0.04, X, z - 0.02, z + 0.02, 0, y0 + h, railMat, false);
   }
-  shoji(TX1, TZ1 - 0.9, TX1, TZ1);
 
-  // ── reading alcove: a bookshelf along its back wall and a two-top ──
-  const shelfX0 = ALCOVE.x0 + 0.2;
-  const shelfX1 = ALCOVE.x0 + 1.8;
-  const SZ = ALCOVE.z0;
-  slab(shelfX0, shelfX1, SZ, SZ + 0.32, 0, 1.75, lambert("#8c7458"));
-  const bookCols = ["#6b3a2e", "#2f4a5a", "#c9b27a", "#3e5a40", "#d8d0c0", "#4a3a5a"];
-  for (const y of [0.1, 0.52, 0.94, 1.36]) {
-    slab(shelfX0, shelfX1, SZ + 0.02, SZ + 0.32, y - 0.02, y, woodLight, false);
-    for (let x = shelfX0 + 0.06; x < shelfX1 - 0.08; ) {
-      const w = 0.03 + rand() * 0.04;
-      const h = 0.24 + rand() * 0.12;
-      if (rand() < 0.88) add(new THREE.BoxGeometry(w, h, 0.22), lambert(bookCols[Math.floor(rand() * bookCols.length)]), x + w / 2, y + h / 2, SZ + 0.18, false);
-      x += w + 0.005;
+  // ── the tall main room: the boards of the floor above, joists on heavy
+  // beams, and the services run in plain sight under them ──
+  {
+    const deck = pixelTexture(
+      32,
+      32,
+      (g) => {
+        const r = rng(11);
+        for (let y = 0; y < 32; y += 4) {
+          const v = 52 + Math.floor(r() * 10);
+          g.fillStyle = `rgb(${v + 8},${v},${v - 8})`;
+          g.fillRect(0, y, 32, 4);
+          g.fillStyle = "#2a2320";
+          g.fillRect(0, y, 32, 1);
+        }
+      },
+      [(ROOM.x1 - ROOM.x0) / 2, (ROOM.z1 - ROOM.z0) / 2],
+    );
+    add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ map: deck }), 0, ROOM.h, 0, false);
+    // main beams span front to back, off the room's centre line so it doesn't feel mirrored
+    for (const x of [-4.4, -1.6, 1.2, 3.9]) {
+      slab(x - 0.12, x + 0.12, ROOM.z0, ROOM.z1, BEAM.y0, BEAM.y1, beamMat, false);
+      // a short timber corbel under each end where it meets the wall
+      for (const [z0, z1] of [[ROOM.z0, ROOM.z0 + 0.35], [ROOM.z1 - 0.35, ROOM.z1]]) slab(x - 0.09, x + 0.09, z0, z1, BEAM.y0 - 0.22, BEAM.y0, beamMat, false);
     }
+    // beams along the front and back walls carry the joist ends
+    slab(ROOM.x0, ROOM.x1, ROOM.z0, ROOM.z0 + 0.2, BEAM.y0 + 0.1, BEAM.y1, beamMat, false);
+    slab(ROOM.x0, ROOM.x1, ROOM.z1 - 0.2, ROOM.z1, BEAM.y0 + 0.1, BEAM.y1, beamMat, false);
+    // joists across the beams
+    for (let z = ROOM.z0 + 0.45; z < ROOM.z1 - 0.3; z += 0.6) slab(ROOM.x0, ROOM.x1, z - 0.04, z + 0.04, BEAM.y1, ROOM.h, beamMat, false);
+
+    // a round galvanised duct across the back half, hung on straps, with
+    // ceiling diffusers, turning up into the floor above at the left
+    const galv = lambert("#7e8286");
+    const DUCT = { z: -2.6, y: ROOM.h - 0.95, r: 0.18, x0: -3.2, x1: 5.4 };
+    add(new THREE.CylinderGeometry(DUCT.r, DUCT.r, DUCT.x1 - DUCT.x0, 12).rotateZ(Math.PI / 2), galv, (DUCT.x0 + DUCT.x1) / 2, DUCT.y, DUCT.z, false);
+    for (let x = DUCT.x0 + 0.6; x < DUCT.x1; x += 1.2) {
+      add(new THREE.CylinderGeometry(DUCT.r + 0.015, DUCT.r + 0.015, 0.05, 12).rotateZ(Math.PI / 2), galv, x, DUCT.y, DUCT.z, false);
+      // the strap up to the joists
+      slab(x - 0.01, x + 0.01, DUCT.z - 0.01, DUCT.z + 0.01, DUCT.y + DUCT.r, BEAM.y1, iron, false);
+    }
+    for (const x of [-0.6, 2.4, 4.8]) {
+      add(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 10), galv, x, DUCT.y - DUCT.r - 0.04, DUCT.z, false);
+      add(new THREE.CylinderGeometry(0.14, 0.14, 0.025, 12), galv, x, DUCT.y - DUCT.r - 0.1, DUCT.z, false);
+    }
+    add(new THREE.SphereGeometry(DUCT.r, 10, 8), galv, DUCT.x0, DUCT.y, DUCT.z, false);
+    add(new THREE.SphereGeometry(DUCT.r, 10, 8), galv, DUCT.x1, DUCT.y, DUCT.z, false);
+    add(new THREE.CylinderGeometry(DUCT.r, DUCT.r, ROOM.h - DUCT.y, 12), galv, DUCT.x0, (ROOM.h + DUCT.y) / 2, DUCT.z, false);
+
+    // ── steep wooden stairs up beside the listening corner, open treads on
+    // a heavy stringer, a rail on the open side ──
+    {
+      const rise = MEZ.y / STAIR.risers;
+      const tread = (STAIR.z1 - STAIR.z0) / STAIR.risers;
+      for (let i = 0; i < STAIR.risers; i++) {
+        const top = (i + 1) * rise;
+        const z1 = STAIR.z1 - i * tread;
+        slab(STAIR.x0, STAIR.x1 - 0.06, z1 - tread - 0.02, z1, top - 0.05, top, wood);
+      }
+      const run = STAIR.z1 - STAIR.z0;
+      const len = Math.hypot(run, MEZ.y);
+      const pitch = Math.atan2(MEZ.y, run);
+      const zc = (STAIR.z0 + STAIR.z1) / 2;
+      const along = (w: number, h: number, x: number, y: number, l: number) => {
+        const m = add(new THREE.BoxGeometry(w, h, l), beamMat, x, y, zc, false);
+        m.rotation.x = pitch;
+      };
+      // the stringer under the open side (short of the floor and the
+      // mezzanine's edge, so its ends don't poke through), and the rail over it
+      along(0.07, 0.26, STAIR.x1 - 0.04, MEZ.y / 2 - 0.12, len - 0.25);
+      along(0.06, 0.06, STAIR.x1 - 0.04, MEZ.y / 2 + 0.88, len);
+      for (let i = 1; i < STAIR.risers; i += 3) {
+        const z = STAIR.z1 - (i + 0.5) * tread;
+        slab(STAIR.x1 - 0.06, STAIR.x1 - 0.02, z - 0.02, z + 0.02, (i + 1) * rise, (i + 1) * rise + 0.9, iron, false);
+      }
+      obstacles.push({ x0: STAIR.x1 - 0.06, z0: STAIR.z0, x1: STAIR.x1, z1: STAIR.z1 });
+    }
+
+    // ── the mezzanine over the kitchen: a quiet loft for studying, with a
+    // railing along its front over the counter and a door onto a balcony ──
+    {
+      slab(MEZ.x0 - T, MEZ.x1, MEZ.z0, ROOM.z0, MEZ_UNDER, MEZ.y, beamMat, false);
+      flat(MEZ.x0, MEZ.x1, MEZ.z0, ROOM.z0, MEZ.y + 0.002, boardMat, 1.2);
+      add(new THREE.PlaneGeometry(MEZ.x1 - MEZ.x0 + T, ROOM.z0 - MEZ.z0).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ map: deck }), (MEZ.x0 + MEZ.x1) / 2, ROOM.h, (MEZ.z0 + ROOM.z0) / 2, false);
+      // its back wall and the short side wall behind the listening corner's alcove
+      slab(MEZ.x0 - T, MEZ.x1, MEZ.z0 - T, MEZ.z0, MEZ_UNDER, MEZ.y + 2.1, plaster, false);
+      slab(MEZ.x0 - T, MEZ.x1, MEZ.z0 - T, MEZ.z0, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
+      slab(MEZ.x0 - T, MEZ.x0, MEZ.z0, ALCOVE.z0 - T, MEZ_UNDER, MEZ.y + 2.1, plaster, false);
+      slab(MEZ.x0 - T, MEZ.x0, MEZ.z0, ALCOVE.z0 - T, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
+      slab(MEZ.x0, MEZ.x1, MEZ.z0, MEZ.z0 + 0.04, MEZ.y + 2.07, MEZ.y + 2.13, railMat, false);
+      // the railing: a deep fascia, square balusters, a broad timber cap
+      const RZ = ROOM.z0 - T / 2;
+      slab(STAIR.x1, MEZ.x1, ROOM.z0 - T, ROOM.z0 + 0.02, MEZ_UNDER, MEZ.y + 0.04, beamMat, false);
+      for (let x = STAIR.x1 + 0.06; x < MEZ.x1; x += 0.14) slab(x - 0.018, x + 0.018, RZ - 0.018, RZ + 0.018, MEZ.y, MEZ.y + 0.95, wood, false);
+      slab(STAIR.x1, MEZ.x1, RZ - 0.06, RZ + 0.06, MEZ.y + 0.95, MEZ.y + 1.0, beamMat, false);
+
+      // two study desks against the back wall, each with a lamp and a chair
+      const shade = new THREE.MeshLambertMaterial({ color: "#2a3a30", emissive: "#ffc070", emissiveIntensity: 0.25, side: THREE.DoubleSide });
+      for (const x of [-2.6, -0.9]) {
+        add(tableGeo(1.1, 0.55, TABLE_H), wood, x, MEZ.y, MEZ.z0 + 0.32);
+        obstacles.push({ x0: x - 0.55, z0: MEZ.z0, x1: x + 0.55, z1: MEZ.z0 + 0.6 });
+        tables.push({ x, z: MEZ.z0 + 0.32 });
+        const c = add(chairGeo, wood, x, MEZ.y, MEZ.z0 + 0.92);
+        c.rotation.y = Math.PI;
+        addSeat("mezzanine", x, MEZ.z0 + 0.9, Math.PI, MEZ.y + 0.49, MEZ.y + TABLE_H + 0.03, 0.42);
+        // a little desk lamp and a stack of books
+        add(new THREE.CylinderGeometry(0.06, 0.07, 0.02, 8), iron, x + 0.4, MEZ.y + TABLE_H + 0.035, MEZ.z0 + 0.15);
+        add(new THREE.CylinderGeometry(0.008, 0.008, 0.32, 4), iron, x + 0.4, MEZ.y + TABLE_H + 0.2, MEZ.z0 + 0.15);
+        add(new THREE.CylinderGeometry(0.05, 0.09, 0.1, 10, 1, true), shade, x + 0.4, MEZ.y + TABLE_H + 0.38, MEZ.z0 + 0.2, false);
+        for (let k = 0; k < 3; k++) add(new THREE.BoxGeometry(0.22, 0.035, 0.16), bookMats[(k * 2 + (x > -2 ? 1 : 0)) % bookMats.length], x - 0.38, MEZ.y + TABLE_H + 0.045 + k * 0.035, MEZ.z0 + 0.2, false);
+      }
+      notebookAt("mezzanine", -2.6 - 0.25, MEZ.z0 + 0.36, 0.05, MEZ.y + TABLE_H);
+      // the reading corner's old bookcase, up here now, along the back wall
+      const SX0 = 0.2;
+      const SX1 = 2.7;
+      const SZ = MEZ.z0;
+      slab(SX0, SX1, SZ, SZ + 0.32, MEZ.y, MEZ.y + 1.75, caseMat);
+      for (const y of [0.1, 0.52, 0.94, 1.36]) {
+        slab(SX0, SX1, SZ + 0.02, SZ + 0.32, MEZ.y + y - 0.02, MEZ.y + y, woodLight, false);
+        for (let x = SX0 + 0.06; x < SX1 - 0.08; ) {
+          const w = 0.03 + rand() * 0.04;
+          const h = 0.24 + rand() * 0.12;
+          if (rand() < 0.88) add(new THREE.BoxGeometry(w, h, 0.22), bookMats[Math.floor(rand() * bookMats.length)], x + w / 2, MEZ.y + y + h / 2, SZ + 0.18, false);
+          x += w + 0.005;
+        }
+      }
+      obstacles.push({ x0: SX0, z0: SZ, x1: SX1, z1: SZ + 0.32 });
+
+      // the balcony: a door in the garden wall, a timber deck on brackets out
+      // over the garden bench, a rail round it, a little table for two
+      const BAL = { x0: GARDEN.x0, x1: GARDEN.x0 + 1.25, z0: -6.4, z1: -4.95 };
+      const DOORZ = { z0: -6.0, z1: -5.25 };
+      slab(BAL.x0, BAL.x1, BAL.z0, BAL.z1, MEZ.y - 0.15, MEZ.y, beamMat);
+      flat(BAL.x0, BAL.x1, BAL.z0, BAL.z1, MEZ.y + 0.002, boardMat, 1.2);
+      for (const z of [BAL.z0 + 0.1, BAL.z1 - 0.1]) {
+        // a diagonal strut from the wall up to the deck's outer edge
+        const m = add(new THREE.BoxGeometry(1.1, 0.06, 0.06), beamMat, BAL.x0 + 0.45, MEZ.y - 0.47, z, false);
+        m.rotation.z = 0.62;
+      }
+      for (let x = BAL.x0 + 0.1; x <= BAL.x1; x += 0.14)
+        for (const z of [BAL.z0, BAL.z1 - 0.03]) slab(x - 0.015, x + 0.015, z, z + 0.03, MEZ.y, MEZ.y + 0.95, iron, false);
+      for (let z = BAL.z0; z <= BAL.z1; z += 0.14) slab(BAL.x1 - 0.03, BAL.x1, z - 0.015, z + 0.015, MEZ.y, MEZ.y + 0.95, iron, false);
+      slab(BAL.x0, BAL.x1, BAL.z0 - 0.02, BAL.z0 + 0.04, MEZ.y + 0.95, MEZ.y + 0.99, beamMat, false);
+      slab(BAL.x0, BAL.x1, BAL.z1 - 0.04, BAL.z1 + 0.02, MEZ.y + 0.95, MEZ.y + 0.99, beamMat, false);
+      slab(BAL.x1 - 0.05, BAL.x1 + 0.01, BAL.z0, BAL.z1, MEZ.y + 0.95, MEZ.y + 0.99, beamMat, false);
+      // the glazed door, standing open into the loft
+      slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z0 - 0.06, DOORZ.z0, MEZ.y, MEZ.y + 2.05, beamMat, false);
+      slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z1, DOORZ.z1 + 0.06, MEZ.y, MEZ.y + 2.05, beamMat, false);
+      slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z0 - 0.06, DOORZ.z1 + 0.06, MEZ.y + 2.0, MEZ.y + 2.08, beamMat, false);
+      const bistro = lambert("#2e3a30");
+      add(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 12), bistro, BAL.x0 + 0.85, MEZ.y + 0.72, -5.68);
+      add(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5), bistro, BAL.x0 + 0.85, MEZ.y + 0.36, -5.68);
+      for (const z of [-6.05, -5.3]) {
+        const c = add(chairGeo, bistro, BAL.x0 + 0.42, MEZ.y, z);
+        c.rotation.y = Math.PI / 2;
+        const seat = addSeat("balcony", BAL.x0 + 0.44, z, Math.PI / 2, MEZ.y + 0.49, MEZ.y + 0.76, 0.42);
+        // out through the door from the loft
+        seat.stand.set(MEZ.x1 - 0.35, (DOORZ.z0 + DOORZ.z1) / 2);
+      }
+    }
+
+    // a timber picture rail round the walls at the change of tone
+    // (the mural has its own frame where it meets the left wall)
+    const rail = (x0: number, x1: number, z0: number, z1: number) => slab(x0, x1, z0, z1, RAIL - 0.03, RAIL + 0.03, railMat, false);
+    rail(ROOM.x0, ROOM.x0 + 0.04, GALLERY.z1, ROOM.z1);
+    rail(ROOM.x1 - 0.04, ROOM.x1, ROOM.z0, ROOM.z1);
+    rail(GARDEN.x0, ROOM.x1, ROOM.z0, ROOM.z0 + 0.04);
+    rail(ROOM.x0, ROOM.x1, ROOM.z1 - 0.04, ROOM.z1);
   }
-  obstacles.push({ x0: shelfX0, z0: SZ, x1: shelfX1, z1: SZ + 0.32 });
-  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, -4.9, 0, -3.9);
-  obstacles.push({ x0: -5.25, z0: -4.25, x1: -4.55, z1: -3.55 });
-  tables.push({ x: -4.9, z: -3.9 });
-  chair(-4.9, -4.55, 0);
-  addSeat("reading corner", -4.9, -4.53, 0, 0.49, TABLE_H + 0.03, 0.42);
-  notebookAt("reading corner", -4.9 + 0.23, -3.9, Math.PI / 2 + 0.1);
-  chair(-4.9, -3.25, Math.PI);
-  addSeat("reading corner", -4.9, -3.27, Math.PI, 0.49, TABLE_H + 0.03, 0.42);
 
-  // ── quiet nook on the right, behind slatted screens ──
-  const slats = (x0: number, x1: number, z: number) => {
-    for (let x = x0; x < x1; x += 0.09) slab(x, x + 0.035, z - 0.02, z + 0.02, 0, 2.0, wood, false);
-    slab(x0, x1, z - 0.03, z + 0.03, 1.98, 2.04, woodLight, false);
-    obstacles.push({ x0, z0: z - 0.03, x1, z1: z + 0.03 });
-  };
-  slats(4.3, ROOM.x1, -1.7);
-  slats(4.3, ROOM.x1, 0.75);
 
-  // ── murals: ink mountains and a red sun over the reading corner,
-  // an indigo wave pattern inside the quiet nook ──
+  // ── prints: ink mountains and a red sun, an indigo wave pattern ──
   const mountains = pixelTexture(128, 48, (g) => {
     g.fillStyle = "#e9e1cf";
     g.fillRect(0, 0, 128, 48);
@@ -729,12 +1220,13 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     frame.rotation.y = yaw;
     frame.translateZ(-0.005);
   };
-  // (the pegboard has the alcove's back wall; the mountains hang where it used to be)
-  mural(mountains, 1.7, 0.64, ROOM.x1 - 0.02, 1.95, -2.94, -Math.PI / 2);
-  mural(waves, 1.7, 1.13, BAY.x1 - 0.02, 1.75, -0.47, -Math.PI / 2);
+  // the mountains on the tatami room's back wall, over the low table; the
+  // waves inside the listening corner, across from the sofa
+  mural(mountains, 2.4, 0.9, TAT.x0 + 0.02, TAT.y + 1.45, (TAT.z0 + TAT.z1) / 2, Math.PI / 2);
+  mural(waves, 1.2, 0.8, LC.x1 - 0.02, LC.y + 1.45, -3.1, -Math.PI / 2);
 
   // ── counter along the back, stools in front ──
-  const CX0 = -2.8;
+  const CX0 = -2.5;
   const CX1 = 1.8;
   const CZ0 = -3.6;
   const CZ1 = -3.0;
@@ -768,7 +1260,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   );
   add(new THREE.PlaneGeometry(CX1 - CX0, 0.8), new THREE.MeshLambertMaterial({ map: splash }), (CX0 + CX1) / 2, 1.4, ROOM.z0 + 0.01, false);
   const ceramics = ["#e8e2d4", "#d2c7b4", "#3a3a3c", "#8a9a8c", "#b9a58a"].map((c) => lambert(c));
-  for (const y of [1.95, 2.45]) {
+  // (kept under the mezzanine, whose floor is the top of this wall)
+  for (const y of [1.72, 2.08]) {
     slab(CX0 + 0.3, CX1 - 0.3, ROOM.z0, ROOM.z0 + 0.25, y - 0.025, y + 0.025, woodLight);
     for (let x = CX0 + 0.5; x < CX1 - 0.5; x += 0.25 + rand() * 0.35) {
       const kind = rand();
@@ -779,7 +1272,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     }
   }
   // a small round lamp glowing on the lower shelf
-  add(new THREE.SphereGeometry(0.09, 10, 6), new THREE.MeshBasicMaterial({ color: "#ffd88a" }), 1.3, 2.06, ROOM.z0 + 0.13, false);
+  add(new THREE.SphereGeometry(0.09, 10, 6), new THREE.MeshBasicMaterial({ color: "#ffd88a" }), 1.3, 1.83, ROOM.z0 + 0.13, false);
   // espresso machine, grinder and register on the counter. the machine: a
   // steel body, two group heads with portafilters, a steam wand, a drip tray,
   // pressure gauges, and cups warming on top
@@ -809,6 +1302,52 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   add(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 8), lambert("#2b2b2e"), 0.45, 1.17, -3.35);
   add(new THREE.ConeGeometry(0.08, 0.14, 8), lambert("#7a6a55", { transparent: true, opacity: 0.8 }), 0.45, 1.38, -3.35);
   slab(1.15, 1.55, -3.5, -3.2, 1.02, 1.22, lambert("#3c3f45"));
+
+  // more on the counter: a glass case of cakes at the customers' end, a
+  // pour-over station, and a pair of siphons, since this is a japanese café.
+  // and a brass foot rail along the front
+  {
+    const brass = lambert("#b08a4a");
+    const glassMat = lambert("#cfe6ee", { transparent: true, opacity: 0.34 });
+    const flameMat = new THREE.MeshBasicMaterial({ color: "#ffb45a" });
+    const T0 = 1.02;
+    // the case: a timber base and lid, glass between, a shelf and a row of cakes on each level
+    slab(-2.42, -1.55, -3.55, -3.05, T0, T0 + 0.04, woodLight);
+    slab(-2.42, -1.55, -3.55, -3.05, T0 + 0.38, T0 + 0.42, woodLight);
+    slab(-2.4, -1.57, -3.53, -3.07, T0 + 0.04, T0 + 0.38, glassMat, false);
+    slab(-2.4, -1.57, -3.53, -3.07, T0 + 0.2, T0 + 0.215, woodLight, false);
+    for (const x of [-2.4, -1.57]) for (const z of [-3.53, -3.07]) slab(x - 0.01, x + 0.01, z - 0.01, z + 0.01, T0 + 0.04, T0 + 0.38, iron, false);
+    for (const [i, x] of [-2.3, -2.16, -2.02, -1.88, -1.74, -1.62].entries())
+      for (const [lv, z] of [[0.04, -3.4], [0.215, -3.2]] as const) {
+        if ((i + lv * 10) % 5 === 4) continue;
+        const m = i % 2 ? bookMats[(i + 2) % bookMats.length] : ceramics[(i + 1) % ceramics.length];
+        if (i % 3) add(new THREE.CylinderGeometry(0.05, 0.055, 0.045, 8), m, x, T0 + lv + 0.0225 + 0.0, z, false);
+        else add(new THREE.BoxGeometry(0.09, 0.05, 0.07), m, x, T0 + lv + 0.025, z, false);
+      }
+    // pour-over: a copper gooseneck kettle, a dripper on its stand over a glass server
+    add(new THREE.CylinderGeometry(0.065, 0.075, 0.13, 10), brass, -1.3, T0 + 0.065, -3.38);
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.025, 6), brass, -1.3, T0 + 0.14, -3.38, false);
+    const spout = add(new THREE.CylinderGeometry(0.008, 0.014, 0.17, 5), brass, -1.22, T0 + 0.13, -3.38, false);
+    spout.rotation.z = -0.9;
+    slab(-1.375, -1.365, -3.4, -3.36, T0 + 0.04, T0 + 0.12, iron, false);
+    slab(-1.05, -0.85, -3.34, -3.2, T0, T0 + 0.02, iron, false);
+    slab(-0.96, -0.94, -3.3, -3.28, T0 + 0.02, T0 + 0.24, iron, false);
+    slab(-0.96, -0.86, -3.3, -3.28, T0 + 0.22, T0 + 0.24, iron, false);
+    add(new THREE.CylinderGeometry(0.04, 0.045, 0.1, 8), glassMat, -0.91, T0 + 0.07, -3.27, false);
+    add(new THREE.ConeGeometry(0.06, 0.08, 8).rotateX(Math.PI), ceramics[0], -0.91, T0 + 0.165, -3.27, false);
+    // two siphons over little flames
+    for (const x of [0.75, 0.95]) {
+      slab(x - 0.005, x + 0.005, -3.4, -3.36, T0, T0 + 0.34, iron, false);
+      add(new THREE.SphereGeometry(0.05, 8, 6), glassMat, x, T0 + 0.1, -3.38, false);
+      add(new THREE.SphereGeometry(0.045, 8, 6), glassMat, x, T0 + 0.27, -3.38, false);
+      add(new THREE.CylinderGeometry(0.006, 0.006, 0.14, 4), glassMat, x, T0 + 0.19, -3.38, false);
+      add(new THREE.CylinderGeometry(0.03, 0.035, 0.03, 8), iron, x, T0 + 0.015, -3.38, false);
+      add(new THREE.ConeGeometry(0.014, 0.035, 6), flameMat, x, T0 + 0.045, -3.38, false);
+    }
+    // a foot rail on brackets, a little way out from the front
+    slab(CX0, CX1, CZ1 + 0.16, CZ1 + 0.19, 0.2, 0.23, brass, false);
+    for (const x of [CX0 + 0.05, (CX0 + CX1) / 2, CX1 - 0.05]) slab(x - 0.015, x + 0.015, CZ1 + 0.08, CZ1 + 0.19, 0.2, 0.23, brass, false);
+  }
 
   // ── a self-serve coffee machine on a cabinet by the garden glass ──
   {
@@ -886,11 +1425,12 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const shelf = surface(480, 64);
   const clickables: THREE.Object3D[] = [];
   {
-    // the pegboard: a tall panel at the tatami room's corner, where the shoji
-    // was, facing the aisle everyone walks along from the door
-    const X = TX1;
-    const Z0 = TZ0;
-    const Z1 = TZ0 + 0.9;
+    // the pegboard: a tall panel on the tatami room's outside wall, by its way
+    // in, facing the hall (heights as when it stood on the old dais)
+    const DAIS = 0.25;
+    const X = TAT.x1 + T + 0.05;
+    const Z0 = TAT.z0 + 0.12;
+    const Z1 = Z0 + 0.9;
     const zc = (Z0 + Z1) / 2;
     slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 1.92, lambert("#6a4a30"));
     for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, 0, DAIS + 1.95, woodLight, false);
@@ -916,27 +1456,24 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     clickables.push(s);
   }
   {
-    // records played lately, on a shelf over the reading alcove's bookcase
+    // records played lately, on a shelf over the turntable in the listening corner
     const Z = ALCOVE.z0 + 0.02;
-    const X0 = -6.3;
-    const X1 = -3.9;
+    const X0 = -6.35;
+    const X1 = -4.35;
     const xc = (X0 + X1) / 2;
-    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, 2.3, 2.34, lambert("#5a4230"));
-    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, 2.2, 2.3, iron, false);
-    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, 2.5, Z + 0.12, false);
+    const Y = LC.y + 1.5;
+    slab(X0 - 0.05, X1 + 0.05, Z, Z + 0.24, Y, Y + 0.04, railMat);
+    for (const x of [X0 + 0.2, X1 - 0.2]) slab(x - 0.02, x + 0.02, Z, Z + 0.2, Y - 0.1, Y, iron, false);
+    const recs = add(new THREE.PlaneGeometry(X1 - X0 + 0.1, 0.3), new THREE.MeshLambertMaterial({ map: shelf.texture, transparent: true, emissive: "#ffffff", emissiveMap: shelf.texture, emissiveIntensity: 0.2 }), xc, Y + 0.2, Z + 0.12, false);
     recs.rotation.x = -0.12;
     clickables.push(recs);
   }
 
-  // ── world clocks along the right wall over the vending machine: london in
-  // the middle, bigger, with tokyo, new york and athens round it. real time. ──
+  // ── a clock on the right wall, past the mural: london time, real time ──
   {
     const zones: [string, string, number, number][] = [
       // label, time zone, z, size
-      ["tokyo", "Asia/Tokyo", 1.05, 0.2],
       ["london", "Europe/London", 1.95, 0.3],
-      ["new york", "America/New_York", 2.85, 0.2],
-      ["athens", "Europe/Athens", 3.65, 0.2],
     ];
     const X = ROOM.x1 - 0.03;
     const handMat = lambert("#1e1e22");
@@ -1031,7 +1568,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     g.fillRect(44, 4, 8, 22);
   });
   for (const x of [-0.5]) {
-    add(new THREE.PlaneGeometry(1.5, 0.5), new THREE.MeshLambertMaterial({ map: menu }), x, 2.85, ROOM.z0 + 0.02, false);
+    add(new THREE.PlaneGeometry(1.5, 0.5), new THREE.MeshLambertMaterial({ map: menu }), x, 2.5, ROOM.z0 + 0.035, false);
   }
 
   // ── window bar facing the street ──
@@ -1040,12 +1577,19 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     for (const x of [x0 + 0.1, x1 - 0.1]) slab(x - 0.03, x + 0.03, ROOM.z1 - 0.3, ROOM.z1 - 0.2, 0, 1.0, iron);
     obstacles.push({ x0, z0: ROOM.z1 - 0.5, x1, z1: ROOM.z1 });
   }
+  // raised on timber platforms either side of the way in, so chairs, not stools
+  for (const [x0, x1] of [[ROOM.x0, -PLAT.gap], [PLAT.gap, ROOM.x1]]) {
+    slab(x0, x1, PLAT.z0, ROOM.z1, 0, PLAT.y - 0.03, wood);
+    flat(x0, x1, PLAT.z0, ROOM.z1, PLAT.y, boardMat, 1.2);
+    slab(x0, x1, PLAT.z0 - 0.02, PLAT.z0 + 0.04, PLAT.y - 0.03, PLAT.y + 0.006, woodLight, false);
+  }
   for (const x of [-5.4, -3.9, -2.4, 2.4, 3.9, 5.4]) {
-    stool(x, 3.5);
-    addSeat("window", x, 3.5, 0, 0.75, 1.07, 0.6);
+    const c = add(chairGeo, wood, x, PLAT.y, 3.6);
+    c.rotation.y = 0;
+    addSeat("window", x, 3.62, 0, PLAT.y + 0.49, 1.07, 0.6).stand.set(x, 3.5);
   }
 
-  // ── rugs under the two big tables ──
+  // ── a long rug under the two tables for four ──
   const rugTex = pixelTexture(32, 32, (g) => {
     g.fillStyle = "#2e3a52";
     g.fillRect(0, 0, 32, 32);
@@ -1061,39 +1605,47 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
         g.fillRect(x - 1, y, 3, 1);
       }
   });
-  for (const [x, z] of [[-2.4, -0.5], [2.7, -0.5]]) {
-    const rug = add(new THREE.PlaneGeometry(2.2, 2.0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), x, 0.004, z, false);
+  const rugMat = new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 });
+  {
+    const rug = add(new THREE.PlaneGeometry(2.4, 4.4).rotateX(-Math.PI / 2), rugMat, -1.6, 0.004, 0.75, false);
     rug.receiveShadow = true;
   }
 
   // ── props on tables ──
   const mugGeo = new THREE.CylinderGeometry(0.04, 0.035, 0.09, 8);
   const mugMats = ["#e8e2d4", "#2f3a4a", "#9a4a32"].map((c) => lambert(c));
+  const vaseMat = lambert("#3e5560");
+  const sprigMat = lambert("#3f6b3a");
   for (const t of tables) {
-    if (rand() < 0.6) add(mugGeo, mugMats[Math.floor(rand() * 3)], t.x + (rand() - 0.5) * 0.3, TABLE_H + 0.07, t.z + (rand() - 0.5) * 0.2);
+    const top = t.top ?? TABLE_H + 0.025;
+    if (rand() < 0.6) add(mugGeo, mugMats[Math.floor(rand() * 3)], t.x + (rand() - 0.5) * 0.3, top + 0.045, t.z + (rand() - 0.5) * 0.2);
     // small vase with a sprig
     if (rand() < 0.5) {
-      add(new THREE.CylinderGeometry(0.03, 0.04, 0.12, 6), lambert("#3e5560"), t.x, TABLE_H + 0.085, t.z);
-      add(new THREE.IcosahedronGeometry(0.06, 0), lambert("#3f6b3a"), t.x, TABLE_H + 0.2, t.z);
+      add(new THREE.CylinderGeometry(0.03, 0.04, 0.12, 6), vaseMat, t.x, top + 0.06, t.z);
+      add(new THREE.IcosahedronGeometry(0.06, 0), sprigMat, t.x, top + 0.175, t.z);
     }
   }
 
   // ── plants, umbrella stand ──
-  const plant = (x: number, z: number, s: number) => {
-    add(new THREE.CylinderGeometry(0.22 * s, 0.17 * s, 0.42 * s, 8), lambert("#3a3632"), x, 0.21 * s, z);
+  const potMat = lambert("#3a3632");
+  const leafMats = ["#2f5a31", "#3c6e3b", "#284a2c"].map((c) => lambert(c));
+  const plant = (x: number, z: number, s: number, y = 0, solid = obstacles) => {
+    add(new THREE.CylinderGeometry(0.22 * s, 0.17 * s, 0.42 * s, 8), potMat, x, y + 0.21 * s, z);
     for (let i = 0; i < 5; i++) {
-      const leaf = add(new THREE.IcosahedronGeometry((0.22 + rand() * 0.12) * s, 0), lambert(["#2f5a31", "#3c6e3b", "#284a2c"][i % 3]), x + (rand() - 0.5) * 0.3 * s, (0.6 + i * 0.22) * s, z + (rand() - 0.5) * 0.3 * s);
+      const leaf = add(new THREE.IcosahedronGeometry((0.22 + rand() * 0.12) * s, 0), leafMats[i % 3], x + (rand() - 0.5) * 0.3 * s, y + (0.6 + i * 0.22) * s, z + (rand() - 0.5) * 0.3 * s);
       leaf.rotation.set(rand() * 3, rand() * 3, 0);
     }
-    obstacles.push({ x0: x - 0.25 * s, z0: z - 0.25 * s, x1: x + 0.25 * s, z1: z + 0.25 * s });
+    solid.push({ x0: x - 0.25 * s, z0: z - 0.25 * s, x1: x + 0.25 * s, z1: z + 0.25 * s });
   };
   // (in the back corner, clear of the pegboard)
   plant(ROOM.x1 - 0.4, -4.15, 1.1);
-  plant(ROOM.x1 - 0.45, 1.6, 1.0);
+  plant(ROOM.x1 - 0.45, 1.8, 1.0);
   plant(-2.2, -4.05, 0.9);
-  add(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8, 1, true), lambert("#4b4f55", { side: THREE.DoubleSide }), DOOR.x1 + 0.45, 0.25, ROOM.z1 - 0.9);
+  // up in the gallery, in the corner by the front rail
+  plant(GALLERY.xWide - 0.45, GALLERY.z1 - 0.4, 0.8, GALLERY.y, deckSolid);
+  add(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8, 1, true), lambert("#4b4f55", { side: THREE.DoubleSide }), PLAT.gap - 0.2, 0.25, ROOM.z1 - 0.9);
   for (let i = 0; i < 2; i++) {
-    const u = add(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 4), lambert(i ? "#8a2a2a" : "#2a3a5a"), DOOR.x1 + 0.42 + i * 0.06, 0.45, ROOM.z1 - 0.9);
+    const u = add(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 4), lambert(i ? "#8a2a2a" : "#2a3a5a"), PLAT.gap - 0.23 + i * 0.06, 0.45, ROOM.z1 - 0.9);
     u.rotation.z = (i ? 1 : -1) * 0.12;
   }
   obstacles.push({ x0: DOOR.x1 + 0.3, z0: ROOM.z1 - 1.05, x1: DOOR.x1 + 0.6, z1: ROOM.z1 - 0.75 });
@@ -1148,10 +1700,30 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   light(-1.5, 1.9, -2.95, 4, 5, "#ffcf8a");
   light(0.3, 1.9, -2.95, 3.5, 5, "#ffcf8a");
   // a few shared pendants over the floor, not one per table
-  for (const [x, z] of [[-1.1, -0.5], [1.4, 0.7], [-1.1, 1.9], [6.2, -0.45]]) {
+  for (const [x, z] of [[-1.6, -0.35], [-1.6, 1.85], [2.3, 0.72]]) {
     lantern(x, 2.25, z, "#f6ead6", 0.8);
     light(x, 1.9, z, 3.6, 6);
   }
+  // the gallery: a lantern over its table and one over the bar, a single light between them
+  lantern(-5.3, GALLERY.y + 2.25, 0.15, "#f6ead6", 0.8);
+  lantern(-5.1, GALLERY.y + 2.25, -2.7, "#f6ead6", 0.8);
+  light(-5.2, GALLERY.y + 1.9, -1.2, 3.8, 7);
+  light(-5.2, GALLERY.y + 1.9, 2.0, 3.2, 6);
+  // the gallery's small things: a rug and cushions at the sofa nook, a print
+  // over the sofa, and a cup on the bar at each stool
+  {
+    const Y = GALLERY.y;
+    const rug = add(new THREE.PlaneGeometry(2.0, 1.7).rotateX(-Math.PI / 2), rugMat, -5.2, Y + 0.006, 2.15, false);
+    rug.receiveShadow = true;
+    for (const z of [1.8, 2.55]) {
+      add(new THREE.BoxGeometry(0.46, 0.07, 0.46), fabric, -4.45, Y + 0.035, z, false);
+      deckSolid.push({ x0: -4.7, z0: z - 0.23, x1: -4.2, z1: z + 0.23 });
+    }
+    mural(waves, 1.3, 0.85, GALLERY.x0 + 0.03, Y + 1.45, 2.2, Math.PI / 2);
+    for (const [i, z] of [-3.7, -2.9, -2.1, -1.3].entries()) add(new THREE.CylinderGeometry(0.035, 0.028, 0.06, 8), ceramics[i % ceramics.length], -4.1, Y + 1.08, z, false);
+  }
+  // the mezzanine's study desks had no light of their own, only their little lamps
+  light(-1.6, MEZ.y + 1.5, -6.0, 3, 5, "#ffcf8a");
   // andon: square paper floor lanterns in the tatami room
   const andonTex = pixelTexture(8, 16, (g) => {
     g.fillStyle = "#f3e6cc";
@@ -1163,34 +1735,46 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     g.fillRect(7, 0, 1, 16);
     g.fillRect(0, 7, 8, 1);
   });
-  for (const z of [-1.95, 2.65]) {
-    add(new THREE.BoxGeometry(0.26, 0.5, 0.26), new THREE.MeshLambertMaterial({ map: andonTex, emissive: "#ffd9a0", emissiveMap: andonTex, emissiveIntensity: 0.9 }), -6.2, 0.25 + 0.27, z, false);
-    light(-6.0, 0.75, z, 2.6, 4.5, "#ffc98a");
+  for (const z of [TAT.z0 + 0.25, TAT.z1 - 0.35]) {
+    add(new THREE.BoxGeometry(0.26, 0.5, 0.26), new THREE.MeshLambertMaterial({ map: andonTex, emissive: "#ffd9a0", emissiveMap: andonTex, emissiveIntensity: 0.9 }), TAT.x1 - 0.2, TAT.y + 0.27, z, false);
+    light(TAT.x1 - 0.5, 0.95, z, 2.6, 4.5, "#ffc98a");
   }
 
   // paper sconces washing up the plaster
-  const sconce = (x: number, z: number, yaw: number) => {
-    const m = add(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, true, 0, Math.PI), new THREE.MeshLambertMaterial({ color: "#f3e6cc", emissive: "#ffd9a0", emissiveIntensity: 0.8, side: THREE.DoubleSide }), x, 1.95, z, false);
+  const sconceMat = new THREE.MeshLambertMaterial({ color: "#f3e6cc", emissive: "#ffd9a0", emissiveIntensity: 0.8, side: THREE.DoubleSide });
+  const sconce = (x: number, z: number, yaw: number, y = 1.95) => {
+    const m = add(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, true, 0, Math.PI), sconceMat, x, y, z, false);
     m.rotation.y = yaw;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    light(x + fx * 0.25, 2.1, z + fz * 0.25, 2.2, 4, "#ffcf96");
+    light(x + fx * 0.25, y + 0.15, z + fz * 0.25, 2.2, 4, "#ffcf96");
   };
   sconce(ROOM.x1 - 0.01, 2.6, -Math.PI / 2);
-  sconce(ROOM.x1 - 0.01, -1.86, -Math.PI / 2);
-  sconce(ALCOVE.x1 - 0.01, -5.1, -Math.PI / 2);
+  sconce(LC.x1 - 0.01, -4.95, -Math.PI / 2, LC.y + 1.6);
+  // brass picture lamps on arms over the mural, washing it from above
+  {
+    const brass = lambert("#9a7a44");
+    const glow = new THREE.MeshBasicMaterial({ color: "#ffe2a8" });
+    const top = MURAL.y0 + ((MURAL.z1 - MURAL.z0) * 590) / 1060 + 0.12;
+    const n = 3;
+    for (let i = 0; i < n; i++) {
+      const z = MURAL.z0 + ((i + 0.5) * (MURAL.z1 - MURAL.z0)) / n;
+      slab(ROOM.x1 - 0.03, ROOM.x1, z - 0.05, z + 0.05, top - 0.04, top + 0.06, brass, false);
+      slab(ROOM.x1 - 0.3, ROOM.x1 - 0.02, z - 0.01, z + 0.01, top + 0.01, top + 0.03, brass, false);
+      const hood = add(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 8, 1, false), brass, ROOM.x1 - 0.32, top, z, false);
+      hood.rotation.x = Math.PI / 2;
+      add(new THREE.BoxGeometry(0.02, 0.012, 0.44), glow, ROOM.x1 - 0.32, top - 0.04, z, false);
+    }
+    for (const f of [0.28, 0.72]) light(ROOM.x1 - 0.7, top - 0.3, MURAL.z0 + f * (MURAL.z1 - MURAL.z0), 3.2, 4.5, "#ffd9a0");
+  }
 
-  // a floor lamp with a fabric drum shade in the reading corner
-  add(new THREE.CylinderGeometry(0.14, 0.16, 0.03, 10), iron, -3.75, 0.015, -5.35);
-  add(new THREE.CylinderGeometry(0.012, 0.012, 1.45, 5), iron, -3.75, 0.74, -5.35);
-  add(new THREE.CylinderGeometry(0.2, 0.24, 0.3, 12, 1, true), new THREE.MeshLambertMaterial({ color: "#e8c89a", emissive: "#ffb870", emissiveIntensity: 0.55, side: THREE.DoubleSide }), -3.75, 1.55, -5.35, false);
-  obstacles.push({ x0: -3.95, z0: -5.55, x1: -3.55, z1: -5.15 });
   // small lanterns along the window bar, so the window seats aren't silhouettes
   for (const x of [-3.9, 3.9]) {
     lantern(x, 2.3, ROOM.z1 - 0.45, "#f6ead6", 0.55);
     light(x, 1.9, ROOM.z1 - 0.8, 3, 5);
   }
-  light(-3.8, 1.4, -5.25, 3, 5, "#ffb870");
+  // the listening corner's floor lamp, and a little light over the stairs
+  light(-5.9, LC.y + 1.4, -1.0, 3, 5, "#ffb870");
 
   // one soft shadow-casting light from above, so everyone sits in their own pool
   const spot = new THREE.SpotLight("#ffe2bd", 10, 14, 1.1, 0.8, 1.2);
@@ -1245,7 +1829,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       });
     }
   };
-  noren(KITCHEN.x0, KITCHEN.x1, 2.28, 0.8, ROOM.z0 + 0.04, 2, 1, "whisk");
+  // (the kitchen doorway is lower now, under the mezzanine)
+  noren(KITCHEN.x0, KITCHEN.x1, 2.03, 0.6, ROOM.z0 + 0.04, 2, 1, "whisk");
   noren(DOOR.x0, DOOR.x1, 2.28, 0.7, ROOM.z1 + 0.3, 3, 1, "cup");
 
   // ── back garden: gravel, stepping stones, a maple, a stone lantern,
@@ -1294,7 +1879,14 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     slab(GARDEN.x1 - 0.08, GARDEN.x1 - 0.04, GARDEN.z0, ROOM.z0, y, y + 0.04, lambert("#5a4634"), false);
   }
   // the kitchen's outside wall closes the garden on the left
-  slab(GARDEN.x0 - 0.12, GARDEN.x0, GARDEN.z0, ROOM.z0 - T - 0.002, 0, ROOM.h - 0.002, plaster, false);
+  // with the mezzanine's balcony door through it
+  {
+    const W = (z0: number, z1: number, y0: number, y1: number) => slab(GARDEN.x0 - 0.12, GARDEN.x0, z0, z1, y0, y1, plaster, false);
+    W(GARDEN.z0, -6.06, 0, ROOM.h - 0.002);
+    W(-6.06, -5.19, 0, MEZ.y - 0.15);
+    W(-6.06, -5.19, MEZ.y + 2.08, ROOM.h - 0.002);
+    W(-5.19, ROOM.z0 - T - 0.002, 0, ROOM.h - 0.002);
+  }
   obstacles.push({ x0: GARDEN.x1 - 0.1, z0: GARDEN.z0 - 2, x1: 14, z1: ROOM.z0 }, { x0: GARDEN.x0, z0: -13, x1: 14, z1: GARDEN.z0 + 0.1 }, { x0: ROOM.x1, z0: ROOM.z0 - 0.1, x1: 14, z1: ROOM.z0 });
 
   // a red maple in the middle of the garden
@@ -1345,13 +1937,14 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   for (const [x, z] of [[GARDEN.x1 - 0.1, -5.6], [GARDEN.x1 - 0.1, -8.4]]) {
     slab(x - 0.04, x + 0.04, z - 0.04, z + 0.04, 0, 2.5, lambert("#3a2e24"), false);
   }
-  strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -5.4), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -5.6), 0.35, 12);
+  // (hung from the balcony's outer edge, not under its deck)
+  strand(new THREE.Vector3(GARDEN.x0 + 1.27, 2.6, -5.4), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -5.6), 0.35, 12);
   strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -8.0), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -8.4), 0.4, 12);
 
   // canvas sail over the whole garden, high at the house, sagging toward the
   // back fence so the rain runs off there
-  const SAIL_HI = 3.1;
-  const SAIL_LO = 2.75;
+  const SAIL_HI = 5.3;
+  const SAIL_LO = 4.5;
   const sailGeo = new THREE.PlaneGeometry(GARDEN.x1 - GARDEN.x0 - 0.05, GARDEN.z1 - GARDEN.z0 - 0.05, 12, 12).rotateX(-Math.PI / 2);
   const sp = sailGeo.getAttribute("position");
   const halfW = (GARDEN.x1 - GARDEN.x0 - 0.05) / 2;
@@ -1762,12 +2355,12 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // (east of that is the car park, built with the town further down)
   // the rest of the right neighbour reaches back to the garden fence
   slab(7.9, LOT.x0, -4.3, ROOM.z1 + T - 3.6, 0, 7.6, lambert("#3c3a44"), false);
-  slab(ROOM.x1 + T + 0.01, 7.9, BAY.z1 + T + 0.03, ROOM.z1 + T - 0.01, 0, 6.2, lambert("#3c3a44"), false);
-  slab(ROOM.x1 + T + 0.01, 7.9, -4.3, BAY.z0 - T - 0.03, 0, 7.6, lambert("#3c3a44"), false);
+  slab(ROOM.x1 + T + 0.01, 7.9, 0, ROOM.z1 + T - 0.01, 0, 6.2, lambert("#3c3a44"), false);
+  slab(ROOM.x1 + T + 0.01, 7.9, -4.3, 0, 0, 7.6, lambert("#3c3a44"), false);
   // upstairs over the café and its kitchen
   const upper = lambert("#4a4654");
-  slab(ROOM.x0 - T, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1 + T, ROOM.h + 0.01, 6.2, upper, false);
-  slab(ROOM.x0 - T, GARDEN.x0 - 0.12, GARDEN.z0, ROOM.z0 - T, ROOM.h + 0.01, 6.2, upper, false);
+  slab(ROOM.x0 - T, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1 + T, ROOM.h + 0.01, ROOM.h + 3, upper, false);
+  slab(ROOM.x0 - T, GARDEN.x0 - 0.12, GARDEN.z0, ROOM.z0 - T, ROOM.h + 0.01, ROOM.h + 3, upper, false);
 
   // the backs of buildings boxing in the garden: windows, pipes and AC units
   const backH = building((GARDEN.x0 + 16) / 2, GARDEN.z0 - 0.15, 4, { w: 16 - GARDEN.x0, floors: 3, seed: 501, wall: "#5e5a62", shop: "none", siding: true, balcony: true }, "+z", "#3c3a44");
@@ -2167,19 +2760,44 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   mergeChildren(group);
   group.add(clockGroup);
 
+  // seat ids are saved and shared between players: keep the old ones where
+  // they were (the listening corner takes the reading corner's two, after the
+  // tatami room) and put the new seats at the end
+  {
+    const lc = seats.filter((s) => s.label === "listening corner");
+    const upstairs = ["mezzanine", "balcony", "gallery bar", "gallery table", "gallery sofa"];
+    // (in this order, so the ones that were already there keep their ids)
+    const extra = [lc[2], ...upstairs.flatMap((l) => seats.filter((s) => s.label === l))];
+    const order = seats.filter((s) => s.label !== "listening corner" && !extra.includes(s));
+    let after = 0;
+    order.forEach((s, i) => {
+      if (s.label === "tatami room") after = i + 1;
+    });
+    order.splice(after, 0, lc[0], lc[1]);
+    seats.splice(0, seats.length, ...order, ...extra);
+    seats.forEach((s, i) => (s.id = i));
+  }
+
   return {
     group,
     seats,
     obstacles,
     navBounds: { x0: TOWN.x0, x1: TOWN.x1, z0: GARDEN.z0, z1: TOWN.z1 },
+    deck: { bounds: { x0: GALLERY.x0, x1: GALLERY.xWide, z0: GALLERY.z0, z1: GALLERY.z1 }, obstacles: deckSolid },
     town,
     cameraBoxes: [
       // outdoors: over the street and the roads, and the car park
       new THREE.Box3(new THREE.Vector3(TOWN.x0 - 6, 0.35, ROOM.z1 + T + 0.15), new THREE.Vector3(TOWN.x1 + 6, 30, TOWN.z1 + 6)),
       new THREE.Box3(new THREE.Vector3(LOT.x0 + 0.1, 0.35, LOT.z0 + 0.1), new THREE.Vector3(LOT.x1 - 0.1, 14, ROOM.z1 + T + 0.5)),
-      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
-      new THREE.Box3(new THREE.Vector3(ALCOVE.x0 + 0.15, 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(ALCOVE.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
-      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, BAY.z0 + 0.15), new THREE.Vector3(BAY.x1 - 0.15, ROOM.h - 0.3, BAY.z1 - 0.15)),
+      // the hall, over the little rooms' roofs, and the window platform in front of them
+      new THREE.Box3(new THREE.Vector3(TAT.x1 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, CAM_TOP, ROOM.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, GALLERY.y + 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(GALLERY.xWide - 0.15, CAM_TOP, ROOM.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, PLAT.y + 0.35, TAT.z1 + 0.15), new THREE.Vector3(TAT.x1 + 0.15, CAM_TOP, ROOM.z1 - 0.15)),
+      // inside the listening corner and the tatami room, under their ceilings
+      new THREE.Box3(new THREE.Vector3(LC.x0 + 0.15, LC.y + 0.35, LC.z0 + 0.15), new THREE.Vector3(LC.x1 - 0.15, LOW - 0.2, LC.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(TAT.x0 + 0.15, TAT.y + 0.35, TAT.z0 + 0.15), new THREE.Vector3(TAT.x1 - 0.15, LOW - 0.2, TAT.z1 - 0.2)),
+      // up the stairs and in the mezzanine
+      new THREE.Box3(new THREE.Vector3(MEZ.x0 + 0.15, MEZ.y + 0.35, MEZ.z0 + 0.15), new THREE.Vector3(MEZ.x1 - 0.15, CAM_TOP, ROOM.z0 + 0.1)),
       new THREE.Box3(new THREE.Vector3(GARDEN.x0 + 0.15, 0.35, GARDEN.z0 + 0.2), new THREE.Vector3(GARDEN.x1 - 0.2, 2.4, GARDEN.z1 - 0.1)),
     ],
     garden: GARDEN,
@@ -2189,11 +2807,11 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     notebooks,
     pegboard,
     shelf,
-    notesSpot: { x: -4.2, z: -1.85 },
+    notesSpot: { x: -3.05, z: 0.25 },
     boardPicks: clickables,
     mural: muralWall,
     muralPick: muralPick!,
-    muralSpot: { x: -4.25, z: 0.35 },
+    muralSpot: { x: 5.2, z: -1.25 },
     sendCar,
     update: (time, eye) => {
       animated.forEach((f) => f(time));

@@ -10,7 +10,8 @@ import type { Wallet, You } from "./account";
 // choices and look changes both ways. if the server can't be reached the café
 // still works on its own; this keeps retrying quietly in the background.
 
-export type Spot = { x: number; z: number; yaw: number };
+// l: which floor (0 the main one, 1 the gallery); left out by anyone older
+export type Spot = { x: number; z: number; yaw: number; l?: number };
 // pos: where they're standing, if they're walking about rather than seated
 export type Peer = { id: number; look: Appearance; name: string; seat: number | null; pos?: Spot | null; act?: string | null };
 export type Scope = "room" | "table";
@@ -211,7 +212,7 @@ export function createNet(url: string | null, getLook: () => Appearance, getName
       else if (m.t === "unpaint" && Number.isInteger(m.by)) on.unpaint(m.by, m.all ? null : Number(m.g));
       else if (m.t === "muraltrim" && Number.isInteger(m.n)) on.muraltrim(m.n);
       else if (m.t === "act" && Number.isInteger(m.id)) on.act(m.id, typeof m.paint === "string" ? m.paint : null);
-      else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw });
+      else if (m.t === "pos") on.pos(m.id, { x: m.x, z: m.z, yaw: m.yaw, l: m.l === 1 ? 1 : 0 });
       else if (m.t === "found") on.found(String(m.q ?? ""), Array.isArray(m.items) ? m.items : [], m.error);
       else if (m.t === "leave") on.leave(m.id);
       else if (["door", "doorbell", "invited", "visiting", "homefolk", "homepos", "visitend", "visitroom", "homeok"].includes(m.t)) {

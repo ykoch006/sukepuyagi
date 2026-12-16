@@ -5,7 +5,7 @@ import { client, seedAccount, startServer, tempDb } from "./helpers.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// two people at the middle table (seats 4 and 5) playing tavli
+// two people at the table by the stairs (seats 4 and 5) playing tavli
 async function game(t, env = {}) {
   const srv = await startServer(t, { DB_PATH: tempDb(t), ...env });
   const a = client(srv.url);
@@ -69,11 +69,11 @@ test("voice: setup passes only between people at the same table who both turned 
   const bw = await b.hello({ token: two.token });
   const cw = await c.hello({ token: three.token });
   const dw = await d.hello();
-  // a, b and c at the counter (c blocked a), d at the plants
-  a.send({ t: "seat", seat: 0 });
-  b.send({ t: "seat", seat: 1 });
-  c.send({ t: "seat", seat: 2 });
-  d.send({ t: "seat", seat: 6 });
+  // a, b and c at the table by the stairs (c blocked a), d at a table for two
+  a.send({ t: "seat", seat: 4 });
+  b.send({ t: "seat", seat: 5 });
+  c.send({ t: "seat", seat: 6 });
+  d.send({ t: "seat", seat: 0 });
   await a.next("seat", (m) => m.id === dw.id);
   for (const x of [a, b, c, d]) x.send({ t: "voice", on: true });
   await wait(300);
@@ -103,7 +103,7 @@ test("an invitation link finds a free seat at that table, and refuses made-up ta
   const srv = await startServer(t, { DB_PATH: tempDb(t) });
   const a = client(srv.url);
   await a.hello();
-  a.send({ t: "sitat", table: "middle table" });
+  a.send({ t: "sitat", table: "table by the stairs" });
   const m = await a.next("joinseat");
   assert.ok([4, 5].includes(m.seat));
   a.send({ t: "sitat", table: "the roof" });
@@ -163,4 +163,17 @@ test("a reload that beats the old connection's close takes over from it", async 
   assert.deepEqual([renew.from, renew.to], [aw.id, a2w.id]);
   await wait(150);
   assert.ok(!b.got.some((m) => m.t === "join" || m.t === "leave"));
+});
+
+test("walking positions say which floor you're on, and anything but the gallery is the main floor", async (t) => {
+  const srv = await startServer(t, { DB_PATH: tempDb(t) });
+  const [a, b] = [client(srv.url), client(srv.url)];
+  const aw = await a.hello();
+  await b.hello();
+  a.send({ t: "pos", x: -5, z: 0.5, yaw: 1, l: 1 });
+  assert.equal((await b.next("pos", (m) => m.id === aw.id)).l, 1);
+  a.send({ t: "pos", x: -5, z: 0.6, yaw: 1, l: 7 });
+  assert.equal((await b.next("pos", (m) => m.id === aw.id && m.z === 0.6)).l, 0);
+  a.send({ t: "pos", x: -5, z: 0.7, yaw: 1 });
+  assert.equal((await b.next("pos", (m) => m.id === aw.id && m.z === 0.7)).l, 0);
 });

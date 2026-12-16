@@ -140,7 +140,7 @@ try {
       box.style.height = `${Math.round(r.height)}px`;
     },
     () => openLaptop(true),
-    (x, z, yaw) => net.pos({ x, z, yaw }),
+    (x, z, yaw, l) => net.pos({ x, z, yaw, l }),
     () => net.seat(null),
   );
   cafe.setLook(withKit(loadLook()));
@@ -335,7 +335,7 @@ const net = createNet(url, () => withKit(lookNow), () => nameNow, {
     showFound(q, items, error);
     for (const f of musicHub.found) f(q, items, error);
   },
-  pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw),
+  pos: (id, at) => cafe?.peerPos(id, at.x, at.z, at.yaw, at.l ?? 0),
   friends: (m) => friends.receive(m),
   profile: (m) => profiles.receive(m),
   friendno: (why) => friends.refused(why),

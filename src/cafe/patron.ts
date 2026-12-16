@@ -23,6 +23,12 @@ export class Patron {
   y = 0;
   yaw = 0;
   state: State = "idle";
+  // which floor they're on (0 the main one, 1 the gallery over the little rooms),
+  // and how the place works that out: flat, one floor, unless it says otherwise
+  level = 0;
+  levelAt: (x: number, z: number, level: number) => number = (_x, _z, level) => level;
+  // the floor's height under a point on a floor
+  floor: (x: number, z: number, level: number) => number = () => 0;
   seat: Seat | null = null;
 
   private path: THREE.Vector2[] = [];
@@ -42,6 +48,8 @@ export class Patron {
   private arrive: (() => void) | null = null;
   // walking by hand (keys), not along a path
   private manual = false;
+  // at work behind the counter: 1 making a drink, 2 wiping down between orders
+  busy = 0;
   // how brisk the walk is: 1 indoors, faster out on the street
   pace = 1;
   // following someone else's walk: keep stepping briefly between their updates
@@ -84,10 +92,11 @@ export class Patron {
     disposeFigure(this.figure);
   }
 
-  place(x: number, z: number, yaw: number) {
+  place(x: number, z: number, yaw: number, level = 0) {
     this.x = x;
     this.z = z;
-    this.y = 0;
+    this.level = level;
+    this.y = this.floor(x, z, level);
     this.yaw = yaw;
     this.state = "idle";
   }
@@ -162,11 +171,12 @@ export class Patron {
   }
 
   // someone else walking by hand: head for where they last said they were
-  follow(x: number, z: number, yaw: number) {
+  follow(x: number, z: number, yaw: number, level = 0) {
     if (this.state === "rise") return;
-    if (this.state !== "seated" && this.state !== "climb" && Math.hypot(x - this.x, z - this.z) > 4) {
-      // too far to have walked (they jumped, or we just met): just be there
-      this.place(x, z, yaw);
+    // too far to have walked (they jumped, or we just met), or on another floor
+    // than the one we have them on (passing the doorway is the only way between): just be there
+    if (this.state !== "seated" && this.state !== "climb" && (Math.hypot(x - this.x, z - this.z) > 4 || level !== this.level)) {
+      this.place(x, z, yaw, level);
       return;
     }
     this.getUp(() => {
@@ -183,6 +193,11 @@ export class Patron {
     return this.manual;
   }
 
+  // which floor that is
+  get standLevel() {
+    return this.seat && (this.state === "seated" || this.state === "climb" || this.state === "rise") ? this.seat.level ?? 0 : this.level;
+  }
+
   // where they stand on the floor, for routing from wherever they are now
   get standPoint() {
     if (this.seat && (this.state === "seated" || this.state === "climb" || this.state === "rise")) return this.seat.stand.clone();
@@ -191,6 +206,11 @@ export class Patron {
 
   update(dt: number, time: number) {
     if (this.state === "walk" && !this.manual) this.walk(dt);
+    // on foot, the feet follow the floor: up steps, down into the listening corner
+    if (this.state === "walk") {
+      this.level = this.levelAt(this.x, this.z, this.level);
+      this.y += (this.floor(this.x, this.z, this.level) - this.y) * Math.min(1, dt * 14);
+    }
     else if (this.state === "climb" && this.seat) {
       this.t = Math.min(1, this.t + dt / CLIMB);
       const k = this.t * this.t * (3 - 2 * this.t);
@@ -201,6 +221,7 @@ export class Patron {
       this.yaw = lerpAngle(this.fromYaw, s.yaw, Math.min(1, k * 1.6));
       if (this.t >= 1) {
         this.state = "seated";
+        this.level = s.level ?? 0;
         this.activity = "type";
         this.activityLeft = 4 + this.rand() * 6;
       }
@@ -210,9 +231,10 @@ export class Patron {
       const s = this.seat;
       this.x = THREE.MathUtils.lerp(this.from.x, s.stand.x, k);
       this.z = THREE.MathUtils.lerp(this.from.z, s.stand.y, k);
-      this.y = THREE.MathUtils.lerp(this.from.y, 0, k) + Math.sin(k * Math.PI) * 0.1;
+      const ground = this.floor(s.stand.x, s.stand.y, s.level ?? 0);
+      this.y = THREE.MathUtils.lerp(this.from.y, ground, k) + Math.sin(k * Math.PI) * 0.1;
       if (this.t >= 1) {
-        this.y = 0;
+        this.y = ground;
         this.state = "idle";
         this.seat = null;
         const next = this.afterRise;
@@ -386,6 +408,13 @@ export class Patron {
       g.arms[1].rotation.x += (armR - g.arms[1].rotation.x) * (a === "type" ? 0.5 : e);
       g.arms[0].rotation.z += (splay - g.arms[0].rotation.z) * e;
       g.arms[1].rotation.z += (-splay - g.arms[1].rotation.z) * e;
+    }
+    if (this.busy && this.state === "idle") {
+      // making: both hands working low in front, head bent to it; wiping: one arm sweeping slowly
+      const m = this.busy === 1;
+      g.arms[0].rotation.set(-0.95 + Math.sin(time * 5.5) * (m ? 0.22 : 0.03), 0, 0.2);
+      g.arms[1].rotation.set(-1.0 + Math.sin(time * (m ? 4.3 : 1.6) + 1.3) * (m ? 0.2 : 0.35), 0, m ? -0.2 : -0.3);
+      g.head.rotation.x = m ? 0.28 : 0.1;
     }
     if (this.painting && (this.state === "idle" || this.state === "seated")) this.paintPose(time);
     else if (this.kit) this.kit.hide();

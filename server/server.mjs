@@ -836,7 +836,8 @@ wss.on("connection", (ws, req) => {
       me.moves -= 1;
       const { x, z, yaw } = msg;
       if (![x, z, yaw].every((v) => typeof v === "number" && Number.isFinite(v)) || Math.abs(x) > POS_LIMIT || Math.abs(z) > POS_LIMIT) return;
-      me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 };
+      // l is the floor: 0 the main one, 1 the gallery; anything else is the main one
+      me.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100, l: msg.l === 1 ? 1 : 0 };
       if (me.place === "home") return;
       others(id, { t: "pos", id, ...me.pos });
       return;
