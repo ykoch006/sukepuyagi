@@ -15,6 +15,8 @@ description: Use before adding or changing 3D scenery, furniture, lighting, char
 - `character.ts` builds people from primitives. Hair is merged too. `patron.ts` animates them.
 - `sky.ts` follows UK time. Test night and day with `cafe.debug.sky(new Date("2026-12-16T23:00Z"))`.
 
+- **Floors.** `floorAt(x, z, level)` gives the height under someone (steps, the sunken corner, the stairs, the platforms). There are two walking levels: 0 is the main floor plus the mezzanine, 1 is the gallery over the little rooms. They overlap in plan, so the gallery has its own grid (`room.deck`) and is joined through one doorway (`GATES`, `levelAt`, `inGate`). `Patron.level` follows `levelAt`, `Seat.level` says where a seat is, and `cafe.ts` `route()` joins paths across the doorway. Positions on the wire carry `l`.
+
 ## rules
 - Build procedurally from primitives and `CanvasTexture`s. No downloaded models or textures, and no new dependencies.
 - Reuse the existing palette and materials from nearby code. Prefer one shared material over many near-identical ones (merging buckets by material).

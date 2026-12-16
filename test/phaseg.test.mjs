@@ -164,3 +164,16 @@ test("a reload that beats the old connection's close takes over from it", async 
   await wait(150);
   assert.ok(!b.got.some((m) => m.t === "join" || m.t === "leave"));
 });
+
+test("walking positions say which floor you're on, and anything but the gallery is the main floor", async (t) => {
+  const srv = await startServer(t, { DB_PATH: tempDb(t) });
+  const [a, b] = [client(srv.url), client(srv.url)];
+  const aw = await a.hello();
+  await b.hello();
+  a.send({ t: "pos", x: -5, z: 0.5, yaw: 1, l: 1 });
+  assert.equal((await b.next("pos", (m) => m.id === aw.id)).l, 1);
+  a.send({ t: "pos", x: -5, z: 0.6, yaw: 1, l: 7 });
+  assert.equal((await b.next("pos", (m) => m.id === aw.id && m.z === 0.6)).l, 0);
+  a.send({ t: "pos", x: -5, z: 0.7, yaw: 1 });
+  assert.equal((await b.next("pos", (m) => m.id === aw.id && m.z === 0.7)).l, 0);
+});
