@@ -1661,6 +1661,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   lantern(-5.3, GALLERY.y + 2.25, 0.15, "#f6ead6", 0.8);
   lantern(-5.1, GALLERY.y + 2.25, -2.7, "#f6ead6", 0.8);
   light(-5.2, GALLERY.y + 1.9, -1.2, 3.8, 7);
+  light(-5.2, GALLERY.y + 1.9, 2.0, 3.2, 6);
+  // the mezzanine's study desks had no light of their own, only their little lamps
+  light(-1.6, MEZ.y + 1.5, -6.0, 3, 5, "#ffcf8a");
   // andon: square paper floor lanterns in the tatami room
   const andonTex = pixelTexture(8, 16, (g) => {
     g.fillStyle = "#f3e6cc";

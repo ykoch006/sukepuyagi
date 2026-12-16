@@ -34,7 +34,7 @@ the café's frame rate and has a low-power mode.
 | 💻 **the laptop** | notes, tasks, journal, calendar, mixtapes, regulars and tavli |
 | 🎨 **the mural** | a shared wall everyone paints on, saved on the server |
 | 🐈 **yuumi** | the café cat |
-| 🌧️ **the night** | rain, a sky that follows uk time, and a low-res grainy look |
+| 🌧️ **the night** | rain, a sky that is always night, and a low-res grainy look |
 
 ## 🌙 run it
 
@@ -157,7 +157,7 @@ src/
     aura.ts          aura: local for guests, the server's for accounts
     drinks.ts        the menu and drink models
     cat.ts           yuumi, the café cat
-    sky.ts           the sky, following uk time
+    sky.ts           the night sky (always night)
     boards.ts        painting the pegboard, notebook pages and record shelf
     painting.ts      the brush and palette someone at the mural carries
     nav.ts           walkability grid + a*

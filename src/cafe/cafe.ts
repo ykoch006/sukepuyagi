@@ -116,9 +116,8 @@ export function createCafe(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 80);
   const look = createLook(renderer, scene);
-  // the sky and daylight follow uk time; checked every 20 s
+  // always night
   applySky(scene);
-  const skyTimer = window.setInterval(() => applySky(scene), 20000);
   const room = buildRoom(onCarPass);
   scene.add(room.group);
   const rig = createCameraRig(camera, room.cameraBoxes);
@@ -1038,7 +1037,7 @@ export function createCafe(
       const r = canvas.getBoundingClientRect();
       return { x: r.left + ((overHead.x + 1) / 2) * r.width, y: r.top + ((1 - overHead.y) / 2) * r.height };
     },
-    debug: { you, room, nav, rig, renderer, peers, sky: (d: Date) => applySky(scene, d) },
+    debug: { you, room, nav, rig, renderer, peers, sky: () => applySky(scene) },
     get view() {
       return view;
     },
@@ -1055,7 +1054,6 @@ export function createCafe(
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", blur);
       look.dispose();
-      clearInterval(skyTimer);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();
