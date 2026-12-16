@@ -34,8 +34,6 @@ const STAIR = { x0: -3.78, x1: -2.7, z0: -4.5, z1: -1.5, risers: 13 };
 const MEZ = { x0: -3.78, x1: 2.88, z0: -6.9, z1: ROOM.z0, y: 2.4 };
 // raised window platforms either side of the entrance
 const PLAT = { z0: 3.45, y: 0.3, gap: 1.1 };
-// the garden lounge: a quarter-round platform out from the back right corner
-const LOUNGE = { cx: 6.5, cz: -4.5, r: 4.3, x0: 2.95, y: 0.15 };
 
 // the floor's height at a point. walls and railings keep people off the edges
 export function floorAt(x: number, z: number) {
@@ -49,7 +47,6 @@ export function floorAt(x: number, z: number) {
     return LC.y;
   }
   if (x < TAT.x1 && z > TAT.z0 && z < TAT.z1) return TAT.y;
-  if (x > LOUNGE.x0 && x < ROOM.x1 && z > ROOM.z0 && Math.hypot(x - LOUNGE.cx, z - LOUNGE.cz) < LOUNGE.r) return LOUNGE.y;
   if (z > PLAT.z0 && z < ROOM.z1 && Math.abs(x) > PLAT.gap && x > ROOM.x0 && x < ROOM.x1) return PLAT.y;
   return 0;
 }
@@ -652,47 +649,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     obstacles.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd });
   };
 
-  // the main floor. seat ids follow the order seats are added here, and the
-  // first sixteen were these tables' before the overhaul: a two-seat table
-  // keeps ids 4 and 5
-
-  // ── the garden lounge: a long sofa on a curved timber platform, facing the
-  // glass and the lit garden, with a low table between ──
-  {
-    const { cx, cz, r, x0, y } = LOUNGE;
-    // the platform's outline in plan: a quarter round from the right wall,
-    // cut straight where it meets the garden glass's left end
-    const a0 = Math.asin((cx - x0) / r);
-    const outline = new THREE.Shape();
-    outline.moveTo(cx, -cz);
-    outline.lineTo(cx, -(cz + r));
-    for (let i = 1; i <= 16; i++) {
-      const a = (a0 * i) / 16;
-      outline.lineTo(cx - Math.sin(a) * r, -(cz + Math.cos(a) * r));
-    }
-    outline.lineTo(x0, -cz);
-    const riser = new THREE.ExtrudeGeometry(outline, { depth: y - 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2);
-    add(riser, wood, 0, 0, 0, false);
-    const top = new THREE.ShapeGeometry(outline).rotateX(-Math.PI / 2);
-    const uv = top.getAttribute("uv");
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.2, uv.getY(i) / 1.2);
-    add(top, boardMat, 0, y, 0, false);
-    // a pale nosing along the curved edge
-    for (let i = 0; i < 16; i++) {
-      const a = (a0 * (i + 0.5)) / 16;
-      const m = add(new THREE.BoxGeometry(((a0 / 16) * r) + 0.01, 0.03, 0.06), woodLight, cx - Math.sin(a) * (r - 0.03), y - 0.01, cz + Math.cos(a) * (r - 0.03), false);
-      m.rotation.y = -a;
-    }
-
-    const SZ = -1.95;
-    sofa(4.75, SZ, 2.4, Math.PI, y);
-    add(tableGeo(1.4, 0.45, 0.4), wood, 4.75, y, -3.35);
-    obstacles.push({ x0: 4.05, z0: -3.575, x1: 5.45, z1: -3.125 });
-    tables.push({ x: 4.75, z: -3.35, top: y + 0.425 });
-    notebookAt("garden lounge", 4.4, -3.35, 0.1, y + 0.425);
-    // step in between the sofa and the table
-    for (const x of [3.85, 4.45, 5.05, 5.65]) addSeat("garden lounge", x, SZ - 0.08, Math.PI, y + 0.4, y + 0.44, 1.25).stand.set(x, -2.78);
-  }
+  // the main floor. seat ids follow the order seats are added here: the
+  // round tables first, then the long table from id 4
 
   // ── two round tables for two, centre right ──
   const roundGeo = (() => {
@@ -1566,7 +1524,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   light(-1.5, 1.9, -2.95, 4, 5, "#ffcf8a");
   light(0.3, 1.9, -2.95, 3.5, 5, "#ffcf8a");
   // a few shared pendants over the floor, not one per table
-  for (const [x, z] of [[-1.55, -0.2], [-1.55, 1.6], [2.3, 0.72], [4.75, -2.7]]) {
+  for (const [x, z] of [[-1.55, -0.2], [-1.55, 1.6], [2.3, 0.72]]) {
     lantern(x, 2.25, z, "#f6ead6", 0.8);
     light(x, 1.9, z, 3.6, 6);
   }

@@ -5,7 +5,7 @@ import { client, seedAccount, startServer, tempDb } from "./helpers.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// two people at the round table (seats 4 and 5) playing tavli
+// two people at the long table (seats 4 and 5) playing tavli
 async function game(t, env = {}) {
   const srv = await startServer(t, { DB_PATH: tempDb(t), ...env });
   const a = client(srv.url);
@@ -69,11 +69,11 @@ test("voice: setup passes only between people at the same table who both turned 
   const bw = await b.hello({ token: two.token });
   const cw = await c.hello({ token: three.token });
   const dw = await d.hello();
-  // a, b and c at the counter (c blocked a), d at the plants
-  a.send({ t: "seat", seat: 0 });
-  b.send({ t: "seat", seat: 1 });
-  c.send({ t: "seat", seat: 2 });
-  d.send({ t: "seat", seat: 6 });
+  // a, b and c at the long table (c blocked a), d at a round table
+  a.send({ t: "seat", seat: 4 });
+  b.send({ t: "seat", seat: 5 });
+  c.send({ t: "seat", seat: 6 });
+  d.send({ t: "seat", seat: 0 });
   await a.next("seat", (m) => m.id === dw.id);
   for (const x of [a, b, c, d]) x.send({ t: "voice", on: true });
   await wait(300);
@@ -103,7 +103,7 @@ test("an invitation link finds a free seat at that table, and refuses made-up ta
   const srv = await startServer(t, { DB_PATH: tempDb(t) });
   const a = client(srv.url);
   await a.hello();
-  a.send({ t: "sitat", table: "round table" });
+  a.send({ t: "sitat", table: "long table" });
   const m = await a.next("joinseat");
   assert.ok([4, 5].includes(m.seat));
   a.send({ t: "sitat", table: "the roof" });
