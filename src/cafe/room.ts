@@ -1605,8 +1605,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
         g.fillRect(x - 1, y, 3, 1);
       }
   });
+  const rugMat = new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 });
   {
-    const rug = add(new THREE.PlaneGeometry(2.4, 4.4).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), -1.6, 0.004, 0.75, false);
+    const rug = add(new THREE.PlaneGeometry(2.4, 4.4).rotateX(-Math.PI / 2), rugMat, -1.6, 0.004, 0.75, false);
     rug.receiveShadow = true;
   }
 
@@ -1708,6 +1709,19 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   lantern(-5.1, GALLERY.y + 2.25, -2.7, "#f6ead6", 0.8);
   light(-5.2, GALLERY.y + 1.9, -1.2, 3.8, 7);
   light(-5.2, GALLERY.y + 1.9, 2.0, 3.2, 6);
+  // the gallery's small things: a rug and cushions at the sofa nook, a print
+  // over the sofa, and a cup on the bar at each stool
+  {
+    const Y = GALLERY.y;
+    const rug = add(new THREE.PlaneGeometry(2.0, 1.7).rotateX(-Math.PI / 2), rugMat, -5.2, Y + 0.006, 2.15, false);
+    rug.receiveShadow = true;
+    for (const z of [1.8, 2.55]) {
+      add(new THREE.BoxGeometry(0.46, 0.07, 0.46), fabric, -4.45, Y + 0.035, z, false);
+      deckSolid.push({ x0: -4.7, z0: z - 0.23, x1: -4.2, z1: z + 0.23 });
+    }
+    mural(waves, 1.3, 0.85, GALLERY.x0 + 0.03, Y + 1.45, 2.2, Math.PI / 2);
+    for (const [i, z] of [-3.7, -2.9, -2.1, -1.3].entries()) add(new THREE.CylinderGeometry(0.035, 0.028, 0.06, 8), ceramics[i % ceramics.length], -4.1, Y + 1.08, z, false);
+  }
   // the mezzanine's study desks had no light of their own, only their little lamps
   light(-1.6, MEZ.y + 1.5, -6.0, 3, 5, "#ffcf8a");
   // andon: square paper floor lanterns in the tatami room
