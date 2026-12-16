@@ -39,8 +39,8 @@ const PLAT = { z0: 3.45, y: 0.3, gap: 1.1 };
 // listening corner and the tatami room, as a gallery with a rail along its open
 // edge. it's walked on its own grid (the rooms below sit under it), and joined
 // to the mezzanine by a doorway in the wall they share
-const GALLERY = { x0: ROOM.x0, z0: ALCOVE.z0, xNarrow: LC.x1 + 0.12, xWide: TAT.x1 + 0.12 + 0.3, zJog: TAT.z0, z1: TAT.z1 + 0.06, y: MEZ.y };
-const GATE = { x: LC.x1 + 0.06, z0: -5.6, z1: -4.6 };
+const GALLERY = { x0: ROOM.x0, z0: ALCOVE.z0, xNarrow: LC.x1 + 0.12, xWide: TAT.x1 + 0.12, zJog: TAT.z0, z1: TAT.z1 + 0.06, y: MEZ.y };
+const GATE = { x: LC.x1 + 0.06, z0: -5.6, z1: ROOM.z0 };
 // where the two floors' paths meet, either side of the doorway
 export const GATES = { low: { x: GATE.x + 0.45, z: (GATE.z0 + GATE.z1) / 2 }, up: { x: GATE.x - 0.4, z: (GATE.z0 + GATE.z1) / 2 } };
 
@@ -331,7 +331,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   wall(ALCOVE.x0 - T, ALCOVE.x1 + T, ALCOVE.z0 - T, ALCOVE.z0);
   // (the wall shared with the mezzanine has the gallery's doorway in it)
   wall(ALCOVE.x1, ALCOVE.x1 + T, ALCOVE.z0, GATE.z0);
-  wall(ALCOVE.x1, ALCOVE.x1 + T, GATE.z1, ROOM.z0);
   slab(ALCOVE.x1, ALCOVE.x1 + T, GATE.z0, GATE.z1, 0, MEZ.y, plaster, false);
   slab(ALCOVE.x1, ALCOVE.x1 + T, GATE.z0, GATE.z1, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
   wall(ALCOVE.x0 - T, ALCOVE.x0, ALCOVE.z0, ROOM.z0);
@@ -357,7 +356,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     // behind the back wall only the mezzanine is open, up its stairs: walls
     // round it, and the back wall with the railing over it along the front
     { x0: ALCOVE.x1, z0: -13, x1: GARDEN.x0, z1: MEZ.z0 },
-    { x0: ALCOVE.x1, z0: MEZ.z0, x1: MEZ.x0, z1: ROOM.z0 },
+    // (the doorway's jamb stops short, since the walk grid fattens every rect)
+    { x0: ALCOVE.x1, z0: MEZ.z0, x1: MEZ.x0, z1: GATE.z0 - 0.2 },
     { x0: MEZ.x1, z0: MEZ.z0, x1: GARDEN.x0, z1: ROOM.z0 },
     { x0: STAIR.x1, z0: ROOM.z0 - T, x1: MEZ.x1, z1: ROOM.z0 },
     { x0: -9, z0: ALCOVE.z0, x1: ROOM.x0, z1: ROOM.z1 },
@@ -810,7 +810,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     // three steps down from the hall at its front right corner
     for (let i = 1; i <= 2; i++) slab(LC.x1 - 0.3 * i, LC.x1 - 0.3 * (i - 1), LC.steps.z0, LC.z1 - 0.06, LC.y, -0.2 * i, boardMat);
     slab(LC.x1 - 0.02, LC.x1, LC.steps.z0, LC.z1 - 0.06, -0.2, 0, woodLight, false);
-    obstacles.push({ x0: LC.x1, z0: ROOM.z0, x1: LC.x1 + T, z1: LC.steps.z0 }, { x0: LC.x0, z0: LC.z1 - 0.06, x1: TAT.x1 + T, z1: LC.z1 + 0.06 });
+    obstacles.push({ x0: LC.x1, z0: ROOM.z0 + 0.35, x1: LC.x1 + T, z1: LC.steps.z0 }, { x0: LC.x0, z0: LC.z1 - 0.06, x1: TAT.x1 + T, z1: LC.z1 + 0.06 });
 
     // an old ottoman rug: madder field, an indigo border, rows of gold medallions
     const rug = pixelTexture(48, 72, (g) => {
@@ -919,7 +919,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   add(new THREE.PlaneGeometry(TAT.x1 - TAT.x0, TAT.z1 - TAT.z0 - 0.18).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tatami }), (TAT.x0 + TAT.x1) / 2, DAIS + 0.002, (TAT.z0 + TAT.z1 - 0.06) / 2, false);
   // its own pale ceiling of thin battens, and the roof over it
   flat(TAT.x0, TAT.x1, TAT.z0, TAT.z1, LOW, ceilingMat, 1, true);
-  slab(TAT.x0 - T, TAT.x1 + T + 0.3, TAT.z0, TAT.z1 + 0.06, LOW, LOW + 0.15, panel, false);
+  slab(TAT.x0 - T, TAT.x1 + T, TAT.z0, TAT.z1 + 0.06, LOW, LOW + 0.15, panel, false);
   for (let x = TAT.x0 + 0.45; x < TAT.x1; x += 0.45) slab(x - 0.02, x + 0.02, TAT.z0, TAT.z1, LOW - 0.05, LOW, woodLight, false);
   // a stepping stone at the way in
   slab(TAT.x1 + T + 0.02, TAT.x1 + T + 0.42, TAT.door.z0 + 0.25, TAT.door.z1 - 0.25, 0, 0.1, lambert("#7a7670"), false);
@@ -1141,8 +1141,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z0 - 0.06, DOORZ.z0, MEZ.y, MEZ.y + 2.05, beamMat, false);
       slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z1, DOORZ.z1 + 0.06, MEZ.y, MEZ.y + 2.05, beamMat, false);
       slab(GARDEN.x0 - 0.12, GARDEN.x0, DOORZ.z0 - 0.06, DOORZ.z1 + 0.06, MEZ.y + 2.0, MEZ.y + 2.08, beamMat, false);
-      // folded right back against the wall, out of the way of the doorway
-      add(new THREE.BoxGeometry(0.04, 1.95, DOORZ.z1 - DOORZ.z0), beamMat, MEZ.x1 - 0.03, MEZ.y + 0.99, DOORZ.z0 - 0.06 - (DOORZ.z1 - DOORZ.z0) / 2, false);
       const bistro = lambert("#2e3a30");
       add(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 12), bistro, BAL.x0 + 0.85, MEZ.y + 0.72, -5.68);
       add(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5), bistro, BAL.x0 + 0.85, MEZ.y + 0.36, -5.68);
@@ -1875,7 +1873,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   for (const [x, z] of [[GARDEN.x1 - 0.1, -5.6], [GARDEN.x1 - 0.1, -8.4]]) {
     slab(x - 0.04, x + 0.04, z - 0.04, z + 0.04, 0, 2.5, lambert("#3a2e24"), false);
   }
-  strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -5.4), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -5.6), 0.35, 12);
+  // (hung from the balcony's outer edge, not under its deck)
+  strand(new THREE.Vector3(GARDEN.x0 + 1.27, 2.6, -5.4), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -5.6), 0.35, 12);
   strand(new THREE.Vector3(GARDEN.x0 + 0.05, 2.6, -8.0), new THREE.Vector3(GARDEN.x1 - 0.1, 2.45, -8.4), 0.4, 12);
 
   // canvas sail over the whole garden, high at the house, sagging toward the
