@@ -322,8 +322,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     slab(x0, x1, ROOM.z0 - T, ROOM.z0, 0, MEZ_UNDER, plaster, false);
     slab(x0, x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, woodLight, false);
   }
-  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, LOW, RAIL, plaster, false);
-  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, RAIL, ROOM.h, upperPlaster, false);
+  // (no wall across the gallery here: it runs on over the listening corner)
   slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.05, MEZ_UNDER, plaster, false);
   // the dark kitchen beyond, under the mezzanine, stopping short of the garden wall
   slab(KITCHEN.x0, KITCHEN.x1 + 0.1, ROOM.z0 - 1.4, ROOM.z0 - T, 0, MEZ_UNDER, lambert("#3a332c"), false);
