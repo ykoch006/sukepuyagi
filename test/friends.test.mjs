@@ -99,9 +99,9 @@ test("server: join a friend's table, or ask first", async (t) => {
   a.send({ t: "friend", a: "join", publicId: bo.publicId });
   assert.equal((await a.next("friendno")).why, "notseated");
   b.send({ t: "seat", seat: 4 });
-  await a.next("friends", (m) => m.friends[0]?.where === "middle table");
+  await a.next("friends", (m) => m.friends[0]?.where === "round table");
   a.send({ t: "friend", a: "join", publicId: bo.publicId });
-  assert.deepEqual(await a.next("joinseat").then((m) => [m.seat, m.table]), [5, "middle table"]);
+  assert.deepEqual(await a.next("joinseat").then((m) => [m.seat, m.table]), [5, "round table"]);
   // asking first: bo hears it, says yes, ana gets the seat
   a.send({ t: "friend", a: "knock", publicId: bo.publicId });
   const k = await b.next("knock");

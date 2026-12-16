@@ -5,7 +5,7 @@ import { client, seedAccount, startServer, tempDb } from "./helpers.mjs";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// two people at the middle table (seats 4 and 5) playing tavli
+// two people at the round table (seats 4 and 5) playing tavli
 async function game(t, env = {}) {
   const srv = await startServer(t, { DB_PATH: tempDb(t), ...env });
   const a = client(srv.url);
@@ -103,7 +103,7 @@ test("an invitation link finds a free seat at that table, and refuses made-up ta
   const srv = await startServer(t, { DB_PATH: tempDb(t) });
   const a = client(srv.url);
   await a.hello();
-  a.send({ t: "sitat", table: "middle table" });
+  a.send({ t: "sitat", table: "round table" });
   const m = await a.next("joinseat");
   assert.ok([4, 5].includes(m.seat));
   a.send({ t: "sitat", table: "the roof" });

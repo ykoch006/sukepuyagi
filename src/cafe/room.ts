@@ -34,6 +34,8 @@ const STAIR = { x0: -3.78, x1: -2.7, z0: -4.5, z1: -1.5, risers: 13 };
 const MEZ = { x0: -3.78, x1: 2.88, z0: -6.9, z1: ROOM.z0, y: 2.4 };
 // raised window platforms either side of the entrance
 const PLAT = { z0: 3.45, y: 0.3, gap: 1.1 };
+// the garden lounge: a quarter-round platform out from the back right corner
+const LOUNGE = { cx: 6.5, cz: -4.5, r: 4.3, x0: 2.95, y: 0.15 };
 
 // the floor's height at a point. walls and railings keep people off the edges
 export function floorAt(x: number, z: number) {
@@ -47,6 +49,7 @@ export function floorAt(x: number, z: number) {
     return LC.y;
   }
   if (x < TAT.x1 && z > TAT.z0 && z < TAT.z1) return TAT.y;
+  if (x > LOUNGE.x0 && x < ROOM.x1 && z > ROOM.z0 && Math.hypot(x - LOUNGE.cx, z - LOUNGE.cz) < LOUNGE.r) return LOUNGE.y;
   if (z > PLAT.z0 && z < ROOM.z1 && Math.abs(x) > PLAT.gap && x > ROOM.x0 && x < ROOM.x1) return PLAT.y;
   return 0;
 }
@@ -625,39 +628,116 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
 
   const TABLE_H = 0.74;
-  const tables: { x: number; z: number }[] = [];
-  // a table along x with chairs on its two long sides
-  const table = (name: string, x: number, z: number, w: number, d: number, perSide: number) => {
-    add(tableGeo(w, d, TABLE_H), woodLight, x, 0, z);
-    obstacles.push({ x0: x - w / 2, z0: z - d / 2, x1: x + w / 2, z1: z + d / 2 });
-    tables.push({ x, z });
-    // the table's notebook: in the middle of a long table, off to one side of a small one
-    if (perSide > 1) notebookAt(name, x, z, 0.08);
-    else notebookAt(name, x + w / 2 - 0.12, z, Math.PI / 2 - 0.1);
-    const off = d / 2 + 0.3;
-    for (let i = 0; i < perSide; i++) {
-      const cx = perSide === 1 ? x : x - w / 4 + (i * w) / 2;
-      chair(cx, z - off, 0);
-      addSeat(name, cx, z - off + 0.02, 0, 0.49, TABLE_H + 0.03, 0.42);
-      chair(cx, z + off, Math.PI);
-      addSeat(name, cx, z + off - 0.02, Math.PI, 0.49, TABLE_H + 0.03, 0.42);
-    }
-  };
-  table("table by the counter", -1.9, -0.5, 1.3, 0.8, 2);
-  table("middle table", 0.1, -0.5, 0.7, 0.7, 1);
-  table("table by the plants", 2.7, -0.5, 1.3, 0.8, 2);
-  table("corner table", -2.4, 1.9, 0.7, 0.7, 1);
-  table("table near the door", 2.7, 1.9, 0.7, 0.7, 1);
+  // where the props go: x, z and the table top's height if it isn't a usual table
+  const tables: { x: number; z: number; top?: number }[] = [];
 
-  // a two-top on the right with chairs facing each other across x
-  add(tableGeo(0.7, 0.7, TABLE_H), woodLight, 6.2, 0, -0.45);
-  obstacles.push({ x0: 5.85, z0: -0.8, x1: 6.55, z1: -0.1 });
-  tables.push({ x: 6.2, z: -0.45 });
-  notebookAt("quiet table", 6.2, -0.45 + 0.23, 0.1);
-  chair(5.55, -0.45, Math.PI / 2);
-  addSeat("quiet table", 5.57, -0.45, Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
-  chair(6.85, -0.45, -Math.PI / 2);
-  addSeat("quiet table", 6.83, -0.45, -Math.PI / 2, 0.49, TABLE_H + 0.03, 0.42);
+  // a deep sofa: timber frame, madder cushions. faces +z before turning
+  const fabric = lambert("#6e3328");
+  const frame = lambert("#3a2a20");
+  const sofa = (x: number, z: number, len: number, yaw: number, y = 0) => {
+    const body: THREE.BufferGeometry[] = [];
+    const soft: THREE.BufferGeometry[] = [];
+    const b = (to: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number) => to.push(new THREE.BoxGeometry(w, h, d).translate(px, py, pz));
+    b(body, len, 0.22, 0.78, 0, 0.11, 0);
+    b(soft, len - 0.3, 0.16, 0.6, 0, 0.3, 0.06);
+    b(soft, len - 0.3, 0.42, 0.18, 0, 0.5, -0.27);
+    for (const sx of [-1, 1]) b(body, 0.15, 0.36, 0.78, sx * (len / 2 - 0.075), 0.4, 0);
+    for (const [parts, mat] of [[body, frame], [soft, fabric]] as const) {
+      const m = add(merge(parts).rotateY(yaw), mat, x, y, z);
+      m.castShadow = true;
+    }
+    const c = Math.abs(Math.cos(yaw));
+    const hw = (len / 2) * c + 0.39 * (1 - c);
+    const hd = (len / 2) * (1 - c) + 0.39 * c;
+    obstacles.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd });
+  };
+
+  // the main floor. seat ids follow the order seats are added here, and the
+  // first sixteen were these tables' before the overhaul: a two-seat table
+  // keeps ids 4 and 5
+
+  // ── the garden lounge: a long sofa on a curved timber platform, facing the
+  // glass and the lit garden, with a low table between ──
+  {
+    const { cx, cz, r, x0, y } = LOUNGE;
+    // the platform's outline in plan: a quarter round from the right wall,
+    // cut straight where it meets the garden glass's left end
+    const a0 = Math.asin((cx - x0) / r);
+    const outline = new THREE.Shape();
+    outline.moveTo(cx, -cz);
+    outline.lineTo(cx, -(cz + r));
+    for (let i = 1; i <= 16; i++) {
+      const a = (a0 * i) / 16;
+      outline.lineTo(cx - Math.sin(a) * r, -(cz + Math.cos(a) * r));
+    }
+    outline.lineTo(x0, -cz);
+    const riser = new THREE.ExtrudeGeometry(outline, { depth: y - 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2);
+    add(riser, wood, 0, 0, 0, false);
+    const top = new THREE.ShapeGeometry(outline).rotateX(-Math.PI / 2);
+    const uv = top.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 1.2, uv.getY(i) / 1.2);
+    add(top, boardMat, 0, y, 0, false);
+    // a pale nosing along the curved edge
+    for (let i = 0; i < 16; i++) {
+      const a = (a0 * (i + 0.5)) / 16;
+      const m = add(new THREE.BoxGeometry(((a0 / 16) * r) + 0.01, 0.03, 0.06), woodLight, cx - Math.sin(a) * (r - 0.03), y - 0.01, cz + Math.cos(a) * (r - 0.03), false);
+      m.rotation.y = -a;
+    }
+
+    const SZ = -1.95;
+    sofa(4.75, SZ, 2.4, Math.PI, y);
+    add(tableGeo(1.4, 0.45, 0.4), wood, 4.75, y, -3.35);
+    obstacles.push({ x0: 4.05, z0: -3.575, x1: 5.45, z1: -3.125 });
+    tables.push({ x: 4.75, z: -3.35, top: y + 0.425 });
+    notebookAt("garden lounge", 4.4, -3.35, 0.1, y + 0.425);
+    // step in between the sofa and the table
+    for (const x of [3.85, 4.45, 5.05, 5.65]) addSeat("garden lounge", x, SZ - 0.08, Math.PI, y + 0.4, y + 0.44, 1.25).stand.set(x, -2.78);
+  }
+
+  // ── two round tables for two, centre right ──
+  const roundGeo = (() => {
+    const parts = [
+      new THREE.CylinderGeometry(0.4, 0.4, 0.04, 16).translate(0, TABLE_H, 0),
+      new THREE.CylinderGeometry(0.035, 0.035, TABLE_H, 6).translate(0, TABLE_H / 2, 0),
+      new THREE.CylinderGeometry(0.24, 0.26, 0.03, 12).translate(0, 0.015, 0),
+    ];
+    return merge(parts);
+  })();
+  for (const [name, x, z] of [["round table", 2.3, -0.3], ["round table by the door", 2.3, 1.75]] as const) {
+    add(roundGeo, woodLight, x, 0, z);
+    obstacles.push({ x0: x - 0.4, z0: z - 0.4, x1: x + 0.4, z1: z + 0.4 });
+    tables.push({ x, z });
+    notebookAt(name, x + 0.18, z, Math.PI / 2 - 0.1);
+    for (const side of [-1, 1]) {
+      chair(x, z + side * 0.68, side < 0 ? 0 : Math.PI);
+      addSeat(name, x, z + side * 0.66, side < 0 ? 0 : Math.PI, 0.49, TABLE_H + 0.03, 0.42);
+    }
+  }
+
+  // ── the long communal table, front to back down the middle of the left side ──
+  {
+    const name = "long table";
+    const x = -1.55;
+    const z = 0.7;
+    const len = 3.4;
+    const w = 0.9;
+    const top = new THREE.BoxGeometry(w, 0.06, len).translate(0, TABLE_H - 0.005, 0);
+    const parts: THREE.BufferGeometry[] = [top];
+    // trestle legs: a slab each end and one in the middle, tied by a stretcher
+    for (const lz of [-len / 2 + 0.25, 0, len / 2 - 0.25]) parts.push(new THREE.BoxGeometry(w - 0.2, TABLE_H - 0.03, 0.08).translate(0, (TABLE_H - 0.03) / 2, lz));
+    parts.push(new THREE.BoxGeometry(0.08, 0.08, len - 0.5).translate(0, 0.25, 0));
+    add(merge(parts), woodLight, x, 0, z);
+    obstacles.push({ x0: x - w / 2, z0: z - len / 2, x1: x + w / 2, z1: z + len / 2 });
+    tables.push({ x, z: z - 0.8 }, { x, z: z + 0.8 });
+    notebookAt(name, x, z, Math.PI / 2 + 0.08);
+    for (const side of [-1, 1])
+      for (const dz of [-1.275, -0.425, 0.425, 1.275]) {
+        const cx = x + side * (w / 2 + 0.3);
+        const yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+        chair(cx, z + dz, yaw);
+        addSeat(name, cx - side * 0.02, z + dz, yaw, 0.49, TABLE_H + 0.03, 0.42);
+      }
+  }
 
   // ── the left side: two little rooms of dark timber inside the tall hall,
   // each with a low ceiling of its own. at the back, three steps down, the
@@ -713,36 +793,16 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     const rugMesh = add(new THREE.PlaneGeometry(2.0, 3.0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rug }), -5.25, LC.y + 0.004, -3.6, false);
     rugMesh.receiveShadow = true;
 
-    // a deep sofa facing the back wall, where the music plays, a low table, and an armchair turned toward it too
-    const fabric = lambert("#6e3328");
-    const frame = lambert("#3a2a20");
-    const sofa = (x: number, z: number, len: number, yaw: number) => {
-      const body: THREE.BufferGeometry[] = [];
-      const soft: THREE.BufferGeometry[] = [];
-      const b = (to: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number) => to.push(new THREE.BoxGeometry(w, h, d).translate(px, py, pz));
-      b(body, len, 0.22, 0.78, 0, 0.11, 0);
-      b(soft, len - 0.3, 0.16, 0.6, 0, 0.3, 0.06);
-      b(soft, len - 0.3, 0.42, 0.18, 0, 0.5, -0.27);
-      for (const sx of [-1, 1]) b(body, 0.15, 0.36, 0.78, sx * (len / 2 - 0.075), 0.4, 0);
-      for (const [parts, mat] of [[body, frame], [soft, fabric]] as const) {
-        const m = add(merge(parts).rotateY(yaw), mat, x, LC.y, z);
-        m.castShadow = true;
-      }
-      const c = Math.abs(Math.cos(yaw));
-      const hw = (len / 2) * c + 0.39 * (1 - c);
-      const hd = (len / 2) * (1 - c) + 0.39 * c;
-      obstacles.push({ x0: x - hw, z0: z - hd, x1: x + hw, z1: z + hd });
-    };
     const SEAT = LC.y + 0.4;
     // a long sofa against the left wall, facing into the room, a low table
     // in front of it, and an armchair at the back turned toward it
-    sofa(-6.11, -3.2, 1.6, Math.PI / 2);
+    sofa(-6.11, -3.2, 1.6, Math.PI / 2, LC.y);
     for (const z of [-3.6, -2.8]) addSeat("listening corner", -6.0, z, Math.PI / 2, SEAT, LC.y + 0.39, 1.4).stand.set(-5.25, z);
     add(tableGeo(0.4, 0.9, 0.36), wood, -4.55, LC.y, -3.2);
     obstacles.push({ x0: -4.75, z0: -3.65, x1: -4.35, z1: -2.75 });
     tables.push({ x: -4.55, z: -3.2 });
     notebookAt("listening corner", -4.55, -3.2, Math.PI / 2, LC.y + 0.385);
-    sofa(-4.45, -4.6, 0.9, -Math.PI / 2);
+    sofa(-4.45, -4.6, 0.9, -Math.PI / 2, LC.y);
     addSeat("listening corner", -4.55, -4.6, -Math.PI / 2, SEAT, LC.y + 0.39, 0.5).stand.set(-5.2, -4.6);
     // a floor lamp in the front corner, by the way down
     obstacles.push({ x0: -6.3, z0: -0.9, x1: -6.0, z1: -0.6 });
@@ -1017,14 +1077,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     rail(ROOM.x0, ROOM.x1, ROOM.z1 - 0.04, ROOM.z1);
   }
 
-  // ── quiet nook on the right, behind slatted screens ──
-  const slats = (x0: number, x1: number, z: number) => {
-    for (let x = x0; x < x1; x += 0.09) slab(x, x + 0.035, z - 0.02, z + 0.02, 0, 2.0, wood, false);
-    slab(x0, x1, z - 0.03, z + 0.03, 1.98, 2.04, woodLight, false);
-    obstacles.push({ x0, z0: z - 0.03, x1, z1: z + 0.03 });
-  };
-  slats(4.3, ROOM.x1, -1.7);
-  slats(4.3, ROOM.x1, 0.75);
 
   // ── murals: ink mountains and a red sun over the reading corner,
   // an indigo wave pattern inside the quiet nook ──
@@ -1408,7 +1460,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     addSeat("window", x, 3.62, 0, PLAT.y + 0.49, 1.07, 0.6).stand.set(x, 3.5);
   }
 
-  // ── rugs under the two big tables ──
+  // ── a long rug under the long table ──
   const rugTex = pixelTexture(32, 32, (g) => {
     g.fillStyle = "#2e3a52";
     g.fillRect(0, 0, 32, 32);
@@ -1424,20 +1476,23 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
         g.fillRect(x - 1, y, 3, 1);
       }
   });
-  for (const [x, z] of [[-2.4, -0.5], [2.7, -0.5]]) {
-    const rug = add(new THREE.PlaneGeometry(2.2, 2.0).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), x, 0.004, z, false);
+  {
+    const rug = add(new THREE.PlaneGeometry(2.4, 4.4).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: rugTex, polygonOffset: true, polygonOffsetFactor: -1 }), -1.55, 0.004, 0.7, false);
     rug.receiveShadow = true;
   }
 
   // ── props on tables ──
   const mugGeo = new THREE.CylinderGeometry(0.04, 0.035, 0.09, 8);
   const mugMats = ["#e8e2d4", "#2f3a4a", "#9a4a32"].map((c) => lambert(c));
+  const vaseMat = lambert("#3e5560");
+  const sprigMat = lambert("#3f6b3a");
   for (const t of tables) {
-    if (rand() < 0.6) add(mugGeo, mugMats[Math.floor(rand() * 3)], t.x + (rand() - 0.5) * 0.3, TABLE_H + 0.07, t.z + (rand() - 0.5) * 0.2);
+    const top = t.top ?? TABLE_H + 0.025;
+    if (rand() < 0.6) add(mugGeo, mugMats[Math.floor(rand() * 3)], t.x + (rand() - 0.5) * 0.3, top + 0.045, t.z + (rand() - 0.5) * 0.2);
     // small vase with a sprig
     if (rand() < 0.5) {
-      add(new THREE.CylinderGeometry(0.03, 0.04, 0.12, 6), lambert("#3e5560"), t.x, TABLE_H + 0.085, t.z);
-      add(new THREE.IcosahedronGeometry(0.06, 0), lambert("#3f6b3a"), t.x, TABLE_H + 0.2, t.z);
+      add(new THREE.CylinderGeometry(0.03, 0.04, 0.12, 6), vaseMat, t.x, top + 0.06, t.z);
+      add(new THREE.IcosahedronGeometry(0.06, 0), sprigMat, t.x, top + 0.175, t.z);
     }
   }
 
@@ -1511,7 +1566,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   light(-1.5, 1.9, -2.95, 4, 5, "#ffcf8a");
   light(0.3, 1.9, -2.95, 3.5, 5, "#ffcf8a");
   // a few shared pendants over the floor, not one per table
-  for (const [x, z] of [[-1.1, -0.5], [1.4, 0.7], [-1.1, 1.9], [6.2, -0.45]]) {
+  for (const [x, z] of [[-1.55, -0.2], [-1.55, 1.6], [2.3, 0.72], [4.75, -2.7]]) {
     lantern(x, 2.25, z, "#f6ead6", 0.8);
     light(x, 1.9, z, 3.6, 6);
   }
