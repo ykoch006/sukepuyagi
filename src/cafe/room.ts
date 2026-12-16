@@ -10,10 +10,18 @@ import { skyTexture } from "./sky";
 export const BARISTA_STEP = 0.45;
 export type Surface = { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture };
 export type Machine = { kind: "coffee" | "vending"; x: number; z: number };
-export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 3.2 };
+export const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, z1: 4.5, h: 5.6 };
+// the alcove keeps a low ceiling of its own, snug under the tall room
+const LOW = 2.75;
+// the street front keeps its eave at a person's scale, with high windows above
+const EAVE_Y = 3.2;
+// where the pale plaster stops and the smoked tone above begins
+const RAIL = 2.95;
+// the main beams' underside and top; the camera stays well below them and the duct
+const BEAM = { y0: ROOM.h - 0.52, y1: ROOM.h - 0.18 };
+const CAM_TOP = ROOM.h - 1.4;
 export const DOOR = { x0: -0.7, x1: 0.7 };
 const ALCOVE = { x0: -6.5, x1: -3.4, z0: -5.7 };
-const BAY = { x1: 7.7, z0: -1.7, z1: 0.75 };
 // kitchen doorway right at the end of the counter; the rest of the back wall
 // to the right is glass, with the garden door in the middle of it
 const KITCHEN = { x0: 1.95, x1: 2.85 };
@@ -209,9 +217,14 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   floor.receiveShadow = true;
 
   const plaster = lambert(PLASTER);
-  // plain plaster walls, a pale skirting board along the floor
+  // up in the dark: smoked plaster above the picture rail
+  const upperPlaster = lambert("#6e6052");
+  const railMat = lambert("#5a4230");
+  // plaster walls: a pale skirting board, and above the picture rail a
+  // smoked, darker tone so the eye stays down where people sit
   const wall = (x0: number, x1: number, z0: number, z1: number) => {
-    slab(x0, x1, z0, z1, 0, ROOM.h, plaster, false);
+    slab(x0, x1, z0, z1, 0, RAIL, plaster, false);
+    slab(x0, x1, z0, z1, RAIL, ROOM.h, upperPlaster, false);
     slab(x0, x1, z0, z1, 0, 0.1, woodLight, false);
   };
   const T = 0.12;
@@ -219,15 +232,17 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const ceilingMat = lambert("#d6cdbb");
   const patch = (x0: number, x1: number, z0: number, z1: number) => {
     add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), tiledFloor, (x0 + x1) / 2, 0, (z0 + z1) / 2, false);
-    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(Math.PI / 2), ceilingMat, (x0 + x1) / 2, ROOM.h, (z0 + z1) / 2, false);
+    add(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(Math.PI / 2), ceilingMat, (x0 + x1) / 2, LOW, (z0 + z1) / 2, false);
   };
 
   // back wall: open into the reading alcove on the left, kitchen doorway,
   // then glass onto the garden with a door
   wall(ALCOVE.x1, KITCHEN.x0, ROOM.z0 - T, ROOM.z0);
   wall(KITCHEN.x1, GARDEN.x0, ROOM.z0 - T, ROOM.z0);
-  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, 2.75, ROOM.h, plaster, false);
-  slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.3, ROOM.h, plaster, false);
+  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, LOW, RAIL, plaster, false);
+  slab(ALCOVE.x0, ALCOVE.x1, ROOM.z0 - T, ROOM.z0, RAIL, ROOM.h, upperPlaster, false);
+  slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.3, RAIL, plaster, false);
+  slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, RAIL, ROOM.h, upperPlaster, false);
   // the dark kitchen beyond, stopping short of the garden wall so no faces coincide
   slab(KITCHEN.x0, KITCHEN.x1 + 0.1, ROOM.z0 - 1.4, ROOM.z0 - T, 0, ROOM.h, lambert("#3a332c"), false);
   // the alcove: two walls and its own floor and ceiling
@@ -240,18 +255,14 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   for (const [x0, x1] of [[GARDEN.x0, GDOOR.x0], [GDOOR.x1, ROOM.x1]]) add(new THREE.PlaneGeometry(x1 - x0, 2.6), gardenGlass, (x0 + x1) / 2, 1.4, ROOM.z0 - T / 2, false);
   for (const x of [GARDEN.x0, (GARDEN.x0 + GDOOR.x0) / 2, GDOOR.x0, GDOOR.x1, (GDOOR.x1 + ROOM.x1) / 2, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T, ROOM.z0, 0, 2.7, iron, false);
   slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.66, 2.72, iron, false);
-  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, ROOM.h, plaster, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, RAIL, plaster, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, RAIL, ROOM.h, upperPlaster, false);
   slab(GARDEN.x0, GDOOR.x0, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
   slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
 
-  // left wall, and the right wall broken by the bay
+  // left wall, and the right wall: one long flat run, kept for the mural
   wall(ROOM.x0 - T, ROOM.x0, ROOM.z0, ROOM.z1);
-  wall(ROOM.x1, ROOM.x1 + T, ROOM.z0 - T, BAY.z0);
-  wall(ROOM.x1, ROOM.x1 + T, BAY.z1, ROOM.z1);
-  wall(ROOM.x1, BAY.x1 + T, BAY.z0 - T, BAY.z0);
-  wall(ROOM.x1, BAY.x1 + T, BAY.z1, BAY.z1 + T);
-  wall(BAY.x1, BAY.x1 + T, BAY.z0, BAY.z1);
-  patch(ROOM.x1, BAY.x1, BAY.z0, BAY.z1);
+  wall(ROOM.x1, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1);
 
   // everything outside the building that isn't the garden or the street is solid
   obstacles.push(
@@ -260,14 +271,16 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     { x0: -9, z0: ALCOVE.z0, x1: ROOM.x0, z1: ROOM.z1 },
     { x0: GARDEN.x0, z0: ROOM.z0 - T, x1: GDOOR.x0, z1: ROOM.z0 },
     { x0: GDOOR.x1, z0: ROOM.z0 - T, x1: ROOM.x1, z1: ROOM.z0 },
-    { x0: ROOM.x1, z0: ROOM.z0, x1: 14, z1: BAY.z0 },
-    { x0: ROOM.x1, z0: BAY.z1, x1: 14, z1: ROOM.z1 },
-    { x0: BAY.x1, z0: BAY.z0, x1: 14, z1: BAY.z1 },
+    { x0: ROOM.x1, z0: ROOM.z0, x1: 14, z1: ROOM.z1 },
   );
 
   // front wall: low sill, big windows with a shoji-like grid, the door in the middle
   const SILL = 0.95;
   const HEAD = 2.85;
+  // high windows under the tall ceiling, kept clear of the name board outside
+  const TRANSOM = { y0: 3.55, y1: 4.6, clear: 1.75 };
+  // one glass for the whole front, so it all draws at once
+  const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide });
   // rain on the outside of the glass: beads that sit, grow, and now and then
   // run down leaving a fading trail. a small canvas per pane, redrawn ~12 times a second
   const drips = (x0: number, x1: number) => {
@@ -325,8 +338,21 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const front = (x0: number, x1: number) => {
     drips(x0, x1);
     slab(x0, x1, ROOM.z1, ROOM.z1 + T, 0, SILL, plaster, false);
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD, ROOM.h, plaster, false);
-    const glass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide });
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD, RAIL, plaster, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, RAIL, TRANSOM.y0, upperPlaster, false);
+    slab(x0, x1, ROOM.z1, ROOM.z1 + T, TRANSOM.y1, ROOM.h, upperPlaster, false);
+    const tx0 = x1 < 0 ? x0 : Math.max(x0, TRANSOM.clear);
+    const tx1 = x1 < 0 ? Math.min(x1, -TRANSOM.clear) : x1;
+    if (x1 < 0) slab(tx1, x1, ROOM.z1, ROOM.z1 + T, TRANSOM.y0, TRANSOM.y1, upperPlaster, false);
+    else slab(x0, tx0, ROOM.z1, ROOM.z1 + T, TRANSOM.y0, TRANSOM.y1, upperPlaster, false);
+    add(new THREE.PlaneGeometry(tx1 - tx0, TRANSOM.y1 - TRANSOM.y0), glass, (tx0 + tx1) / 2, (TRANSOM.y0 + TRANSOM.y1) / 2, ROOM.z1 + 0.06, false);
+    const tn = Math.max(1, Math.round((tx1 - tx0) / 0.9));
+    for (let i = 0; i <= tn; i++) {
+      const x = tx0 + ((tx1 - tx0) * i) / tn;
+      slab(x - 0.03, x + 0.03, ROOM.z1, ROOM.z1 + T, TRANSOM.y0, TRANSOM.y1, iron, false);
+    }
+    slab(tx0, tx1, ROOM.z1, ROOM.z1 + T, TRANSOM.y0 - 0.04, TRANSOM.y0, iron, false);
+    slab(tx0, tx1, ROOM.z1, ROOM.z1 + T, TRANSOM.y1, TRANSOM.y1 + 0.04, iron, false);
     add(new THREE.PlaneGeometry(x1 - x0, HEAD - SILL), glass, (x0 + x1) / 2, (SILL + HEAD) / 2, ROOM.z1 + 0.06, false);
     // mullions: a post every ~1.2 m, one rail across the top third
     const n = Math.round((x1 - x0) / 1.2);
@@ -342,7 +368,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   front(DOOR.x1 + 0.1, ROOM.x1);
   slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
   slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
-  slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, ROOM.h, plaster, false);
+  slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, RAIL, plaster, false);
+  slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, RAIL, ROOM.h, upperPlaster, false);
   obstacles.push({ x0: ROOM.x0, z0: ROOM.z1, x1: DOOR.x0, z1: ROOM.z1 + T }, { x0: DOOR.x1, z0: ROOM.z1, x1: ROOM.x1, z1: ROOM.z1 + T });
 
   // ── the café's face to the street: charred-timber cladding below and above
@@ -367,7 +394,11 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     };
     for (const [x0, x1] of [[ROOM.x0, DOOR.x0 - 0.1], [DOOR.x1 + 0.1, ROOM.x1]]) {
       clad(x0, x1, 0, SILL - 0.04);
-      clad(x0, x1, HEAD, ROOM.h);
+      clad(x0, x1, HEAD, TRANSOM.y0);
+      clad(x0, x1, TRANSOM.y1, ROOM.h);
+      // beside the name board the timber runs on unbroken
+      if (x1 < 0) clad(-TRANSOM.clear, x1, TRANSOM.y0, TRANSOM.y1);
+      else clad(x0, TRANSOM.clear, TRANSOM.y0, TRANSOM.y1);
     }
     clad(DOOR.x0 - 0.1, DOOR.x1 + 0.1, 2.3, ROOM.h);
     // a stone step at the door
@@ -376,10 +407,10 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     // the eave: a deep timber canopy the length of the front, a dark tile edge,
     // and a strip of warm light under it washing down the glass
     const EAVE = 0.95;
-    slab(ROOM.x0 - 0.1, ROOM.x1 + 0.1, OUT, OUT + EAVE, ROOM.h - 0.02, ROOM.h + 0.1, lambert("#5a4230"));
-    slab(ROOM.x0 - 0.15, ROOM.x1 + 0.15, OUT + EAVE - 0.08, OUT + EAVE + 0.04, ROOM.h + 0.06, ROOM.h + 0.2, lambert("#2c3038"));
-    for (let x = ROOM.x0 + 0.4; x < ROOM.x1; x += 0.8) slab(x - 0.03, x + 0.03, OUT, OUT + EAVE, ROOM.h - 0.08, ROOM.h - 0.02, lambert("#4a3424"), false);
-    add(new THREE.BoxGeometry(ROOM.x1 - ROOM.x0 - 0.4, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: "#ffd59a" }), 0, ROOM.h - 0.035, OUT + 0.2, false);
+    slab(ROOM.x0 - 0.1, ROOM.x1 + 0.1, OUT, OUT + EAVE, EAVE_Y - 0.02, EAVE_Y + 0.1, lambert("#5a4230"));
+    slab(ROOM.x0 - 0.15, ROOM.x1 + 0.15, OUT + EAVE - 0.08, OUT + EAVE + 0.04, EAVE_Y + 0.06, EAVE_Y + 0.2, lambert("#2c3038"));
+    for (let x = ROOM.x0 + 0.4; x < ROOM.x1; x += 0.8) slab(x - 0.03, x + 0.03, OUT, OUT + EAVE, EAVE_Y - 0.08, EAVE_Y - 0.02, lambert("#4a3424"), false);
+    add(new THREE.BoxGeometry(ROOM.x1 - ROOM.x0 - 0.4, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: "#ffd59a" }), 0, EAVE_Y - 0.035, OUT + 0.2, false);
 
     // the name board over the eave, lit from below
     const name = pixelTexture(160, 28, (g) => {
@@ -397,8 +428,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillStyle = "#d8b880";
       g.fillText("coffee · tea · tavli", 80, 22);
     });
-    add(new THREE.PlaneGeometry(2.9, 0.52), new THREE.MeshBasicMaterial({ map: name }), 0, ROOM.h + 0.55, OUT + 0.03, false);
-    slab(-1.5, 1.5, OUT, OUT + 0.02, ROOM.h + 0.27, ROOM.h + 0.29, lambert("#2a2622"), false);
+    add(new THREE.PlaneGeometry(2.9, 0.52), new THREE.MeshBasicMaterial({ map: name }), 0, EAVE_Y + 0.55, OUT + 0.03, false);
+    slab(-1.5, 1.5, OUT, OUT + 0.02, EAVE_Y + 0.27, EAVE_Y + 0.29, lambert("#2a2622"), false);
 
     // red paper lanterns either side of the door
     const lanternTex = pixelTexture(8, 16, (g) => {
@@ -410,10 +441,10 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillRect(3, 5, 2, 6);
     });
     for (const x of [DOOR.x0 - 0.45, DOOR.x1 + 0.45]) {
-      add(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 4), iron, x, ROOM.h - 0.17, OUT + 0.45, false);
-      const l = add(new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1.35, 1), new THREE.MeshBasicMaterial({ map: lanternTex }), x, ROOM.h - 0.55, OUT + 0.45, false);
+      add(new THREE.CylinderGeometry(0.003, 0.003, 0.25, 4), iron, x, EAVE_Y - 0.17, OUT + 0.45, false);
+      const l = add(new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1.35, 1), new THREE.MeshBasicMaterial({ map: lanternTex }), x, EAVE_Y - 0.55, OUT + 0.45, false);
       l.rotation.y = 0.6;
-      for (const dy of [-0.24, 0.24]) add(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10), lambert("#1e1a18"), x, ROOM.h - 0.55 + dy, OUT + 0.45, false);
+      for (const dy of [-0.24, 0.24]) add(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 10), lambert("#1e1a18"), x, EAVE_Y - 0.55 + dy, OUT + 0.45, false);
     }
 
     // a wooden bench under the right-hand window
@@ -468,8 +499,66 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     obstacles.push({ x0: -1.95, x1: -1.35, z0: OUT + 0.85, z1: OUT + 1.45 });
   }
 
-  // pale flat ceiling over the main room
-  add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), ceilingMat, 0, ROOM.h, 0, false);
+  // ── the tall main room: the boards of the floor above, joists on heavy
+  // beams, and the services run in plain sight under them ──
+  {
+    const deck = pixelTexture(
+      32,
+      32,
+      (g) => {
+        const r = rng(11);
+        for (let y = 0; y < 32; y += 4) {
+          const v = 52 + Math.floor(r() * 10);
+          g.fillStyle = `rgb(${v + 8},${v},${v - 8})`;
+          g.fillRect(0, y, 32, 4);
+          g.fillStyle = "#2a2320";
+          g.fillRect(0, y, 32, 1);
+        }
+      },
+      [(ROOM.x1 - ROOM.x0) / 2, (ROOM.z1 - ROOM.z0) / 2],
+    );
+    add(new THREE.PlaneGeometry(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ map: deck }), 0, ROOM.h, 0, false);
+    const beamMat = lambert("#4a3a2e");
+    // main beams span front to back, off the room's centre line so it doesn't feel mirrored
+    for (const x of [-4.4, -1.6, 1.2, 3.9]) {
+      slab(x - 0.12, x + 0.12, ROOM.z0, ROOM.z1, BEAM.y0, BEAM.y1, beamMat, false);
+      // a short timber corbel under each end where it meets the wall
+      for (const [z0, z1] of [[ROOM.z0, ROOM.z0 + 0.35], [ROOM.z1 - 0.35, ROOM.z1]]) slab(x - 0.09, x + 0.09, z0, z1, BEAM.y0 - 0.22, BEAM.y0, beamMat, false);
+    }
+    // beams along the front and back walls carry the joist ends
+    slab(ROOM.x0, ROOM.x1, ROOM.z0, ROOM.z0 + 0.2, BEAM.y0 + 0.1, BEAM.y1, beamMat, false);
+    slab(ROOM.x0, ROOM.x1, ROOM.z1 - 0.2, ROOM.z1, BEAM.y0 + 0.1, BEAM.y1, beamMat, false);
+    // joists across the beams
+    for (let z = ROOM.z0 + 0.45; z < ROOM.z1 - 0.3; z += 0.6) slab(ROOM.x0, ROOM.x1, z - 0.04, z + 0.04, BEAM.y1, ROOM.h, beamMat, false);
+
+    // a round galvanised duct across the back half, hung on straps, with
+    // ceiling diffusers, turning up into the floor above at the left
+    const galv = lambert("#7e8286");
+    const DUCT = { z: -2.6, y: ROOM.h - 0.95, r: 0.18, x0: -3.2, x1: 5.4 };
+    add(new THREE.CylinderGeometry(DUCT.r, DUCT.r, DUCT.x1 - DUCT.x0, 12).rotateZ(Math.PI / 2), galv, (DUCT.x0 + DUCT.x1) / 2, DUCT.y, DUCT.z, false);
+    for (let x = DUCT.x0 + 0.6; x < DUCT.x1; x += 1.2) {
+      add(new THREE.CylinderGeometry(DUCT.r + 0.015, DUCT.r + 0.015, 0.05, 12).rotateZ(Math.PI / 2), galv, x, DUCT.y, DUCT.z, false);
+      // the strap up to the joists
+      slab(x - 0.01, x + 0.01, DUCT.z - 0.01, DUCT.z + 0.01, DUCT.y + DUCT.r, BEAM.y1, iron, false);
+    }
+    for (const x of [-0.6, 2.4, 4.8]) {
+      add(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 10), galv, x, DUCT.y - DUCT.r - 0.04, DUCT.z, false);
+      add(new THREE.CylinderGeometry(0.14, 0.14, 0.025, 12), galv, x, DUCT.y - DUCT.r - 0.1, DUCT.z, false);
+    }
+    add(new THREE.SphereGeometry(DUCT.r, 10, 8), galv, DUCT.x0, DUCT.y, DUCT.z, false);
+    add(new THREE.SphereGeometry(DUCT.r, 10, 8), galv, DUCT.x1, DUCT.y, DUCT.z, false);
+    add(new THREE.CylinderGeometry(DUCT.r, DUCT.r, ROOM.h - DUCT.y, 12), galv, DUCT.x0, (ROOM.h + DUCT.y) / 2, DUCT.z, false);
+
+    // a timber picture rail round the walls at the change of tone
+    // (the mural has its own frame where it meets the left wall)
+    const rail = (x0: number, x1: number, z0: number, z1: number) => slab(x0, x1, z0, z1, RAIL - 0.03, RAIL + 0.03, railMat, false);
+    rail(ROOM.x0, ROOM.x0 + 0.04, ROOM.z0, -2.3);
+    rail(ROOM.x0, ROOM.x0 + 0.04, 3.0, ROOM.z1);
+    rail(ROOM.x1 - 0.04, ROOM.x1, ROOM.z0, ROOM.z1);
+    rail(ALCOVE.x1, KITCHEN.x0, ROOM.z0, ROOM.z0 + 0.04);
+    rail(KITCHEN.x1, ROOM.x1, ROOM.z0, ROOM.z0 + 0.04);
+    rail(ROOM.x0, ROOM.x1, ROOM.z1 - 0.04, ROOM.z1);
+  }
 
   // ── seats ──
   const pickGeo = new THREE.BoxGeometry(0.62, 1.3, 0.62).translate(0, 0.65, 0);
@@ -629,12 +718,15 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const muralWall = surface(1060, 590);
   {
     const w = TZ1 - TZ0;
-    const h = ROOM.h - DAIS;
+    // the canvas's own shape, whatever the ceiling
+    const h = (w * 590) / 1060;
     const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), TX0 + 0.012, DAIS + h / 2, (TZ0 + TZ1) / 2, false);
     m.rotation.y = Math.PI / 2;
     muralPick = m;
     // a thin wooden rail along the foot of it
     slab(TX0, TX0 + 0.04, TZ0, TZ1, DAIS, DAIS + 0.06, woodLight, false);
+    // and a darker one along its top, where the wall turns to the smoked tone above
+    slab(TX0, TX0 + 0.05, TZ0, TZ1, DAIS + h - 0.02, DAIS + h + 0.06, railMat, false);
   }
   shoji(TX1, TZ1 - 0.9, TX1, TZ1);
 
@@ -731,7 +823,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
   // (the pegboard has the alcove's back wall; the mountains hang where it used to be)
   mural(mountains, 1.7, 0.64, ROOM.x1 - 0.02, 1.95, -2.94, -Math.PI / 2);
-  mural(waves, 1.7, 1.13, BAY.x1 - 0.02, 1.75, -0.47, -Math.PI / 2);
+  mural(waves, 1.7, 1.13, ROOM.x1 - 0.02, 1.75, -0.47, -Math.PI / 2);
 
   // ── counter along the back, stools in front ──
   const CX0 = -2.8;
@@ -1762,12 +1854,12 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // (east of that is the car park, built with the town further down)
   // the rest of the right neighbour reaches back to the garden fence
   slab(7.9, LOT.x0, -4.3, ROOM.z1 + T - 3.6, 0, 7.6, lambert("#3c3a44"), false);
-  slab(ROOM.x1 + T + 0.01, 7.9, BAY.z1 + T + 0.03, ROOM.z1 + T - 0.01, 0, 6.2, lambert("#3c3a44"), false);
-  slab(ROOM.x1 + T + 0.01, 7.9, -4.3, BAY.z0 - T - 0.03, 0, 7.6, lambert("#3c3a44"), false);
+  slab(ROOM.x1 + T + 0.01, 7.9, 0, ROOM.z1 + T - 0.01, 0, 6.2, lambert("#3c3a44"), false);
+  slab(ROOM.x1 + T + 0.01, 7.9, -4.3, 0, 0, 7.6, lambert("#3c3a44"), false);
   // upstairs over the café and its kitchen
   const upper = lambert("#4a4654");
-  slab(ROOM.x0 - T, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1 + T, ROOM.h + 0.01, 6.2, upper, false);
-  slab(ROOM.x0 - T, GARDEN.x0 - 0.12, GARDEN.z0, ROOM.z0 - T, ROOM.h + 0.01, 6.2, upper, false);
+  slab(ROOM.x0 - T, ROOM.x1 + T, ROOM.z0 - T, ROOM.z1 + T, ROOM.h + 0.01, ROOM.h + 3, upper, false);
+  slab(ROOM.x0 - T, GARDEN.x0 - 0.12, GARDEN.z0, ROOM.z0 - T, ROOM.h + 0.01, ROOM.h + 3, upper, false);
 
   // the backs of buildings boxing in the garden: windows, pipes and AC units
   const backH = building((GARDEN.x0 + 16) / 2, GARDEN.z0 - 0.15, 4, { w: 16 - GARDEN.x0, floors: 3, seed: 501, wall: "#5e5a62", shop: "none", siding: true, balcony: true }, "+z", "#3c3a44");
@@ -2177,9 +2269,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       // outdoors: over the street and the roads, and the car park
       new THREE.Box3(new THREE.Vector3(TOWN.x0 - 6, 0.35, ROOM.z1 + T + 0.15), new THREE.Vector3(TOWN.x1 + 6, 30, TOWN.z1 + 6)),
       new THREE.Box3(new THREE.Vector3(LOT.x0 + 0.1, 0.35, LOT.z0 + 0.1), new THREE.Vector3(LOT.x1 - 0.1, 14, ROOM.z1 + T + 0.5)),
-      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
-      new THREE.Box3(new THREE.Vector3(ALCOVE.x0 + 0.15, 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(ALCOVE.x1 - 0.15, ROOM.h - 0.3, ROOM.z1 - 0.15)),
-      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, BAY.z0 + 0.15), new THREE.Vector3(BAY.x1 - 0.15, ROOM.h - 0.3, BAY.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(ROOM.x0 + 0.15, 0.35, ROOM.z0 + 0.15), new THREE.Vector3(ROOM.x1 - 0.15, CAM_TOP, ROOM.z1 - 0.15)),
+      new THREE.Box3(new THREE.Vector3(ALCOVE.x0 + 0.15, 0.35, ALCOVE.z0 + 0.15), new THREE.Vector3(ALCOVE.x1 - 0.15, LOW - 0.3, ROOM.z1 - 0.15)),
       new THREE.Box3(new THREE.Vector3(GARDEN.x0 + 0.15, 0.35, GARDEN.z0 + 0.2), new THREE.Vector3(GARDEN.x1 - 0.2, 2.4, GARDEN.z1 - 0.1)),
     ],
     garden: GARDEN,
