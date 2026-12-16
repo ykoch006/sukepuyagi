@@ -304,7 +304,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const wall = (x0: number, x1: number, z0: number, z1: number) => {
     slab(x0, x1, z0, z1, 0, RAIL, plaster, false);
     slab(x0, x1, z0, z1, RAIL, ROOM.h, upperPlaster, false);
-    slab(x0, x1, z0, z1, 0, 0.1, woodLight, false);
+    slab(x0 - 0.004, x1 + 0.004, z0 - 0.004, z1 + 0.004, 0, 0.1, woodLight, false);
   };
   const T = 0.12;
   const ceilingMat = lambert("#d6cdbb");
@@ -320,7 +320,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   const MEZ_UNDER = MEZ.y - 0.2;
   for (const [x0, x1] of [[ALCOVE.x1, KITCHEN.x0], [KITCHEN.x1, GARDEN.x0]]) {
     slab(x0, x1, ROOM.z0 - T, ROOM.z0, 0, MEZ_UNDER, plaster, false);
-    slab(x0, x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, woodLight, false);
+    slab(x0, x1, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 0.1, woodLight, false);
   }
   // (no wall across the gallery here: it runs on over the listening corner)
   slab(KITCHEN.x0, KITCHEN.x1, ROOM.z0 - T, ROOM.z0, 2.05, MEZ_UNDER, plaster, false);
@@ -338,12 +338,12 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // glass to the garden
   const gardenGlass = new THREE.MeshBasicMaterial({ color: "#a7b4d6", transparent: true, opacity: 0.08, depthWrite: false });
   for (const [x0, x1] of [[GARDEN.x0, GDOOR.x0], [GDOOR.x1, ROOM.x1]]) add(new THREE.PlaneGeometry(x1 - x0, 2.6), gardenGlass, (x0 + x1) / 2, 1.4, ROOM.z0 - T / 2, false);
-  for (const x of [GARDEN.x0, (GARDEN.x0 + GDOOR.x0) / 2, GDOOR.x0, GDOOR.x1, (GDOOR.x1 + ROOM.x1) / 2, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T, ROOM.z0, 0, 2.7, iron, false);
-  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.66, 2.72, iron, false);
+  for (const x of [GARDEN.x0, (GARDEN.x0 + GDOOR.x0) / 2, GDOOR.x0, GDOOR.x1, (GDOOR.x1 + ROOM.x1) / 2, ROOM.x1]) slab(x - 0.035, x + 0.035, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 2.7, iron, false);
+  slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 2.66, 2.72, iron, false);
   slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, 2.72, RAIL, plaster, false);
   slab(GARDEN.x0, ROOM.x1, ROOM.z0 - T, ROOM.z0, RAIL, ROOM.h, upperPlaster, false);
-  slab(GARDEN.x0, GDOOR.x0, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
-  slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T, ROOM.z0, 0, 0.1, iron, false);
+  slab(GARDEN.x0, GDOOR.x0, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 0.1, iron, false);
+  slab(GDOOR.x1, ROOM.x1, ROOM.z0 - T - 0.004, ROOM.z0 + 0.004, 0, 0.1, iron, false);
 
   // left wall, and the right wall: one long flat run, kept for the mural
   wall(ROOM.x0 - T, ROOM.x0, ROOM.z0, ROOM.z1);
@@ -440,25 +440,25 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     const tn = Math.max(1, Math.round((tx1 - tx0) / 0.9));
     for (let i = 0; i <= tn; i++) {
       const x = tx0 + ((tx1 - tx0) * i) / tn;
-      slab(x - 0.03, x + 0.03, ROOM.z1, ROOM.z1 + T, TRANSOM.y0, TRANSOM.y1, iron, false);
+      slab(x - 0.03, x + 0.03, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, TRANSOM.y0, TRANSOM.y1, iron, false);
     }
-    slab(tx0, tx1, ROOM.z1, ROOM.z1 + T, TRANSOM.y0 - 0.04, TRANSOM.y0, iron, false);
-    slab(tx0, tx1, ROOM.z1, ROOM.z1 + T, TRANSOM.y1, TRANSOM.y1 + 0.04, iron, false);
+    slab(tx0, tx1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, TRANSOM.y0 - 0.04, TRANSOM.y0, iron, false);
+    slab(tx0, tx1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, TRANSOM.y1, TRANSOM.y1 + 0.04, iron, false);
     add(new THREE.PlaneGeometry(x1 - x0, HEAD - SILL), glass, (x0 + x1) / 2, (SILL + HEAD) / 2, ROOM.z1 + 0.06, false);
     // mullions: a post every ~1.2 m, one rail across the top third
     const n = Math.round((x1 - x0) / 1.2);
     for (let i = 0; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n;
-      slab(x - 0.03, x + 0.03, ROOM.z1, ROOM.z1 + T, SILL, HEAD, iron, false);
+      slab(x - 0.03, x + 0.03, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, SILL, HEAD, iron, false);
     }
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.5, HEAD - 0.46, iron, false);
-    slab(x0, x1, ROOM.z1, ROOM.z1 + T, HEAD - 0.04, HEAD, iron, false);
+    slab(x0, x1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, HEAD - 0.5, HEAD - 0.46, iron, false);
+    slab(x0, x1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, HEAD - 0.04, HEAD, iron, false);
     slab(x0, x1, ROOM.z1 - 0.02, ROOM.z1 + T + 0.02, SILL - 0.03, SILL + 0.03, woodLight, false);
   };
   front(ROOM.x0, DOOR.x0 - 0.1);
   front(DOOR.x1 + 0.1, ROOM.x1);
-  slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
-  slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1, ROOM.z1 + T, 0, ROOM.h, iron, false);
+  slab(DOOR.x0 - 0.1, DOOR.x0, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, 0, ROOM.h, iron, false);
+  slab(DOOR.x1, DOOR.x1 + 0.1, ROOM.z1 - 0.004, ROOM.z1 + T + 0.004, 0, ROOM.h, iron, false);
   slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, 2.3, RAIL, plaster, false);
   slab(DOOR.x0, DOOR.x1, ROOM.z1, ROOM.z1 + T, RAIL, ROOM.h, upperPlaster, false);
   obstacles.push({ x0: ROOM.x0, z0: ROOM.z1, x1: DOOR.x0, z1: ROOM.z1 + T }, { x0: DOOR.x1, z0: ROOM.z1, x1: ROOM.x1, z1: ROOM.z1 + T });
@@ -726,6 +726,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     slab(GALLERY.x0, LC.x1, GALLERY.z0, GALLERY.z0 + 0.012, Y, Y + 1.95, plaster, false);
     slab(GALLERY.x0, LC.x1, GALLERY.z0, GALLERY.z0 + 0.016, Y, Y + 0.1, woodLight, false);
     slab(GALLERY.x0, LC.x1, GALLERY.z0, GALLERY.z0 + 0.04, Y + 1.92, Y + 1.98, railMat, false);
+    // boards across the threshold, over the roof, the sill and the mezzanine's edge that all end at this height
+    flat(LC.x1, MEZ.x0, GATE.z0, GATE.z1, Y + 0.004, boardMat, 1.2);
     // the doorway to the mezzanine, framed in the same timber as its rail
     for (const [z0, z1] of [[GATE.z0, GATE.z0 + 0.07], [GATE.z1 - 0.07, GATE.z1]]) slab(LC.x1 - 0.03, MEZ.x0 + 0.03, z0, z1, Y, Y + 2.1, beamMat, false);
     slab(LC.x1 - 0.03, MEZ.x0 + 0.03, GATE.z0, GATE.z1, Y + 2.03, Y + 2.1, beamMat, false);
@@ -1078,8 +1080,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       // its back wall and the short side wall behind the listening corner's alcove
       slab(MEZ.x0 - T, MEZ.x1, MEZ.z0 - T, MEZ.z0, MEZ_UNDER, MEZ.y + 2.1, plaster, false);
       slab(MEZ.x0 - T, MEZ.x1, MEZ.z0 - T, MEZ.z0, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
-      slab(MEZ.x0 - T, MEZ.x0, MEZ.z0, ALCOVE.z0, MEZ_UNDER, MEZ.y + 2.1, plaster, false);
-      slab(MEZ.x0 - T, MEZ.x0, MEZ.z0, ALCOVE.z0, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
+      slab(MEZ.x0 - T, MEZ.x0, MEZ.z0, ALCOVE.z0 - T, MEZ_UNDER, MEZ.y + 2.1, plaster, false);
+      slab(MEZ.x0 - T, MEZ.x0, MEZ.z0, ALCOVE.z0 - T, MEZ.y + 2.1, ROOM.h, upperPlaster, false);
       slab(MEZ.x0, MEZ.x1, MEZ.z0, MEZ.z0 + 0.04, MEZ.y + 2.07, MEZ.y + 2.13, railMat, false);
       // the railing: a deep fascia, square balusters, a broad timber cap
       const RZ = ROOM.z0 - T / 2;
@@ -1533,7 +1535,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   for (const [x0, x1] of [[ROOM.x0, -PLAT.gap], [PLAT.gap, ROOM.x1]]) {
     slab(x0, x1, PLAT.z0, ROOM.z1, 0, PLAT.y - 0.03, wood);
     flat(x0, x1, PLAT.z0, ROOM.z1, PLAT.y, boardMat, 1.2);
-    slab(x0, x1, PLAT.z0 - 0.02, PLAT.z0 + 0.04, PLAT.y - 0.03, PLAT.y, woodLight, false);
+    slab(x0, x1, PLAT.z0 - 0.02, PLAT.z0 + 0.04, PLAT.y - 0.03, PLAT.y + 0.006, woodLight, false);
   }
   for (const x of [-5.4, -3.9, -2.4, 2.4, 3.9, 5.4]) {
     const c = add(chairGeo, wood, x, PLAT.y, 3.6);
