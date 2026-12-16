@@ -1303,6 +1303,52 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   add(new THREE.ConeGeometry(0.08, 0.14, 8), lambert("#7a6a55", { transparent: true, opacity: 0.8 }), 0.45, 1.38, -3.35);
   slab(1.15, 1.55, -3.5, -3.2, 1.02, 1.22, lambert("#3c3f45"));
 
+  // more on the counter: a glass case of cakes at the customers' end, a
+  // pour-over station, and a pair of siphons, since this is a japanese café.
+  // and a brass foot rail along the front
+  {
+    const brass = lambert("#b08a4a");
+    const glassMat = lambert("#cfe6ee", { transparent: true, opacity: 0.34 });
+    const flameMat = new THREE.MeshBasicMaterial({ color: "#ffb45a" });
+    const T0 = 1.02;
+    // the case: a timber base and lid, glass between, a shelf and a row of cakes on each level
+    slab(-2.42, -1.55, -3.55, -3.05, T0, T0 + 0.04, woodLight);
+    slab(-2.42, -1.55, -3.55, -3.05, T0 + 0.38, T0 + 0.42, woodLight);
+    slab(-2.4, -1.57, -3.53, -3.07, T0 + 0.04, T0 + 0.38, glassMat, false);
+    slab(-2.4, -1.57, -3.53, -3.07, T0 + 0.2, T0 + 0.215, woodLight, false);
+    for (const x of [-2.4, -1.57]) for (const z of [-3.53, -3.07]) slab(x - 0.01, x + 0.01, z - 0.01, z + 0.01, T0 + 0.04, T0 + 0.38, iron, false);
+    for (const [i, x] of [-2.3, -2.16, -2.02, -1.88, -1.74, -1.62].entries())
+      for (const [lv, z] of [[0.04, -3.4], [0.215, -3.2]] as const) {
+        if ((i + lv * 10) % 5 === 4) continue;
+        const m = i % 2 ? bookMats[(i + 2) % bookMats.length] : ceramics[(i + 1) % ceramics.length];
+        if (i % 3) add(new THREE.CylinderGeometry(0.05, 0.055, 0.045, 8), m, x, T0 + lv + 0.0225 + 0.0, z, false);
+        else add(new THREE.BoxGeometry(0.09, 0.05, 0.07), m, x, T0 + lv + 0.025, z, false);
+      }
+    // pour-over: a copper gooseneck kettle, a dripper on its stand over a glass server
+    add(new THREE.CylinderGeometry(0.065, 0.075, 0.13, 10), brass, -1.3, T0 + 0.065, -3.38);
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.025, 6), brass, -1.3, T0 + 0.14, -3.38, false);
+    const spout = add(new THREE.CylinderGeometry(0.008, 0.014, 0.17, 5), brass, -1.22, T0 + 0.13, -3.38, false);
+    spout.rotation.z = -0.9;
+    slab(-1.375, -1.365, -3.4, -3.36, T0 + 0.04, T0 + 0.12, iron, false);
+    slab(-1.05, -0.85, -3.34, -3.2, T0, T0 + 0.02, iron, false);
+    slab(-0.96, -0.94, -3.3, -3.28, T0 + 0.02, T0 + 0.24, iron, false);
+    slab(-0.96, -0.86, -3.3, -3.28, T0 + 0.22, T0 + 0.24, iron, false);
+    add(new THREE.CylinderGeometry(0.04, 0.045, 0.1, 8), glassMat, -0.91, T0 + 0.07, -3.27, false);
+    add(new THREE.ConeGeometry(0.06, 0.08, 8).rotateX(Math.PI), ceramics[0], -0.91, T0 + 0.165, -3.27, false);
+    // two siphons over little flames
+    for (const x of [0.75, 0.95]) {
+      slab(x - 0.005, x + 0.005, -3.4, -3.36, T0, T0 + 0.34, iron, false);
+      add(new THREE.SphereGeometry(0.05, 8, 6), glassMat, x, T0 + 0.1, -3.38, false);
+      add(new THREE.SphereGeometry(0.045, 8, 6), glassMat, x, T0 + 0.27, -3.38, false);
+      add(new THREE.CylinderGeometry(0.006, 0.006, 0.14, 4), glassMat, x, T0 + 0.19, -3.38, false);
+      add(new THREE.CylinderGeometry(0.03, 0.035, 0.03, 8), iron, x, T0 + 0.015, -3.38, false);
+      add(new THREE.ConeGeometry(0.014, 0.035, 6), flameMat, x, T0 + 0.045, -3.38, false);
+    }
+    // a foot rail on brackets, a little way out from the front
+    slab(CX0, CX1, CZ1 + 0.16, CZ1 + 0.19, 0.2, 0.23, brass, false);
+    for (const x of [CX0 + 0.05, (CX0 + CX1) / 2, CX1 - 0.05]) slab(x - 0.015, x + 0.015, CZ1 + 0.08, CZ1 + 0.19, 0.2, 0.23, brass, false);
+  }
+
   // ── a self-serve coffee machine on a cabinet by the garden glass ──
   {
     const X0 = 3.1;

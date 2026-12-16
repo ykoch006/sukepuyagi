@@ -29,7 +29,8 @@ const CLICK_SLOP = 6;
 export type Station = "counter" | "coffee" | "vending";
 const OUTDOOR_PACE = 2.6;
 
-const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#e9e2d0" };
+// an indigo happi over cream, a tenugui headband, hair up
+const BARISTA: Appearance = { skin: "#e6c8b0", hair: "#2a1a10", coat: "#2a3550", accent: "#e9e2d0", outfit: "haori", hat: "headband", hairStyle: "bun" };
 
 // laptop stickers: tiny pixel drawings with a white die-cut edge, made once each
 const stickers = new Map<Sticker, THREE.CanvasTexture>();
@@ -760,12 +761,16 @@ export function createCafe(
       const left = making.until - clock;
       if (making.at === "counter") barista.yaw = left > 1 ? Math.PI : Math.atan2(you.x - barista.x, you.z - barista.z);
       else barista.yaw = Math.sin(clock * 0.15) * 0.9;
+      barista.busy = making.at === "counter" ? 1 : 0;
       if (left <= 0) {
         const done = making.done;
         making = null;
         done();
       }
-    } else barista.yaw = Math.sin(clock * 0.15) * 0.9;
+    } else {
+      barista.yaw = Math.sin(clock * 0.15) * 0.9;
+      barista.busy = 2;
+    }
     placeDrinks();
 
     const seated = you.state === "seated";

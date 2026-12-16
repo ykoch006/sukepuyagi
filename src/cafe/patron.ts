@@ -48,6 +48,8 @@ export class Patron {
   private arrive: (() => void) | null = null;
   // walking by hand (keys), not along a path
   private manual = false;
+  // at work behind the counter: 1 making a drink, 2 wiping down between orders
+  busy = 0;
   // how brisk the walk is: 1 indoors, faster out on the street
   pace = 1;
   // following someone else's walk: keep stepping briefly between their updates
@@ -406,6 +408,13 @@ export class Patron {
       g.arms[1].rotation.x += (armR - g.arms[1].rotation.x) * (a === "type" ? 0.5 : e);
       g.arms[0].rotation.z += (splay - g.arms[0].rotation.z) * e;
       g.arms[1].rotation.z += (-splay - g.arms[1].rotation.z) * e;
+    }
+    if (this.busy && this.state === "idle") {
+      // making: both hands working low in front, head bent to it; wiping: one arm sweeping slowly
+      const m = this.busy === 1;
+      g.arms[0].rotation.set(-0.95 + Math.sin(time * 5.5) * (m ? 0.22 : 0.03), 0, 0.2);
+      g.arms[1].rotation.set(-1.0 + Math.sin(time * (m ? 4.3 : 1.6) + 1.3) * (m ? 0.2 : 0.35), 0, m ? -0.2 : -0.3);
+      g.head.rotation.x = m ? 0.28 : 0.1;
     }
     if (this.painting && (this.state === "idle" || this.state === "seated")) this.paintPose(time);
     else if (this.kit) this.kit.hide();
