@@ -858,7 +858,8 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   // ── the mural wall: the long flat right wall, for everyone to paint on
   // together (the painting itself is drawn at run time), lit from above ──
   const muralWall = surface(1060, 590);
-  const MURAL = { z0: -3.5, z1: 1.0, y0: 0.42 };
+  // it runs right down to the floor
+  const MURAL = { z0: -3.5, z1: 1.0, y0: 0.005 };
   {
     const { z0, z1, y0 } = MURAL;
     const w = z1 - z0;
@@ -868,10 +869,9 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: muralWall.texture, flatShading: true }), X - 0.012, y0 + h / 2, (z0 + z1) / 2, false);
     m.rotation.y = -Math.PI / 2;
     muralPick = m;
-    // a ledge along the bottom, a rail along the top, thin posts at the ends
-    slab(X - 0.06, X, z0 - 0.05, z1 + 0.05, y0 - 0.06, y0, woodLight, false);
+    // a rail along the top, thin posts at the ends down to the floor
     slab(X - 0.05, X, z0 - 0.05, z1 + 0.05, y0 + h, y0 + h + 0.05, railMat, false);
-    for (const z of [z0 - 0.03, z1 + 0.03]) slab(X - 0.04, X, z - 0.02, z + 0.02, y0, y0 + h, railMat, false);
+    for (const z of [z0 - 0.03, z1 + 0.03]) slab(X - 0.04, X, z - 0.02, z + 0.02, 0, y0 + h, railMat, false);
   }
 
   // ── the tall main room: the boards of the floor above, joists on heavy
@@ -1308,15 +1308,11 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     clickables.push(recs);
   }
 
-  // ── world clocks along the right wall over the vending machine: london in
-  // the middle, bigger, with tokyo, new york and athens round it. real time. ──
+  // ── a clock on the right wall, past the mural: london time, real time ──
   {
     const zones: [string, string, number, number][] = [
       // label, time zone, z, size
-      ["tokyo", "Asia/Tokyo", 1.05, 0.2],
       ["london", "Europe/London", 1.95, 0.3],
-      ["new york", "America/New_York", 2.85, 0.2],
-      ["athens", "Europe/Athens", 3.65, 0.2],
     ];
     const X = ROOM.x1 - 0.03;
     const handMat = lambert("#1e1e22");
@@ -1479,7 +1475,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   };
   // (in the back corner, clear of the pegboard)
   plant(ROOM.x1 - 0.4, -4.15, 1.1);
-  plant(ROOM.x1 - 0.45, 1.6, 1.0);
+  plant(ROOM.x1 - 0.45, 1.8, 1.0);
   plant(-2.2, -4.05, 0.9);
   add(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8, 1, true), lambert("#4b4f55", { side: THREE.DoubleSide }), PLAT.gap - 0.2, 0.25, ROOM.z1 - 0.9);
   for (let i = 0; i < 2; i++) {
