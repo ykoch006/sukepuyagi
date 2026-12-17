@@ -1161,6 +1161,34 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     rail(ROOM.x1 - 0.04, ROOM.x1, ROOM.z0, ROOM.z1);
     rail(GARDEN.x0, ROOM.x1, ROOM.z0, ROOM.z0 + 0.04);
     rail(ROOM.x0, ROOM.x1, ROOM.z1 - 0.04, ROOM.z1);
+
+    // a dark board wainscot under the plaster, in the same timber as the little
+    // rooms, so the hall's walls and its rooms read as one: boards, battens on
+    // the joints, a cap level with the window sills
+    const WAIN = SILL - 0.03;
+    // a run along a wall: the wall's face is at `plane`, the room on the `inward` side of it
+    const wain = (alongX: boolean, plane: number, inward: number, a0: number, a1: number, y0: number, y1: number) => {
+      const box = (d0: number, d1: number, b0: number, b1: number, ya: number, yb: number, m: THREE.Material) => {
+        const p0 = Math.min(plane + inward * d0, plane + inward * d1);
+        const p1 = Math.max(plane + inward * d0, plane + inward * d1);
+        if (alongX) slab(b0, b1, p0, p1, ya, yb, m, false);
+        else slab(p0, p1, b0, b1, ya, yb, m, false);
+      };
+      box(0, 0.025, a0, a1, y0, y1, panel);
+      for (let a = a0 + 0.15; a < a1 - 0.05; a += 0.3) box(0.025, 0.035, a - 0.012, a + 0.012, y0, y1, beamMat);
+      box(0, 0.05, a0, a1, y1, y1 + 0.035, beamMat);
+    };
+    // the right wall either side of the mural, and under the front windows down to the platform
+    wain(false, ROOM.x1, -1, ROOM.z0, MURAL.z0 - 0.06, 0, WAIN);
+    wain(false, ROOM.x1, -1, MURAL.z1 + 0.06, PLAT.z0, 0, WAIN);
+    wain(false, ROOM.x1, -1, PLAT.z0, ROOM.z1, PLAT.y, WAIN);
+    wain(true, ROOM.z1 - 0.02, -1, ROOM.x0, -PLAT.gap, PLAT.y, WAIN - 0.005);
+    wain(true, ROOM.z1 - 0.02, -1, PLAT.gap, ROOM.x1 - 0.025, PLAT.y, WAIN - 0.005);
+    // upstairs too: the gallery's two walls and the mezzanine's back wall
+    const UP = GALLERY.y + WAIN;
+    wain(false, GALLERY.x0 + 0.016, 1, GALLERY.z0 + 0.016, GALLERY.z1, GALLERY.y, UP);
+    wain(true, GALLERY.z0 + 0.016, 1, GALLERY.x0 + 0.041, LC.x1, GALLERY.y, UP);
+    wain(true, MEZ.z0, 1, MEZ.x0, MEZ.x1, MEZ.y, UP);
   }
 
 
