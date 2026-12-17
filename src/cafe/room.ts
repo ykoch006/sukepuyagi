@@ -1448,20 +1448,21 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
 
   // ── the notes corner in the listening corner: a pegboard of sticky notes
   // people put up over the sofa, and a shelf of records played lately ──
-  const pegboard = surface(200, 400);
+  const pegboard = surface(400, 200);
   const shelf = surface(480, 64);
   const clickables: THREE.Object3D[] = [];
   {
-    // the pegboard: a tall panel hung on the listening corner's back wall, over the sofa
-    const DAIS = LC.y + 0.85;
+    // the pegboard: a long low panel hung on the listening corner's back wall, the length of the sofa below it
+    const DAIS = LC.y + 1.0;
     const X = LC.x0 + 0.05;
-    const Z0 = -3.2 - 0.45;
-    const Z1 = Z0 + 0.9;
+    const Z0 = -3.2 - 0.85;
+    const Z1 = Z0 + 1.7;
     const zc = (Z0 + Z1) / 2;
-    slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 1.92, lambert("#6a4a30"));
-    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, DAIS - 0.03, DAIS + 1.95, woodLight, false);
-    slab(X - 0.05, X + 0.06, Z0 - 0.04, Z1 + 0.04, DAIS + 1.92, DAIS + 1.98, woodLight, false);
-    const board = add(new THREE.PlaneGeometry(0.8, 1.6), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.22 }), X + 0.035, DAIS + 1.0, zc, false);
+    slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 0.96, lambert("#6a4a30"));
+    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, DAIS - 0.06, DAIS + 0.99, woodLight, false);
+    slab(X - 0.05, X + 0.06, Z0 - 0.04, Z1 + 0.04, DAIS + 0.96, DAIS + 1.02, woodLight, false);
+    slab(X - 0.05, X + 0.08, Z0 - 0.04, Z1 + 0.04, DAIS - 0.06, DAIS, woodLight, false);
+    const board = add(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.22 }), X + 0.035, DAIS + 0.48, zc, false);
     board.rotation.y = Math.PI / 2;
     clickables.push(board);
     // a little sign on top
@@ -1477,7 +1478,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillText("notes", 64, 13);
       sign.texture.needsUpdate = true;
     }
-    const s = add(new THREE.PlaneGeometry(0.6, 0.11), new THREE.MeshLambertMaterial({ map: sign.texture, emissive: "#ffffff", emissiveMap: sign.texture, emissiveIntensity: 0.3 }), X + 0.07, DAIS + 2.08, zc, false);
+    const s = add(new THREE.PlaneGeometry(0.6, 0.11), new THREE.MeshLambertMaterial({ map: sign.texture, emissive: "#ffffff", emissiveMap: sign.texture, emissiveIntensity: 0.3 }), X + 0.07, DAIS + 1.12, zc, false);
     s.rotation.y = Math.PI / 2;
     clickables.push(s);
   }
