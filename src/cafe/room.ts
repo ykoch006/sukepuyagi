@@ -962,7 +962,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   {
     const X = TAT.x1 + T / 2;
     const Z = TAT.z1 - 0.06;
-    // the right side: a solid stretch (the pegboard hangs on it), the way in, then shoji
+    // the right side: a solid stretch, the way in, then shoji
     slab(TAT.x1, TAT.x1 + T, TAT.z0 + 0.06, TAT.door.z0, 0, LOW, panel, false);
     shoji(X, TAT.door.z1, X, Z);
     // the front, onto the window seats: shoji all along
@@ -1161,6 +1161,34 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     rail(ROOM.x1 - 0.04, ROOM.x1, ROOM.z0, ROOM.z1);
     rail(GARDEN.x0, ROOM.x1, ROOM.z0, ROOM.z0 + 0.04);
     rail(ROOM.x0, ROOM.x1, ROOM.z1 - 0.04, ROOM.z1);
+
+    // a dark board wainscot under the plaster, in the same timber as the little
+    // rooms, so the hall's walls and its rooms read as one: boards, battens on
+    // the joints, a cap level with the window sills
+    const WAIN = SILL - 0.03;
+    // a run along a wall: the wall's face is at `plane`, the room on the `inward` side of it
+    const wain = (alongX: boolean, plane: number, inward: number, a0: number, a1: number, y0: number, y1: number) => {
+      const box = (d0: number, d1: number, b0: number, b1: number, ya: number, yb: number, m: THREE.Material) => {
+        const p0 = Math.min(plane + inward * d0, plane + inward * d1);
+        const p1 = Math.max(plane + inward * d0, plane + inward * d1);
+        if (alongX) slab(b0, b1, p0, p1, ya, yb, m, false);
+        else slab(p0, p1, b0, b1, ya, yb, m, false);
+      };
+      box(0, 0.025, a0, a1, y0, y1, panel);
+      for (let a = a0 + 0.15; a < a1 - 0.05; a += 0.3) box(0.025, 0.035, a - 0.012, a + 0.012, y0, y1, beamMat);
+      box(0, 0.05, a0, a1, y1, y1 + 0.035, beamMat);
+    };
+    // the right wall either side of the mural, and under the front windows down to the platform
+    wain(false, ROOM.x1, -1, ROOM.z0, MURAL.z0 - 0.06, 0, WAIN);
+    wain(false, ROOM.x1, -1, MURAL.z1 + 0.06, PLAT.z0, 0, WAIN);
+    wain(false, ROOM.x1, -1, PLAT.z0, ROOM.z1, PLAT.y, WAIN);
+    wain(true, ROOM.z1 - 0.02, -1, ROOM.x0, -PLAT.gap, PLAT.y, WAIN - 0.005);
+    wain(true, ROOM.z1 - 0.02, -1, PLAT.gap, ROOM.x1 - 0.025, PLAT.y, WAIN - 0.005);
+    // upstairs too: the gallery's two walls and the mezzanine's back wall
+    const UP = GALLERY.y + WAIN;
+    wain(false, GALLERY.x0 + 0.016, 1, GALLERY.z0 + 0.016, GALLERY.z1, GALLERY.y, UP);
+    wain(true, GALLERY.z0 + 0.016, 1, GALLERY.x0 + 0.041, LC.x1, GALLERY.y, UP);
+    wain(true, MEZ.z0, 1, MEZ.x0, MEZ.x1, MEZ.y, UP);
   }
 
 
@@ -1418,24 +1446,23 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     machines.push({ kind: "vending", x: X0 - 0.55, z: (Z0 + Z1) / 2 });
   }
 
-  // ── the notes corner on the right wall, past the bay: a pegboard of sticky
-  // notes people put up, and a floating shelf above with records of what's
-  // played lately ──
-  const pegboard = surface(200, 400);
+  // ── the notes corner in the listening corner: a pegboard of sticky notes
+  // people put up over the sofa, and a shelf of records played lately ──
+  const pegboard = surface(400, 200);
   const shelf = surface(480, 64);
   const clickables: THREE.Object3D[] = [];
   {
-    // the pegboard: a tall panel on the tatami room's outside wall, by its way
-    // in, facing the hall (heights as when it stood on the old dais)
-    const DAIS = 0.25;
-    const X = TAT.x1 + T + 0.05;
-    const Z0 = TAT.z0 + 0.12;
-    const Z1 = Z0 + 0.9;
+    // the pegboard: a long low panel hung on the listening corner's back wall, the length of the sofa below it
+    const DAIS = LC.y + 1.0;
+    const X = LC.x0 + 0.05;
+    const Z0 = -3.2 - 0.85;
+    const Z1 = Z0 + 1.7;
     const zc = (Z0 + Z1) / 2;
-    slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 1.92, lambert("#6a4a30"));
-    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, 0, DAIS + 1.95, woodLight, false);
-    slab(X - 0.05, X + 0.06, Z0 - 0.04, Z1 + 0.04, DAIS + 1.92, DAIS + 1.98, woodLight, false);
-    const board = add(new THREE.PlaneGeometry(0.8, 1.6), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.22 }), X + 0.035, DAIS + 1.0, zc, false);
+    slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 0.96, lambert("#6a4a30"));
+    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, DAIS - 0.06, DAIS + 0.99, woodLight, false);
+    slab(X - 0.05, X + 0.06, Z0 - 0.04, Z1 + 0.04, DAIS + 0.96, DAIS + 1.02, woodLight, false);
+    slab(X - 0.05, X + 0.08, Z0 - 0.04, Z1 + 0.04, DAIS - 0.06, DAIS, woodLight, false);
+    const board = add(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.22 }), X + 0.035, DAIS + 0.48, zc, false);
     board.rotation.y = Math.PI / 2;
     clickables.push(board);
     // a little sign on top
@@ -1451,7 +1478,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
       g.fillText("notes", 64, 13);
       sign.texture.needsUpdate = true;
     }
-    const s = add(new THREE.PlaneGeometry(0.6, 0.11), new THREE.MeshLambertMaterial({ map: sign.texture, emissive: "#ffffff", emissiveMap: sign.texture, emissiveIntensity: 0.3 }), X + 0.07, DAIS + 2.08, zc, false);
+    const s = add(new THREE.PlaneGeometry(0.6, 0.11), new THREE.MeshLambertMaterial({ map: sign.texture, emissive: "#ffffff", emissiveMap: sign.texture, emissiveIntensity: 0.3 }), X + 0.07, DAIS + 1.12, zc, false);
     s.rotation.y = Math.PI / 2;
     clickables.push(s);
   }
@@ -1637,7 +1664,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     }
     solid.push({ x0: x - 0.25 * s, z0: z - 0.25 * s, x1: x + 0.25 * s, z1: z + 0.25 * s });
   };
-  // (in the back corner, clear of the pegboard)
   plant(ROOM.x1 - 0.4, -4.15, 1.1);
   plant(ROOM.x1 - 0.45, 1.8, 1.0);
   plant(-2.2, -4.05, 0.9);
@@ -2807,7 +2833,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     notebooks,
     pegboard,
     shelf,
-    notesSpot: { x: -3.05, z: 0.25 },
+    notesSpot: { x: -5.25, z: -3.2 },
     boardPicks: clickables,
     mural: muralWall,
     muralPick: muralPick!,
