@@ -962,7 +962,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
   {
     const X = TAT.x1 + T / 2;
     const Z = TAT.z1 - 0.06;
-    // the right side: a solid stretch (the pegboard hangs on it), the way in, then shoji
+    // the right side: a solid stretch, the way in, then shoji
     slab(TAT.x1, TAT.x1 + T, TAT.z0 + 0.06, TAT.door.z0, 0, LOW, panel, false);
     shoji(X, TAT.door.z1, X, Z);
     // the front, onto the window seats: shoji all along
@@ -1446,22 +1446,20 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     machines.push({ kind: "vending", x: X0 - 0.55, z: (Z0 + Z1) / 2 });
   }
 
-  // ── the notes corner on the right wall, past the bay: a pegboard of sticky
-  // notes people put up, and a floating shelf above with records of what's
-  // played lately ──
+  // ── the notes corner in the listening corner: a pegboard of sticky notes
+  // people put up over the sofa, and a shelf of records played lately ──
   const pegboard = surface(200, 400);
   const shelf = surface(480, 64);
   const clickables: THREE.Object3D[] = [];
   {
-    // the pegboard: a tall panel on the tatami room's outside wall, by its way
-    // in, facing the hall (heights as when it stood on the old dais)
-    const DAIS = 0.25;
-    const X = TAT.x1 + T + 0.05;
-    const Z0 = TAT.z0 + 0.12;
+    // the pegboard: a tall panel hung on the listening corner's back wall, over the sofa
+    const DAIS = LC.y + 0.85;
+    const X = LC.x0 + 0.05;
+    const Z0 = -3.2 - 0.45;
     const Z1 = Z0 + 0.9;
     const zc = (Z0 + Z1) / 2;
     slab(X - 0.05, X + 0.03, Z0 - 0.03, Z1 + 0.03, DAIS, DAIS + 1.92, lambert("#6a4a30"));
-    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, 0, DAIS + 1.95, woodLight, false);
+    for (const z of [Z0, Z1]) slab(X - 0.05, X + 0.06, z - 0.035, z + 0.035, DAIS - 0.03, DAIS + 1.95, woodLight, false);
     slab(X - 0.05, X + 0.06, Z0 - 0.04, Z1 + 0.04, DAIS + 1.92, DAIS + 1.98, woodLight, false);
     const board = add(new THREE.PlaneGeometry(0.8, 1.6), new THREE.MeshLambertMaterial({ map: pegboard.texture, emissive: "#ffffff", emissiveMap: pegboard.texture, emissiveIntensity: 0.22 }), X + 0.035, DAIS + 1.0, zc, false);
     board.rotation.y = Math.PI / 2;
@@ -1665,7 +1663,6 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     }
     solid.push({ x0: x - 0.25 * s, z0: z - 0.25 * s, x1: x + 0.25 * s, z1: z + 0.25 * s });
   };
-  // (in the back corner, clear of the pegboard)
   plant(ROOM.x1 - 0.4, -4.15, 1.1);
   plant(ROOM.x1 - 0.45, 1.8, 1.0);
   plant(-2.2, -4.05, 0.9);
@@ -2835,7 +2832,7 @@ export function buildRoom(carPass: (seconds: number, dir: number) => void = () =
     notebooks,
     pegboard,
     shelf,
-    notesSpot: { x: -3.05, z: 0.25 },
+    notesSpot: { x: -5.25, z: -3.2 },
     boardPicks: clickables,
     mural: muralWall,
     muralPick: muralPick!,
